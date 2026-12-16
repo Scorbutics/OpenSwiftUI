@@ -1,0 +1,220 @@
+//
+//  HeadlessPaintTests.swift
+//  OpenSwiftUITests
+
+#if !canImport(CoreGraphics)
+import Foundation
+import OpenAttributeGraphShims
+@_spi(Headless) import OpenSwiftUICore
+import OpenSwiftUI
+import Testing
+
+// MARK: - The stroker
+
+@MainActor
+struct PathStrokerTests {
+    private func line(_ points: [CGPoint], closed: Bool = false) -> Path {
+        var path = Path()
+        path.addLines(points)
+        if closed { path.closeSubpath() }
+        return path
+    }
+
+    private func points(_ path: Path) -> [CGPoint] {
+        var points: [CGPoint] = []
+        path.forEach { element in
+            switch element {
+            case let .move(to: p), let .line(to: p): points.append(p)
+            default: break
+            }
+        }
+        return points
+    }
+
+    private func bounds(_ path: Path) -> CGRect {
+        let ps = points(path)
+        let xs = ps.map(\.x), ys = ps.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    }
+
+    private func subpaths(_ path: Path) -> Int {
+        var count = 0
+        path.forEach { if case .move = $0 { count += 1 } }
+        return count
+    }
+
+    @Test
+    func aLineIsAsWideAsTheStroke() {
+        let stroked = line([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0)]).strokedPath(StrokeStyle(lineWidth: 2))
+        #expect(bounds(stroked) == CGRect(x: 0, y: -1, width: 10, height: 2))
+    }
+
+    @Test
+    func squareAndRoundCapsReachPastTheEnds() {
+        let segment = line([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0)])
+        let square = segment.strokedPath(StrokeStyle(lineWidth: 2, lineCap: .square))
+        #expect(bounds(square) == CGRect(x: -1, y: -1, width: 12, height: 2))
+        let round = bounds(segment.strokedPath(StrokeStyle(lineWidth: 2, lineCap: .round)))
+        #expect(abs(round.minX + 1) < 1e-9 && abs(round.maxX - 11) < 1e-9)
+    }
+
+    @Test
+    func aMiterReachesTheCornerAndABevelCutsIt() {
+        let corner = line([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)])
+        let miter = points(corner.strokedPath(StrokeStyle(lineWidth: 2, lineJoin: .miter)))
+        #expect(miter.contains(CGPoint(x: 11, y: -1)))
+        let bevel = points(corner.strokedPath(StrokeStyle(lineWidth: 2, lineJoin: .bevel)))
+        #expect(!bevel.contains(CGPoint(x: 11, y: -1)))
+        // Past the limit a miter is a bevel: a right angle's miter is √2 times the width.
+        let limited = points(corner.strokedPath(StrokeStyle(lineWidth: 2, lineJoin: .miter, miterLimit: 1.4)))
+        #expect(!limited.contains(CGPoint(x: 11, y: -1)))
+    }
+
+    @Test
+    func aClosedPathIsJoinedAllAround() {
+        let square = line([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10), CGPoint(x: 0, y: 10)], closed: true)
+        let stroked = square.strokedPath(StrokeStyle(lineWidth: 2))
+        #expect(bounds(stroked) == CGRect(x: -1, y: -1, width: 12, height: 12))
+        // Four sides, four corners.
+        #expect(subpaths(stroked) == 8)
+    }
+
+    @Test
+    func dashesCutTheLine() {
+        let segment = line([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0)])
+        let dashed = segment.strokedPath(StrokeStyle(lineWidth: 2, dash: [2, 2]))
+        #expect(subpaths(dashed) == 3)
+        let shifted = segment.strokedPath(StrokeStyle(lineWidth: 2, dash: [2, 2], dashPhase: 1))
+        // 0–1, 3–5, 7–9
+        #expect(subpaths(shifted) == 3)
+        #expect(bounds(shifted) == CGRect(x: 0, y: -1, width: 9, height: 2))
+    }
+
+    @Test
+    func curvesAreFollowed() {
+        var arc = Path()
+        arc.move(to: CGPoint(x: 0, y: 0))
+        arc.addQuadCurve(to: CGPoint(x: 20, y: 0), control: CGPoint(x: 10, y: 20))
+        let box = bounds(arc.strokedPath(StrokeStyle(lineWidth: 2)))
+        // The curve peaks at y = 10.
+        #expect(abs(box.maxY - 11) < 0.1)
+    }
+}
+
+// MARK: - The snapshot
+
+@MainActor
+@Suite(.disabled(if: attributeGraphVendor == .oag))
+struct HeadlessPaintTests {
+    private func render<V: View>(_ view: V, width: CGFloat = 100) -> _HeadlessSnapshot {
+        _HeadlessRenderer(rootView: AnyView(view), width: width, height: nil, scale: 2, safeArea: EdgeInsets()).render()
+    }
+
+    @Test
+    func aStrokedPathCarriesItsOutline() throws {
+        let snapshot = render(
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 10))
+                path.addLine(to: CGPoint(x: 40, y: 10))
+            }
+            .stroke(Color.red, lineWidth: 4)
+            .frame(width: 40, height: 20)
+            .padding(.leading, 30)
+        )
+        let fill = try #require(snapshot.items.first { $0.kind == .fill })
+        #expect(fill.outline == .path)
+        #expect(fill.color?.red == 1)
+        let data = try #require(fill.path)
+        #expect(data.hasPrefix("M"))
+        // In the snapshot's coordinates: the frame is centred in 100, after 30 of padding.
+        #expect(data.contains("Z"))
+        let numbers = data.split(whereSeparator: { " MLQCZ".contains($0) }).compactMap { Double($0) }
+        let xs = stride(from: 0, to: numbers.count, by: 2).map { numbers[$0] }
+        let ys = stride(from: 1, to: numbers.count, by: 2).map { numbers[$0] }
+        #expect(xs.max()! - xs.min()! == 40)
+        #expect(ys.max()! - ys.min()! == 4)
+        #expect(ys.min()! == 8)
+    }
+
+    @Test
+    func aLinearGradientIsDescribedInTheSnapshotsCoordinates() throws {
+        let snapshot = render(
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 10)
+                Rectangle()
+                    .fill(LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 40, height: 20)
+            }
+        )
+        let fill = try #require(snapshot.items.first { $0.gradient != nil })
+        let gradient = try #require(fill.gradient)
+        #expect(gradient.kind == .linear)
+        #expect(gradient.stops.map(\.location) == [0, 1])
+        #expect(gradient.stops.first?.color.red == 1)
+        #expect(gradient.start == [50, 10])
+        #expect(gradient.end == [50, 30])
+    }
+
+    @Test
+    func aRadialGradientViewFillsItsFrame() throws {
+        let snapshot = render(
+            RadialGradient(colors: [.white, .black], center: .center, startRadius: 0, endRadius: 10)
+                .frame(width: 20, height: 20)
+        )
+        let gradient = try #require(snapshot.items.compactMap(\.gradient).first)
+        #expect(gradient.kind == .radial)
+        #expect(gradient.center == [50, 10])
+        #expect(gradient.endRadius == 10)
+    }
+
+    @Test
+    func aClippedGradientIsTheClipShapeFilledWithIt() throws {
+        // The display list folds a clip around a single fill into the fill's shape.
+        let snapshot = render(
+            LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)
+                .frame(width: 20, height: 20)
+                .clipShape(.rect(cornerRadius: 4))
+        )
+        let fill = try #require(snapshot.items.first { $0.gradient != nil })
+        #expect(fill.outline == .roundedRect)
+        #expect(fill.cornerRadius == 4)
+        #expect(fill.clips == nil)
+        #expect(fill.gradient?.start == [50, 0])
+    }
+
+    @Test
+    func aClipIsCarriedByEverythingItClips() throws {
+        let snapshot = render(
+            VStack(spacing: 0) {
+                Color.red.frame(height: 10)
+                Color.blue.frame(height: 10)
+            }
+            .frame(width: 20)
+            .clipShape(Circle())
+        )
+        let fills = snapshot.items.filter { $0.kind == .fill }
+        #expect(fills.count == 2)
+        for fill in fills {
+            let clip = try #require(fill.clips?.first)
+            let numbers = clip.path.split(whereSeparator: { " MLQCZ".contains($0) }).compactMap { Double($0) }
+            let xs = stride(from: 0, to: numbers.count, by: 2).map { numbers[$0] }
+            #expect(xs.min() == 40 && xs.max() == 60)
+        }
+    }
+
+    @Test
+    func anEvenOddFillSaysSo() throws {
+        let snapshot = render(
+            Path { path in
+                path.addRect(CGRect(x: 0, y: 0, width: 20, height: 20))
+                path.addRect(CGRect(x: 5, y: 5, width: 10, height: 10))
+            }
+            .fill(Color.green, style: FillStyle(eoFill: true))
+            .frame(width: 20, height: 20)
+        )
+        let fill = try #require(snapshot.items.first { $0.kind == .fill })
+        #expect(fill.outline == .path)
+        #expect(fill.evenOdd == true)
+    }
+}
+#endif

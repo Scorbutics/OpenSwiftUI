@@ -18,6 +18,19 @@ least half a second and the view renders again. Animations read the time, not th
 frames, so they reach the same end in a few passes. The clock stops after 10 s: an animation that
 never ends (`repeatForever`) is drawn where it is then.
 
+Shapes are data too. A fill that is not a rect, a rounded rect or an ellipse carries its path
+(`Item.path`, SVG path data in root coordinates, `evenOdd` when it says so). A gradient fill carries
+its kind (linear, radial or elliptical as `radial` with an `aspect`, angular), its stops and its
+geometry in root coordinates (`Item.gradient`). A clip around several items is carried by each of
+them (`Item.clips`); a clip around one fill is already that fill's shape, because the display list
+folds it.
+
+Off Apple platforms `Path.strokedPath(_:)` computes the outline in Swift (`PathStroker`):
+OpenRenderBox converts a recorded stroke only with CoreGraphics. Curves are flattened to within
+0.05 pt. Every segment, join (miter within its limit, else bevel; round) and cap (butt, square, round)
+is a polygon wound the same way, and dashes cut the line first. So the outline filled with the
+nonzero rule paints exactly the stroke, though it is not the single contour CoreGraphics returns.
+
 It needs a backend that runs a whole view graph: Compute (`OPENSWIFTUI_OPENATTRIBUTESHIMS_COMPUTE=1`).
 motu's Linux renderer draws the snapshot into pixels and answers its lagoon with it.
 

@@ -719,6 +719,10 @@ public struct Path: Equatable, LosslessStringConvertible, @unchecked Sendable {
     /// stroked outline is created.
     public func strokedPath(_ style: StrokeStyle) -> Path {
         guard !isEmpty else { return Path() }
+        #if !canImport(CoreGraphics)
+        // OpenRenderBox converts a recorded stroke with CoreGraphics only.
+        return PathStroker(style: style).stroke(self)
+        #else
         let rbPath = retainRBPath()
         defer { rbPath.release() }
         return Path(box: PathBox { buffer in
@@ -736,6 +740,7 @@ public struct Path: Equatable, LosslessStringConvertible, @unchecked Sendable {
             append(to: buffer)
             storage.append(element: .end, points: nil, userInfo: nil)
         })
+        #endif
     }
 
     /// Returns a partial copy of the path.

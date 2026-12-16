@@ -30,8 +30,44 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         case rect
         case roundedRect
         case ellipse
-        /// Any other path: drawn as its bounding box until paths are rendered.
+        /// Any other path: its geometry is in ``Item/path``.
         case path
+    }
+
+    /// A shape an item is clipped to, as SVG path data in the snapshot's coordinates.
+    public struct Clip: Codable, Equatable, Sendable {
+        public var path: String
+        public var evenOdd: Bool?
+    }
+
+    /// A gradient that fills a shape, its geometry in the snapshot's coordinates.
+    public struct Gradient: Codable, Equatable, Sendable {
+        public enum Kind: String, Codable, Sendable {
+            /// Along the line from `start` to `end`.
+            case linear
+            /// From `startRadius` to `endRadius` around `center`; an elliptical gradient has a
+            /// vertical radius `aspect` times its horizontal one.
+            case radial
+            /// Around `center`, from `startAngle` to `endAngle` (radians, clockwise from the
+            /// positive x axis on screen).
+            case angular
+        }
+
+        public struct Stop: Codable, Equatable, Sendable {
+            public var location: CGFloat
+            public var color: RGBA
+        }
+
+        public var kind: Kind
+        public var stops: [Stop]
+        public var start: [CGFloat]?
+        public var end: [CGFloat]?
+        public var center: [CGFloat]?
+        public var startRadius: CGFloat?
+        public var endRadius: CGFloat?
+        public var aspect: CGFloat?
+        public var startAngle: CGFloat?
+        public var endAngle: CGFloat?
     }
 
     /// A word of text, at `x` from the item's left and on a baseline `baseline` below its top.
@@ -67,6 +103,16 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var text: String?
         /// A text item's words where they are drawn (platforms without CoreText).
         public var glyphs: [Glyphs]?
+        /// The geometry of a ``Outline/path`` fill, as SVG path data (`M`, `L`, `Q`, `C`, `Z`) in
+        /// the snapshot's coordinates.
+        public var path: String?
+        /// Whether the path is filled with the even-odd rule rather than the nonzero one.
+        public var evenOdd: Bool?
+        /// The gradient that fills the shape, in place of ``color``.
+        public var gradient: Gradient?
+        /// The shapes the item is clipped to, outermost first: it shows only where all of them
+        /// cover.
+        public var clips: [Clip]?
     }
 
     package init(_ list: DisplayList, size: CGSize, scale: CGFloat) {
@@ -83,6 +129,8 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
 
 private struct HeadlessSnapshotVisitor {
     var items: [_HeadlessSnapshot.Item] = []
+    /// The clips around what is being visited.
+    var clips: [_HeadlessSnapshot.Clip] = []
 
     mutating func append(list: DisplayList, transform: CGAffineTransform, opacity: Float) {
         for item in list.items {
@@ -102,6 +150,10 @@ private struct HeadlessSnapshotVisitor {
                 append(list: list, transform: inner, opacity: opacity * alpha)
             case let .transform(.affine(affine)):
                 append(list: list, transform: affine.concatenating(inner), opacity: opacity)
+            case let .clip(path, style, options) where !options.contains(.inverse):
+                clips.append(.init(path: path.headlessSVG(transform: inner), evenOdd: style.isEOFilled ? true : nil))
+                append(list: list, transform: inner, opacity: opacity)
+                clips.removeLast()
             default:
                 append(list: list, transform: inner, opacity: opacity)
             }
@@ -133,9 +185,14 @@ private struct HeadlessSnapshotVisitor {
             entry.kind = .fill
             entry.outline = .rect
             entry.color = .init(color)
-        case let .shape(path, paint, _):
+        case let .shape(path, paint, fillStyle):
             entry.kind = .fill
-            entry.color = paint.headlessColor.map(_HeadlessSnapshot.RGBA.init)
+            var paintVisitor = HeadlessPaintVisitor()
+            paint.visit(&paintVisitor)
+            entry.color = paintVisitor.color.map(_HeadlessSnapshot.RGBA.init)
+            // The path is in the item's coordinates.
+            let local = CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY).concatenating(transform)
+            entry.gradient = paintVisitor.gradient(bounds: paintVisitor.bounds ?? path.boundingRect, transform: local)
             switch path.storage {
             case .rect:
                 entry.outline = .rect
@@ -148,6 +205,8 @@ private struct HeadlessSnapshotVisitor {
                 entry.frame = [bounds.minX, bounds.minY, bounds.width, bounds.height]
             default:
                 entry.outline = .path
+                entry.path = path.headlessSVG(transform: local)
+                entry.evenOdd = fillStyle.isEOFilled ? true : nil
             }
         case let .text(text, _):
             entry.kind = .text
@@ -168,6 +227,7 @@ private struct HeadlessSnapshotVisitor {
         default:
             break
         }
+        if !clips.isEmpty { entry.clips = clips }
         items.append(entry)
     }
 }
@@ -178,19 +238,97 @@ extension _HeadlessSnapshot.RGBA {
     }
 }
 
-private struct HeadlessColorPaintVisitor: ResolvedPaintVisitor {
-    var color: Color.Resolved?
+/// A paint the snapshot can describe: a colour, or a gradient and the rectangle its unit points
+/// are in.
+private protocol HeadlessAnchoredPaint {
+    func visitAnchored(_ visitor: inout HeadlessPaintVisitor)
+}
 
-    mutating func visitPaint<P>(_ paint: P) where P: ResolvedPaint {
-        color = paint as? Color.Resolved
+extension AnchoredResolvedPaint: HeadlessAnchoredPaint {
+    fileprivate func visitAnchored(_ visitor: inout HeadlessPaintVisitor) {
+        visitor.bounds = bounds
+        visitor.visitPaint(paint)
     }
 }
 
-private extension AnyResolvedPaint {
-    var headlessColor: Color.Resolved? {
-        var visitor = HeadlessColorPaintVisitor()
-        visit(&visitor)
-        return visitor.color
+private struct HeadlessPaintVisitor: ResolvedPaintVisitor {
+    var color: Color.Resolved?
+    var bounds: CGRect?
+    var gradientPaint: (any ResolvedPaint)?
+
+    mutating func visitPaint<P>(_ paint: P) where P: ResolvedPaint {
+        if let anchored = paint as? HeadlessAnchoredPaint {
+            anchored.visitAnchored(&self)
+        } else if let color = paint as? Color.Resolved {
+            self.color = color
+        } else {
+            gradientPaint = paint
+        }
+    }
+
+    /// The gradient in the snapshot's coordinates: `bounds` is where its unit points are, in the
+    /// shape's coordinates, which `transform` takes to the snapshot's.
+    func gradient(bounds: CGRect, transform: CGAffineTransform) -> _HeadlessSnapshot.Gradient? {
+        guard let paint = gradientPaint else { return nil }
+        func point(_ unit: UnitPoint) -> [CGFloat] {
+            let p = CGPoint(x: bounds.minX + unit.x * bounds.width, y: bounds.minY + unit.y * bounds.height)
+                .applying(transform)
+            return [p.x, p.y]
+        }
+        // Radii scale with the transform's area.
+        let scale = abs(transform.a * transform.d - transform.b * transform.c).squareRoot()
+        func stops(_ gradient: ResolvedGradient) -> [_HeadlessSnapshot.Gradient.Stop] {
+            gradient.stops.map { .init(location: $0.location, color: .init($0.color)) }
+        }
+        switch paint {
+        case let linear as LinearGradient._Paint:
+            return .init(kind: .linear, stops: stops(linear.gradient), start: point(linear.startPoint), end: point(linear.endPoint))
+        case let radial as RadialGradient._Paint:
+            return .init(
+                kind: .radial, stops: stops(radial.gradient), center: point(radial.center),
+                startRadius: radial.startRadius * scale, endRadius: radial.endRadius * scale, aspect: 1
+            )
+        case let elliptical as EllipticalGradient._Paint:
+            // The fractions are of the bounds: 0.5 reaches its edges.
+            let width = bounds.width * scale
+            return .init(
+                kind: .radial, stops: stops(elliptical.gradient), center: point(elliptical.center),
+                startRadius: elliptical.startRadiusFraction * width, endRadius: elliptical.endRadiusFraction * width,
+                aspect: bounds.width > 0 ? bounds.height / bounds.width : 1
+            )
+        case let angular as AngularGradient._Paint:
+            return .init(
+                kind: .angular, stops: stops(angular.gradient), center: point(angular.center),
+                startAngle: angular.startAngle.radians, endAngle: angular.endAngle.radians
+            )
+        default:
+            return nil
+        }
+    }
+}
+
+private extension Path {
+    /// The path as SVG path data, its points taken through `transform`.
+    func headlessSVG(transform: CGAffineTransform) -> String {
+        func format(_ point: CGPoint) -> String {
+            let p = point.applying(transform)
+            func number(_ value: CGFloat) -> String {
+                let rounded = (value * 1000).rounded() / 1000
+                return rounded == rounded.rounded() ? String(Int(rounded)) : String(Double(rounded))
+            }
+            return "\(number(p.x)) \(number(p.y))"
+        }
+        var data: [String] = []
+        forEach { element in
+            switch element {
+            case let .move(to: p): data.append("M\(format(p))")
+            case let .line(to: p): data.append("L\(format(p))")
+            case let .quadCurve(to: p, control: c): data.append("Q\(format(c)) \(format(p))")
+            case let .curve(to: p, control1: c1, control2: c2): data.append("C\(format(c1)) \(format(c2)) \(format(p))")
+            case .closeSubpath: data.append("Z")
+            }
+        }
+        return data.joined(separator: " ")
     }
 }
 
