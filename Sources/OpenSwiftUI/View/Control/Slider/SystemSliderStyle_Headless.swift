@@ -59,11 +59,14 @@ private struct HeadlessSlider: View {
                 Capsule()
                     .fill(controlTint ?? .accentColor)
                     .frame(width: max(center, 0), height: Self.track)
+                // A 27-point disc in the thumb's 28-point slot, a hairline shadow all round and a
+                // soft one below (as the oracle's thumb measures).
                 Circle()
                     .fill(Color.white)
+                    .frame(width: Self.thumb - 1, height: Self.thumb - 1)
+                    .shadow(color: Color.black.opacity(0.08), radius: 1, x: 0, y: 0)
+                    .shadow(color: Color.black.opacity(0.15), radius: 5, x: 0, y: 3)
                     .frame(width: Self.thumb, height: Self.thumb)
-                    .shadow(color: Color.black.opacity(0.15), radius: 4, x: 0, y: 3)
-                    .shadow(color: Color.black.opacity(0.06), radius: 0.5, x: 0, y: 0.5)
                     .offset(x: center - Self.thumb / 2)
             }
             .frame(width: width, height: geometry.size.height)

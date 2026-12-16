@@ -241,7 +241,7 @@ struct HeadlessPaintTests {
             width: 128
         )
         let thumb = try #require(snapshot.items.first { $0.outline == .ellipse && $0.shadow == nil })
-        #expect(thumb.frame[2] == 28 && thumb.frame[0] + 14 == 64)
+        #expect(thumb.frame[2] == 27 && thumb.frame[0] + 13.5 == 64)
         let tinted = try #require(snapshot.items.first { $0.color?.red == 1 && $0.color?.green == 0 })
         #expect(tinted.frame[0] == 0 && tinted.frame[2] == 64 && tinted.frame[3] == 4)
     }
