@@ -125,6 +125,10 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         /// Set on the shadow a fill casts, drawn before (under) the fill: the item's geometry is the
         /// caster's, its fill only what makes the caster opaque.
         public var shadow: Shadow?
+        /// Set on the fill that stands in for a system symbol (``HeadlessSymbols``): the symbol's
+        /// name. The fill's frame is the symbol's box, as the system lays it out; its path is an
+        /// open-licence drawing, not the symbol's own.
+        public var symbol: String?
     }
 
     package init(_ list: DisplayList, size: CGSize, scale: CGFloat) {
@@ -242,8 +246,25 @@ private struct HeadlessSnapshotVisitor {
             #if !canImport(CoreText)
             entry.glyphs = text.headlessGlyphs(size: item.frame.size)
             #endif
-        case .image:
+        case let .image(image):
             entry.kind = .image
+            #if !OPENSWIFTUI_LINK_COREUI
+            if case let .vectorLayer(layer) = image.contents,
+               let symbol = layer.contents as? HeadlessSymbolContents {
+                entry.kind = .fill
+                entry.outline = .path
+                entry.symbol = symbol.name
+                entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
+                // The drawing fills the symbol's box, which the item's frame is.
+                let box = symbol.size
+                let local = CGAffineTransform(scaleX: box.width > 0 ? item.frame.width / box.width : 1,
+                                              y: box.height > 0 ? item.frame.height / box.height : 1)
+                    .concatenating(CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY))
+                    .concatenating(transform)
+                entry.path = symbol.path.headlessSVG(transform: local)
+                entry.evenOdd = symbol.evenOdd ? true : nil
+            }
+            #endif
         case let .flattened(list, offset, _):
             append(
                 list: list,

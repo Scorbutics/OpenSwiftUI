@@ -119,6 +119,8 @@ extension AccessibilityCore {
             return nil
         }
         return description.capitalized(with: environment.locale)
+        #elseif !OPENSWIFTUI_LINK_COREUI
+        return HeadlessSymbols.label(for: symbolName)
         #else
         _openSwiftUIPlatformUnimplementedFailure()
         #endif

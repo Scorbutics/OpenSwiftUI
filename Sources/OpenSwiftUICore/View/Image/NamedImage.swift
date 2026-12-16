@@ -844,6 +844,18 @@ extension Image {
                     return resolveBitmap(key: key, info: info, in: context)
                 }
             }
+            #else
+            for candidate in [location, backupLocation].compactMap({ $0 }) where candidate.bundle == nil {
+                if let resolved = HeadlessSymbols.resolve(
+                    name: name,
+                    location: candidate,
+                    label: label,
+                    decorative: decorative,
+                    in: context
+                ) {
+                    return resolved
+                }
+            }
             #endif
             return resolveError(in: context.environment)
         }

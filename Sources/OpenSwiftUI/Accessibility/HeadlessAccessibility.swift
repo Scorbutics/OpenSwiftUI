@@ -125,6 +125,7 @@ private struct HeadlessAccessibilityFeature: ViewGraphFeature {
         // And the views' responders, whose shapes frame the elements a modifier spans several of.
         inputs.needsAccessibilityViewResponders = true
         inputs.textAccessibilityProvider = HeadlessTextAccessibilityProvider.self
+        inputs.imageAccessibilityProvider = HeadlessImageAccessibilityProvider.self
     }
 
     mutating func modifyViewOutputs(outputs: inout _ViewOutputs, inputs: _ViewInputs, graph: ViewGraph) {
@@ -145,6 +146,21 @@ private struct HeadlessTextAccessibilityProvider: TextAccessibilityProvider {
         content
             .accessibilityLabel(text)
             .accessibilityAddTraits(.isStaticText)
+    }
+}
+
+/// An image that is not decorative and has something to draw is an element: an image labelled with
+/// its label (a system symbol's, its name as the platform reads it).
+private struct HeadlessImageAccessibilityProvider: ImageAccessibilityProvider {
+    @ViewBuilder
+    static func makeView(image: Image, resolved: Image.Resolved) -> some View {
+        if !resolved.decorative, resolved.image.contents != nil, let label = resolved.label {
+            resolved
+                .accessibilityLabel(label.text)
+                .accessibilityAddTraits(.isImage)
+        } else {
+            resolved
+        }
     }
 }
 #endif
