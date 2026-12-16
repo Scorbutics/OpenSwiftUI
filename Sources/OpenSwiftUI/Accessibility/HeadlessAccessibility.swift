@@ -64,10 +64,17 @@ extension _HeadlessRenderer {
             return viewGraph[HeadlessAccessibilityFeature.self]?.pointee.rootNodes.value?.nodes ?? []
         }
         var out: [(node: AccessibilityNode, description: _HeadlessAccessibilityNode)] = []
-        func visit(_ node: AccessibilityNode) -> Int {
+        // What a screen reader reaches, as the platform bridge reads the visibility: a hidden node
+        // is skipped with everything under it, and a node whose children are ignored
+        // (`accessibilityElement(children: .ignore)`) is one element with nothing under it.
+        func visit(_ node: AccessibilityNode) -> Int? {
+            let visibility = node.visibility
+            guard !visibility.resolvesToHidden else { return nil }
             let id = out.count
             out.append((node, Self.describe(node, id: id)))
-            out[id].description.children = node.children.map(visit)
+            if !visibility.value.contains(.childrenIgnored) {
+                out[id].description.children = node.children.compactMap(visit)
+            }
             return id
         }
         for node in roots { _ = visit(node) }
@@ -82,7 +89,7 @@ extension _HeadlessRenderer {
         ]
         var names = known.filter { traits[AccessibilityTraitSet(trait: $0.0), default: false] }.map(\.1)
         if !node.isEnabled { names.append("notEnabled") }
-        let frame = node.globalFrame.map { [$0.minX, $0.minY, $0.width, $0.height] }
+        let frame = (node.globalFrame ?? node.globalContentPathBounds).map { [$0.minX, $0.minY, $0.width, $0.height] }
         return _HeadlessAccessibilityNode(
             id: id,
             label: node.resolvedPlainTextLabel,
@@ -109,6 +116,8 @@ private struct HeadlessAccessibilityFeature: ViewGraphFeature {
         // The root is a container, as a platform host's root element is: its elements carry their
         // frames (AccessibilityContainerModifier does the same for the views it contains).
         inputs.needsAccessibilityGeometry = inputs.needsGeometry
+        // And the views' responders, whose shapes frame the elements a modifier spans several of.
+        inputs.needsAccessibilityViewResponders = true
         inputs.textAccessibilityProvider = HeadlessTextAccessibilityProvider.self
     }
 

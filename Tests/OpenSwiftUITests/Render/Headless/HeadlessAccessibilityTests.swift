@@ -40,6 +40,73 @@ struct HeadlessAccessibilityTests {
     }
 
     @Test
+    func anElementIgnoringItsChildrenIsOneNode() throws {
+        // The 2048 tile's shape: a fill, its number over it, read as one labelled element.
+        let nodes = renderer(VStack(spacing: 0) {
+            Color.orange
+                .frame(width: 40, height: 40)
+                .overlay { Text("2,048") }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("2048")
+            Text("Below")
+        }).accessibilityNodes()
+        #expect(nodes.map(\.label) == ["2048", "Below"])
+        #expect(nodes[0].children.isEmpty)
+        let frame = try #require(nodes[0].frame)
+        #expect(frame[2] == 40 && frame[3] == 40)
+    }
+
+    @Test
+    func aLabelOnSeveralElementsLabelsEachOfThem() throws {
+        // The 2048 board's shape: tiles that are one element each, a hidden grid beside them, and
+        // the board's label over them all. iOS reads one node per tile, each with the board's label.
+        func tile(_ text: String) -> some View {
+            Color.orange
+                .frame(width: 40, height: 40)
+                .overlay { Text(text) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(text)
+        }
+        let plain = renderer(HStack(spacing: 0) { tile("2"); tile("4") }).accessibilityNodes()
+        #expect(plain.map(\.label) == ["2", "4"])
+        let labelled = renderer(
+            HStack(spacing: 0) { tile("2"); tile("4") }.accessibilityLabel("board")
+        ).accessibilityNodes()
+        #expect(labelled.map(\.label) == ["board", "board"])
+        let board = renderer(
+            GeometryReader { _ in
+                ZStack(alignment: .topLeading) {
+                    Color.gray.accessibilityHidden(true)
+                    ForEach(["2", "4"], id: \.self) { value in
+                        tile(value)
+                            .offset(x: value == "2" ? 0 : 50)
+                            .transition(.scale.combined(with: .opacity))
+                            .zIndex(1)
+                    }
+                }
+                .frame(width: 100, height: 100)
+                .position(x: 50, y: 50)
+                .clipShape(.rect(cornerRadius: 4))
+                .animation(.snappy, value: 1)
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .accessibilityLabel("board")
+        ).accessibilityNodes()
+        #expect(board.map(\.label) == ["board", "board"])
+        // Their frames come from their views' shapes: the modifier over both cannot give one frame.
+        #expect(board.map(\.frame) == [[0, 0, 40, 40], [50, 0, 40, 40]])
+    }
+
+    @Test
+    func hiddenNodesAreNotRead() {
+        let nodes = renderer(VStack(spacing: 0) {
+            Text("Seen")
+            Text("Unseen").accessibilityHidden(true)
+        }).accessibilityNodes()
+        #expect(nodes.map(\.label) == ["Seen"])
+    }
+
+    @Test
     func anActionTapsTheButton() throws {
         struct Counter: View {
             @State var count = 0

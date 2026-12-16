@@ -651,3 +651,19 @@ extension AccessibilityActivationPoint {
         }
     }
 }
+
+// MARK: - AccessibilityNode + headless
+
+extension AccessibilityNode {
+    /// The bounds of the shapes of the views the node stands for (their view responders' content
+    /// paths), in global coordinates: a node's frame where no geometry transform gave it one, as when
+    /// a modifier spans several elements.
+    var globalContentPathBounds: CGRect? {
+        for storage in attachmentsStorage.reversed() {
+            if let path = storage.geometry?.path, !path.isEmpty {
+                return path.boundingRect
+            }
+        }
+        return nil
+    }
+}
