@@ -36,7 +36,9 @@ extension AccessibilityCore {
         idiom: AnyInterfaceIdiom? = nil
     ) -> String {
         guard let storedAccessibilityLabel = text.storedAccessibilityLabel else {
-            _openSwiftUIUnimplementedFailure()
+            // The text as read: its string, with what it holds for accessibility. Resolvable
+            // attributes and suffixes are not resolved yet.
+            return text.resolveString(in: environment, with: .includeAccessibility, idiom: idiom)
         }
         return textResolvedToPlainText(
             storedAccessibilityLabel,
@@ -55,8 +57,16 @@ extension AccessibilityCore {
         idiom: AnyInterfaceIdiom? = nil,
         separator: String = ", "
     ) -> String? {
-        _openSwiftUIUnimplementedWarning()
-        return nil
+        let strings = texts.map {
+            textResolvedToPlainText(
+                $0,
+                in: environment,
+                updateResolvableAttributes: updateResolvableAttributes,
+                resolveSuffix: resolveSuffix,
+                idiom: idiom
+            )
+        }.filter { !$0.isEmpty }
+        return strings.isEmpty ? nil : strings.joined(separator: separator)
     }
 
     package static func textResolvedToAttributedText(

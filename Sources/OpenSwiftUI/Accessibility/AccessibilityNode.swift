@@ -507,6 +507,17 @@ class AccessibilityNode: AccessibilityNodeBase {
     }
     #endif
 
+    /// Where the node is, in the host's coordinates, from the geometry its attachments recorded:
+    /// what a platform's accessibility frame is computed from.
+    var globalFrame: CGRect? {
+        for storage in attachmentsStorage.reversed() {
+            if let frame = storage.geometry?.frame {
+                return frame
+            }
+        }
+        return nil
+    }
+
     var isFromArchive: Bool {
         attachmentsStorage.contains {
             if case .identifier = $0.token { return true }

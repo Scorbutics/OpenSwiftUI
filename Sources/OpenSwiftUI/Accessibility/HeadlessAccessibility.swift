@@ -1,0 +1,135 @@
+//
+//  HeadlessAccessibility.swift
+//  OpenSwiftUI
+//
+//  Status: OpenSwiftUI addition. The accessibility tree of a headless renderer (_HeadlessRenderer):
+//  what a screen reader would read, as data, and its actions. With no platform accessibility
+//  bridge (UIKit, AppKit), the nodes are read from the view graph directly.
+
+#if !OPENSWIFTUI_SWIFTUI_RENDERER
+public import Foundation
+import OpenAttributeGraphShims
+@_spi(Headless) @_spi(Private) @_spi(ForOpenSwiftUIOnly) public import OpenSwiftUICore
+
+// MARK: - _HeadlessAccessibilityNode
+
+/// One node of a headless renderer's accessibility tree.
+@_spi(Headless)
+public struct _HeadlessAccessibilityNode: Codable, Equatable, Sendable {
+    /// Its index in ``_HeadlessRenderer/accessibilityNodes()``, depth first: what
+    /// ``_HeadlessRenderer/performAccessibilityAction(on:)`` names it by.
+    public var id: Int
+    public var label: String?
+    public var value: String?
+    /// `button`, `selected`, `header`, `image`, `staticText`, `link`, `toggle`, `notEnabled`.
+    public var traits: [String]
+    /// x, y, width, height in points, in the renderer's coordinates; nil when not laid out.
+    public var frame: [CGFloat]?
+    /// Whether it has a default action (a button's, a link's).
+    public var actionable: Bool
+    /// The ids of its children.
+    public var children: [Int]
+}
+
+// MARK: - _HeadlessRenderer + accessibility
+
+@_spi(Headless)
+extension _HeadlessRenderer {
+    /// Builds the accessibility tree, as a screen reader being on does. Call it before the first
+    /// ``render()``: what a view graph produces is decided when it is first built.
+    public func enableAccessibility() {
+        host.enableAccessibility()
+        guard host.viewGraph[HeadlessAccessibilityFeature.self] == nil else { return }
+        host.viewGraph.append(feature: HeadlessAccessibilityFeature())
+    }
+
+    /// The tree as last rendered, depth first; empty unless ``enableAccessibility()`` was called.
+    public func accessibilityNodes() -> [_HeadlessAccessibilityNode] {
+        flattenedNodes().map(\.description)
+    }
+
+    /// Performs the node's default action (a button's tap), as a screen reader's double tap does.
+    /// Returns whether the node acted. Render again to see what it changed.
+    @discardableResult
+    public func performAccessibilityAction(on id: Int) -> Bool {
+        let nodes = flattenedNodes()
+        guard nodes.indices.contains(id) else { return false }
+        return Update.ensure { nodes[id].node.sendAction(.default) }
+    }
+
+    private func flattenedNodes() -> [(node: AccessibilityNode, description: _HeadlessAccessibilityNode)] {
+        let viewGraph = host.viewGraph
+        let roots = Update.ensure {
+            viewGraph.instantiateIfNeeded()
+            return viewGraph[HeadlessAccessibilityFeature.self]?.pointee.rootNodes.value?.nodes ?? []
+        }
+        var out: [(node: AccessibilityNode, description: _HeadlessAccessibilityNode)] = []
+        func visit(_ node: AccessibilityNode) -> Int {
+            let id = out.count
+            out.append((node, Self.describe(node, id: id)))
+            out[id].description.children = node.children.map(visit)
+            return id
+        }
+        for node in roots { _ = visit(node) }
+        return out
+    }
+
+    private static func describe(_ node: AccessibilityNode, id: Int) -> _HeadlessAccessibilityNode {
+        let traits = node.traits
+        let known: [(AccessibilityTrait, String)] = [
+            (.isButton, "button"), (.isSelected, "selected"), (.isHeader, "header"), (.isImage, "image"),
+            (.isStaticText, "staticText"), (.isLink, "link"), (.isToggle, "toggle"),
+        ]
+        var names = known.filter { traits[AccessibilityTraitSet(trait: $0.0), default: false] }.map(\.1)
+        if !node.isEnabled { names.append("notEnabled") }
+        let frame = node.globalFrame.map { [$0.minX, $0.minY, $0.width, $0.height] }
+        return _HeadlessAccessibilityNode(
+            id: id,
+            label: node.resolvedPlainTextLabel,
+            value: node.resolvedPlainTextValue,
+            traits: names,
+            frame: frame,
+            actionable: node.hasAnyAction,
+            children: []
+        )
+    }
+}
+
+// MARK: - HeadlessAccessibilityFeature
+
+/// Asks every view of the graph for its accessibility nodes, and text for its own (labelled with
+/// its content, a static text), as a platform host does when a screen reader is on; keeps the
+/// root's nodes, which no platform bridge collects here.
+private struct HeadlessAccessibilityFeature: ViewGraphFeature {
+    var rootNodes: WeakAttribute<AccessibilityNodeList> = .init()
+
+    func modifyViewInputs(inputs: inout _ViewInputs, graph: ViewGraph) {
+        inputs.preferences.requiresAccessibilityNodes = true
+        inputs.needsAccessibility = true
+        // The root is a container, as a platform host's root element is: its elements carry their
+        // frames (AccessibilityContainerModifier does the same for the views it contains).
+        inputs.needsAccessibilityGeometry = inputs.needsGeometry
+        inputs.textAccessibilityProvider = HeadlessTextAccessibilityProvider.self
+    }
+
+    mutating func modifyViewOutputs(outputs: inout _ViewOutputs, inputs: _ViewInputs, graph: ViewGraph) {
+        rootNodes = WeakAttribute(outputs.accessibilityNodes)
+    }
+
+    mutating func uninstantiate(graph: ViewGraph) {
+        rootNodes = WeakAttribute()
+    }
+}
+
+private struct HeadlessTextAccessibilityProvider: TextAccessibilityProvider {
+    static func makeView(
+        content: StyledTextContentView,
+        text: Text,
+        resolved: ResolvedStyledText
+    ) -> some View {
+        content
+            .accessibilityLabel(text)
+            .accessibilityAddTraits(.isStaticText)
+    }
+}
+#endif

@@ -161,7 +161,11 @@ struct ResolvedButtonStyle: StyleableView {
         Button(configuration)
             // TODO: Apply ShowsNavigationIndicatorDisclosureIndicatorModifier.
             .platformItemButtonRole(configuration.role)
-            // TODO: Apply AccessibilityButtonModifier, including the app-intent action.
+            // AccessibilityButtonModifier, without the app-intent action: one element whose label
+            // is its children's, a button, which acts as the button does.
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { configuration.trigger() }
             .accessibilityShowsLargeContentViewer(.placeholder) {
                 configuration.label
             }

@@ -20,7 +20,7 @@ public import Foundation
 /// what a device keeps clear around the view (a status bar, a home indicator): zero by default.
 @_spi(Headless)
 public final class _HeadlessRenderer {
-    private let host: HeadlessRendererHost
+    package let host: HeadlessRendererHost
 
     public init(
         rootView: AnyView,
@@ -62,7 +62,7 @@ public final class _HeadlessRenderer {
 final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDelegate {
     package let viewGraph: ViewGraph
     package var rootView: AnyView
-    package let environment: EnvironmentValues
+    package private(set) var environment: EnvironmentValues
     package let width: CGFloat
     package let height: CGFloat?
     package let scale: CGFloat
@@ -97,6 +97,12 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         )
         initializeViewGraph()
         Update.end()
+    }
+
+    /// Builds the accessibility tree from the next update on, as a screen reader being on would.
+    package func enableAccessibility() {
+        environment.accessibilityEnabled = true
+        invalidateProperties(.environment)
     }
 
     package func renderSnapshot() -> _HeadlessSnapshot {

@@ -23,3 +23,21 @@ motu's Linux renderer draws the snapshot into pixels and answers its lagoon with
 - `ShareLink`: draws its label as a button; activating it does nothing.
 - Off Darwin, `DefaultButtonStyle` and `BorderlessButtonStyle` take the iPhone's borderless path and
   `BorderedButtonStyle` the iPhone's bordered one.
+
+## Accessibility tree (SPI `Headless`, `OpenSwiftUI/Accessibility/HeadlessAccessibility.swift`)
+
+With no UIKit or AppKit bridge, the nodes are read from the view graph itself, as a platform host does
+when a screen reader is on:
+
+    renderer.enableAccessibility()        // before the first render()
+    _ = renderer.render()
+    let nodes = renderer.accessibilityNodes()      // [_HeadlessAccessibilityNode], depth first, Codable
+    renderer.performAccessibilityAction(on: id)    // a button's tap; render() again to see it
+
+Each node has a label (an explicit `accessibilityLabel`, else the text), a value, traits (`button`,
+`selected`, `header`, `staticText`, …), a frame in points in the renderer's coordinates, whether it has
+a default action, and its children. `enableAccessibility()` adds a `ViewGraphFeature` that requests
+`AccessibilityNodesKey` from every view, treats the root as a container (its elements carry their
+geometry), and gives `Text` a provider that labels it with its own content. Buttons combine their
+label and add the button trait and their action (`ResolvedButtonStyle`). Plain-text resolution of a
+`Text` resolves its string; resolvable attributes and suffixes are not resolved yet.
