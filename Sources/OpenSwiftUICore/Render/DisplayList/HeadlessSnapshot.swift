@@ -212,7 +212,7 @@ private struct HeadlessSnapshotVisitor {
             entry.kind = .text
             entry.text = text.text.storage?.string
             #if !canImport(CoreText)
-            entry.glyphs = text.headlessGlyphs(width: frame.width)
+            entry.glyphs = text.headlessGlyphs(size: item.frame.size)
             #endif
         case .image:
             entry.kind = .image
@@ -336,10 +336,14 @@ private extension Path {
 private extension StyledTextContentView {
     /// The words of the text where ``NonDarwinTextLayout`` sets them in `width`, lines aligned as the
     /// text asks.
-    func headlessGlyphs(width: CGFloat) -> [_HeadlessSnapshot.Glyphs] {
-        guard let storage = text.storage, storage.length > 0 else {
+    func headlessGlyphs(size: CGSize) -> [_HeadlessSnapshot.Glyphs] {
+        guard let unscaled = text.storage, unscaled.length > 0 else {
             return []
         }
+        let width = size.width
+        // At the scale the text was measured at: shrunk when a minimum scale factor let it fit.
+        let scale = text.drawingScale(size: size)
+        let storage = scale == 1 ? unscaled : unscaled.scaled(by: scale)
         let layout = NonDarwinTextLayout(storage, width: width + 0.5, lineLimit: nil)
         let alignment = text.layoutProperties.multilineTextAlignment
         var glyphs: [_HeadlessSnapshot.Glyphs] = []

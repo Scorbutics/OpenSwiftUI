@@ -89,7 +89,9 @@ extension _HeadlessRenderer {
         ]
         var names = known.filter { traits[AccessibilityTraitSet(trait: $0.0), default: false] }.map(\.1)
         if !node.isEnabled { names.append("notEnabled") }
-        let frame = (node.globalFrame ?? node.globalContentPathBounds).map { [$0.minX, $0.minY, $0.width, $0.height] }
+        // As the platform bridge frames an element: by the shapes of the views it stands for (a
+        // number overflowing its tile included), else by its geometry.
+        let frame = (node.globalContentPathBounds ?? node.globalFrame).map { [$0.minX, $0.minY, $0.width, $0.height] }
         return _HeadlessAccessibilityNode(
             id: id,
             label: node.resolvedPlainTextLabel,

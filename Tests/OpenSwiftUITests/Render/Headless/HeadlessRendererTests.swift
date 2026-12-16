@@ -42,6 +42,27 @@ struct HeadlessRendererTests {
     }
 
     @Test
+    func textShrinksToFitDownToItsMinimumScale() throws {
+        // Too wide even at half size: drawn at the minimum.
+        let held = render(
+            Text("Hello").font(.system(size: 100)).minimumScaleFactor(0.5).lineLimit(1).frame(width: 100, height: 200)
+        )
+        let heldGlyphs = try #require(held.items.first { $0.kind == .text }?.glyphs)
+        #expect(heldGlyphs.first?.pointSize == 50)
+        // Fits part of the way down: as large as fits.
+        let fitted = render(
+            Text("Hi").font(.system(size: 40)).minimumScaleFactor(0.1).lineLimit(1).frame(width: 20)
+        )
+        let text = try #require(fitted.items.first { $0.kind == .text })
+        let size = try #require(text.glyphs?.first?.pointSize)
+        #expect(size < 40 && size > 4)
+        #expect(text.frame[2] <= 20)
+        // No minimum scale: never shrunk.
+        let unscaled = render(Text("Hello").font(.system(size: 100)).lineLimit(1).frame(width: 100))
+        #expect(unscaled.items.first { $0.kind == .text }?.glyphs?.first?.pointSize == 100)
+    }
+
+    @Test
     func anAnimatedChangeIsDrawnAtItsEnd() throws {
         struct Slide: View {
             var moved: Bool

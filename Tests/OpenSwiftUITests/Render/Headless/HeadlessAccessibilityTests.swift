@@ -45,12 +45,12 @@ struct HeadlessAccessibilityTests {
         let nodes = renderer(VStack(spacing: 0) {
             Color.orange
                 .frame(width: 40, height: 40)
-                .overlay { Text("2,048") }
+                .overlay { Text("8") }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("2048")
+                .accessibilityLabel("8")
             Text("Below")
         }).accessibilityNodes()
-        #expect(nodes.map(\.label) == ["2048", "Below"])
+        #expect(nodes.map(\.label) == ["8", "Below"])
         #expect(nodes[0].children.isEmpty)
         let frame = try #require(nodes[0].frame)
         #expect(frame[2] == 40 && frame[3] == 40)
@@ -95,6 +95,22 @@ struct HeadlessAccessibilityTests {
         #expect(board.map(\.label) == ["board", "board"])
         // Their frames come from their views' shapes: the modifier over both cannot give one frame.
         #expect(board.map(\.frame) == [[0, 0, 40, 40], [50, 0, 40, 40]])
+    }
+
+    @Test
+    func anElementIsFramedByWhatItsViewsDraw() throws {
+        // A number taller than its tile: the element covers both.
+        let nodes = renderer(
+            Color.orange
+                .frame(width: 40, height: 10)
+                .overlay { Text("2").font(.system(size: 30)).fixedSize() }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("2")
+                .padding(.vertical, 40)
+        ).accessibilityNodes()
+        let frame = try #require(nodes.first?.frame)
+        #expect(frame[3] > 30)
+        #expect(frame[1] < 40)
     }
 
     @Test

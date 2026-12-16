@@ -182,6 +182,18 @@ extension NSAttributedString {
             from: NSRange(location: 0, length: length),
             scaledBy: factor
         )
+        #elseif !canImport(CoreText)
+        // Every run's font at `factor` times its size, as UIKit scales a string to fit.
+        let scaled = NSMutableAttributedString(attributedString: self)
+        enumerateAttribute(.kitFont, in: NSRange(location: 0, length: length), options: []) { value, range, _ in
+            guard let font = value as? CTFont else { return }
+            scaled.addAttribute(
+                .kitFont,
+                value: CTFont(descriptor: font.descriptor.copy(pointSize: font.pointSize * factor)),
+                range: range
+            )
+        }
+        return scaled
         #else
         _openSwiftUIPlatformUnimplementedWarning()
         return self

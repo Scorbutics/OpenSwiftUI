@@ -254,11 +254,19 @@ extension NSAttributedString {
                 hasTruncatedRanges: drawingContext.hasTruncatedRanges
             )
             #else
-            let layout = NonDarwinTextLayout(
-                self,
-                width: requestedSize.width <= 0 ? .greatestFiniteMagnitude : requestedSize.width,
-                lineLimit: lineLimit
-            )
+            let lineWidth = requestedSize.width <= 0 ? .greatestFiniteMagnitude : requestedSize.width
+            var layout = NonDarwinTextLayout(self, width: lineWidth, lineLimit: lineLimit)
+            // A minimum scale factor shrinks text that does not fit, as NSStringDrawingContext does:
+            // the largest scale, down to the minimum, at which it fits the proposal (no line dropped,
+            // no word past the width, no line below the height).
+            let scale = Self.nonDarwinScale(minScaleFactor: minScaleFactor) { factor in
+                let scaled = factor == 1 ? layout : NonDarwinTextLayout(self.scaled(by: factor), width: lineWidth, lineLimit: lineLimit)
+                let fits = !scaled.isTruncated
+                    && scaled.size.width <= requestedSize.width + 0.001
+                    && scaled.size.height <= requestedSize.height + 0.001
+                return (fits, scaled)
+            }
+            layout = scale.layout
             var width = layout.size.width
             var height = layout.size.height
             if widthIsFlexible {
@@ -271,7 +279,7 @@ extension NSAttributedString {
             }
             return Metrics(
                 size: CGSize(width: width, height: height),
-                scale: 1,
+                scale: scale.factor,
                 firstBaseline: layout.firstBaseline,
                 lastBaseline: layout.lastBaseline,
                 baselineAdjustment: 0,
@@ -330,6 +338,31 @@ extension TextDrawingContext {
 
 @available(*, unavailable)
 extension NSAttributedString.Metrics: Sendable {}
+
+#if !canImport(CoreText)
+extension NSAttributedString {
+    /// The scale text is drawn at: 1 when it fits (or may not shrink), else the largest factor from
+    /// `minScaleFactor` up at which `layout` says it fits, else `minScaleFactor`.
+    static func nonDarwinScale(
+        minScaleFactor: CGFloat,
+        layout: (CGFloat) -> (fits: Bool, layout: NonDarwinTextLayout)
+    ) -> (factor: CGFloat, layout: NonDarwinTextLayout) {
+        let full = layout(1)
+        let minimum = max(minScaleFactor, 0.01)
+        guard !full.fits, minimum < 1 else { return (1, full.layout) }
+        let smallest = layout(minimum)
+        guard smallest.fits else { return (minimum, smallest.layout) }
+        var (low, high) = (minimum, CGFloat(1))
+        var best = smallest
+        for _ in 0 ..< 12 {
+            let mid = (low + high) / 2
+            let attempt = layout(mid)
+            if attempt.fits { (low, best) = (mid, attempt) } else { high = mid }
+        }
+        return (low, best.layout)
+    }
+}
+#endif
 
 extension ResolvedStyledText {
     final package class StringDrawing: ResolvedStyledText {
