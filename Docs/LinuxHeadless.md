@@ -31,6 +31,25 @@ OpenRenderBox converts a recorded stroke only with CoreGraphics. Curves are flat
 is a polygon wound the same way, and dashes cut the line first. So the outline filled with the
 nonzero rule paints exactly the stroke, though it is not the single contour CoreGraphics returns.
 
+A shadow a fill casts (`shadow(color:radius:x:y:)`, not an inner one) is an item of its own, drawn
+before the fill: the caster's geometry with `Item.shadow` (colour, radius, offset).
+
+`roundsFittingHeightUp` lays a view out at its fitting height rounded up to a whole point, as a
+hosting controller sized to fit does on iOS.
+
+## System symbols (`HeadlessSymbols`, `OpenSwiftUICore/View/Image/HeadlessSymbols.swift`)
+
+SF Symbols are Apple's and not open, and their catalog is read through CoreUI. Off CoreUI, a system
+symbol resolves from a table in the file `OPENSWIFTUI_SYMBOLS` names: for each symbol, its box (the
+size layout gives it), its baseline and cap height at a point size, weight and image scale, as
+measured on a system that has the symbols, and a stand-in drawing from an icon set whose licence
+allows it (absolute `M`/`L`/`Q`/`C`/`Z` path data in a view box). The image is a template laid out
+with those metrics, so what is around a symbol is placed as the system places it; the stand-in fills
+the box in the foreground colour. A size not in the table scales the nearest one by the point size.
+The snapshot draws it as a path fill with `Item.symbol`, the symbol's name, so a comparison can set
+its box apart. Its accessibility label is the table's. A symbol not in the table is empty, with a
+warning, as before.
+
 It needs a backend that runs a whole view graph: Compute (`OPENSWIFTUI_OPENATTRIBUTESHIMS_COMPUTE=1`).
 motu's Linux renderer draws the snapshot into pixels and answers its lagoon with it.
 
@@ -41,6 +60,11 @@ motu's Linux renderer draws the snapshot into pixels and answers its lagoon with
   draws it (baseline 74⅓ pt below the safe area, content at 90⅓ pt). No pushes or toolbars.
 - `sheet`, `presentationDetents`: compile and leave the view as it is; a presented sheet is not drawn.
 - `ShareLink`: draws its label as a button; activating it does nothing.
+- `Slider` (`SystemSliderStyle_Headless`): a UISlider's look, a 4 pt track tinted up to the value and
+  a 27 pt white thumb with its two shadows; one adjustable element, read by its label and value.
+- A segmented `Picker`: a UISegmentedControl's look, a 32 pt track, separators, and a white plate
+  with shadows under the selection; each segment a button, the selected one `selected`.
+- `BorderedProminentButtonStyle` takes the iPhone's prominent bordered path.
 - Off Darwin, `DefaultButtonStyle` and `BorderlessButtonStyle` take the iPhone's borderless path and
   `BorderedButtonStyle` the iPhone's bordered one.
 
@@ -59,5 +83,7 @@ Each node has a label (an explicit `accessibilityLabel`, else the text), a value
 a default action, and its children. `enableAccessibility()` adds a `ViewGraphFeature` that requests
 `AccessibilityNodesKey` from every view, treats the root as a container (its elements carry their
 geometry), and gives `Text` a provider that labels it with its own content. Buttons combine their
-label and add the button trait and their action (`ResolvedButtonStyle`). Plain-text resolution of a
+label and add the button trait and their action (`ResolvedButtonStyle`). A labelled image that is not
+decorative is an element with the image trait. An adjustable element (a slider) has the
+`adjustable` trait. Combined children are read separated by ", ". Plain-text resolution of a
 `Text` resolves its string; resolvable attributes and suffixes are not resolved yet.
