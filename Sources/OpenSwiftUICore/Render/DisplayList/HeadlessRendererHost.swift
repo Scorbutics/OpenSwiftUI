@@ -1,0 +1,175 @@
+//
+//  HeadlessRendererHost.swift
+//  OpenSwiftUICore
+//
+//  Status: OpenSwiftUI addition. A host with no window and no platform renderer: it renders a view
+//  at a size and a scale, and hands back what it drew as data (`_HeadlessSnapshot`).
+
+#if !OPENSWIFTUI_SWIFTUI_RENDERER
+public import Foundation
+
+// MARK: - _HeadlessRenderer
+
+/// Renders one view without a window, for tools that read what a view draws: its display list as
+/// data, at a size and a display scale.
+///
+///     let renderer = _HeadlessRenderer(rootView: AnyView(Text("Hello")), width: 402, scale: 3)
+///     let snapshot = renderer.render()
+///
+/// The width is fixed and the height is the view's fitting height, unless one is given. `safeArea` is
+/// what a device keeps clear around the view (a status bar, a home indicator): zero by default.
+@_spi(Headless)
+public final class _HeadlessRenderer {
+    private let host: HeadlessRendererHost
+
+    public init(
+        rootView: AnyView,
+        width: CGFloat,
+        height: CGFloat? = nil,
+        scale: CGFloat = 1,
+        safeArea: EdgeInsets = EdgeInsets(),
+        environment: EnvironmentValues = EnvironmentValues()
+    ) {
+        host = HeadlessRendererHost(
+            rootView: rootView,
+            width: width,
+            height: height,
+            scale: scale,
+            safeArea: safeArea,
+            environment: environment
+        )
+    }
+
+    /// Replaces the view, keeping its state where its identity is unchanged.
+    public func update(rootView: AnyView) {
+        host.rootView = rootView
+        host.invalidateProperties(.rootView)
+    }
+
+    /// The size the view is laid out at, and draws in.
+    public var size: CGSize {
+        host.size
+    }
+
+    /// Lays the view out and returns what it draws.
+    public func render() -> _HeadlessSnapshot {
+        host.renderSnapshot()
+    }
+}
+
+// MARK: - HeadlessRendererHost
+
+final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDelegate {
+    package let viewGraph: ViewGraph
+    package var rootView: AnyView
+    package let environment: EnvironmentValues
+    package let width: CGFloat
+    package let height: CGFloat?
+    package let scale: CGFloat
+    package let safeArea: EdgeInsets
+    package private(set) var size: CGSize = .zero
+
+    package var currentTimestamp: Time = .zero
+    package var propertiesNeedingUpdate: ViewRendererHostProperties = .all
+    package var renderingPhase: ViewRenderingPhase = .none
+    package var externalUpdateCount: Int = .zero
+
+    package init(
+        rootView: AnyView,
+        width: CGFloat,
+        height: CGFloat?,
+        scale: CGFloat,
+        safeArea: EdgeInsets = EdgeInsets(),
+        environment: EnvironmentValues
+    ) {
+        self.rootView = rootView
+        self.safeArea = safeArea
+        self.width = width
+        self.height = height
+        self.scale = scale
+        var environment = environment
+        environment.displayScale = scale
+        self.environment = environment
+        Update.begin()
+        viewGraph = ViewGraph(
+            rootViewType: ModifiedContent<AnyView, HitTestBindingModifier>.self,
+            requestedOutputs: [.displayList, .layout]
+        )
+        initializeViewGraph()
+        Update.end()
+    }
+
+    package func renderSnapshot() -> _HeadlessSnapshot {
+        // The height that fits the width, then the frame laid out at that size.
+        size = CGSize(width: width, height: .greatestFiniteMagnitude)
+        invalidateProperties([.size, .containerSize])
+        render(updateDisplayList: false, targetTimestamp: nil)
+        let fitting = Update.ensure {
+            viewGraph.sizeThatFits(_ProposedSize(width: width, height: height))
+        }
+        size = CGSize(width: width, height: height ?? fitting.height)
+        invalidateProperties([.size, .containerSize])
+        render(targetTimestamp: nil)
+        let list = Update.ensure { viewGraph.rootDisplayList?.0 } ?? DisplayList()
+        return _HeadlessSnapshot(list, size: size, scale: scale)
+    }
+
+    // MARK: ViewRendererHost
+
+    package func updateRootView() {
+        viewGraph.setRootView(rootView.modifier(HitTestBindingModifier()))
+    }
+
+    package func updateEnvironment() {
+        viewGraph.setEnvironment(environment)
+    }
+
+    package func updateTransform() {
+        viewGraph.invalidateTransform()
+    }
+
+    package func updateSize() {
+        viewGraph.setProposedSize(size)
+    }
+
+    package func updateSafeArea() {
+        viewGraph.setSafeAreaInsets(safeArea)
+    }
+
+    package func updateContainerSize() {
+        viewGraph.setContainerSize(.fixed(size))
+    }
+
+    package func updateFocusStore() {}
+
+    package func updateFocusedItem() {}
+
+    package func updateFocusedValues() {}
+
+    package func updateAccessibilityEnvironment() {}
+
+    package func `as`<T>(_ type: T.Type) -> T? {
+        if ViewGraphRenderDelegate.self == T.self {
+            return unsafeBitCast(self as any ViewGraphRenderDelegate, to: T.self)
+        }
+        return nil
+    }
+
+    package func requestUpdate(after delay: Double) {}
+
+    // MARK: ViewGraphRenderDelegate
+
+    package var renderingRootView: AnyObject {
+        self
+    }
+
+    package func updateRenderContext(_ context: inout ViewGraphRenderContext) {
+        context.contentsScale = scale
+        context.opaqueBackground = false
+    }
+
+    package func withMainThreadRender(wasAsync: Bool, _ body: () -> Time) -> Time {
+        body()
+    }
+}
+#endif

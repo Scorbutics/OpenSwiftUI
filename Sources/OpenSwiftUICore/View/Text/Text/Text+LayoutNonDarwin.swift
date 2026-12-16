@@ -13,11 +13,20 @@ package import Foundation
 /// What it does not do yet: break inside a word that is wider than a line (it overflows), kern across
 /// runs, bidirectional reordering, hyphenation, and truncation marks (a line limit drops lines).
 package struct NonDarwinTextLayout {
+    /// A word set in its run's font and attributes, at `x` from the start of its line.
+    package struct Fragment {
+        package var x: CGFloat
+        package var text: String
+        package var font: CTFont
+        package var attributes: [NSAttributedString.Key: Any]
+    }
+
     package struct Line {
         package var width: CGFloat = 0
         package var ascent: CGFloat = 0
         package var descent: CGFloat = 0
         package var leading: CGFloat = 0
+        package var fragments: [Fragment] = []
         package var height: CGFloat { ascent + descent + leading }
     }
 
@@ -93,12 +102,11 @@ package struct NonDarwinTextLayout {
             line.leading = max(line.leading, metrics.leading)
         }
 
-        string.enumerateAttribute(
-            .kitFont,
+        string.enumerateAttributes(
             in: NSRange(location: 0, length: string.length),
             options: []
-        ) { value, range, _ in
-            let font = (value as? CTFont) ?? Self.defaultFont
+        ) { attributes, range, _ in
+            let font = (attributes[.kitFont] as? CTFont) ?? Self.defaultFont
             let run = text.substring(with: range)
             include(font)
             // Words with the whitespace that follows them; a newline ends the line.
@@ -121,7 +129,12 @@ package struct NonDarwinTextLayout {
                     close()
                     include(font)
                 }
-                line.width += pendingSpace + wordWidth
+                let x = line.width + pendingSpace
+                if !word.isEmpty {
+                    // One fragment per word, where it was measured: spaces are the gaps between them.
+                    line.fragments.append(Fragment(x: x, text: String(word), font: font, attributes: attributes))
+                }
+                line.width = x + wordWidth
                 lineHasContent = true
                 pendingSpace = measure.advance(font, space)
             }

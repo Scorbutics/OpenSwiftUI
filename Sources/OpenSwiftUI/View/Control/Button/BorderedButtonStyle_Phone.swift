@@ -6,7 +6,7 @@
 //  Status: Complete
 //  ID: 23BA9706730FD9E83431548B5C759F22 (SwiftUI)
 
-#if os(iOS) || os(visionOS)
+#if os(iOS) || os(visionOS) || !canImport(Darwin)
 
 import OpenSwiftUICore
 

@@ -81,7 +81,10 @@ public struct BorderedButtonStyle: PrimitiveButtonStyle {
             #endif
             .input(ButtonContainerIsBorderedInput.self)
         #else
-        _openSwiftUIPlatformUnimplementedFailure()
+        // Off Apple platforms the iPhone's bordered style stands in: the renderer there is an iPhone's.
+        Button(configuration)
+            .buttonStyle(BorderedButtonStyle_Phone(tint: tint, isProminent: isProminent))
+            .input(ButtonContainerIsBorderedInput.self)
         #endif
     }
 }

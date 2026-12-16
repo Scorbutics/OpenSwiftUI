@@ -89,7 +89,9 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle {
             #endif
             .buttonStyle(PlatformFallbackButtonStyle())
         #else
-        _openSwiftUIPlatformUnimplementedFailure()
+        // Off Darwin there is no platform control: the iPhone default, which is borderless.
+        Button(configuration)
+            .buttonStyle(PlatformFallbackButtonStyle())
         #endif
     }
 }
@@ -121,7 +123,8 @@ struct PlatformFallbackButtonStyle: PrimitiveButtonStyle {
             .buttonStyle(ConditionallyBorderedStyle())
             #endif
         #else
-        _openSwiftUIPlatformUnimplementedFailure()
+        Button(configuration)
+            .buttonStyle(BorderlessButtonStyle())
         #endif
     }
 }

@@ -1,0 +1,116 @@
+//
+//  HeadlessRendererTests.swift
+//  OpenSwiftUITests
+
+#if !canImport(Darwin)
+import Foundation
+import OpenAttributeGraphShims
+@_spi(Headless) import OpenSwiftUICore
+import OpenSwiftUI
+import Testing
+
+// The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
+@MainActor
+@Suite(.disabled(if: attributeGraphVendor == .oag))
+struct HeadlessRendererTests {
+    private func render<V: View>(
+        _ view: V,
+        width: CGFloat = 100,
+        height: CGFloat? = nil,
+        scale: CGFloat = 2,
+        safeArea: EdgeInsets = EdgeInsets()
+    ) -> _HeadlessSnapshot {
+        _HeadlessRenderer(rootView: AnyView(view), width: width, height: height, scale: scale, safeArea: safeArea).render()
+    }
+
+    @Test
+    func fillsAndTextAreFramedTopDown() throws {
+        let snapshot = render(VStack(spacing: 0) {
+            Color.red.frame(height: 10)
+            Text("Hello")
+        })
+        #expect(snapshot.width == 100)
+        #expect(snapshot.scale == 2)
+        let fill = try #require(snapshot.items.first { $0.kind == .fill })
+        #expect(fill.frame == [0, 0, 100, 10])
+        #expect(fill.color?.red == 1)
+        let text = try #require(snapshot.items.first { $0.kind == .text })
+        #expect(text.text == "Hello")
+        #expect(text.frame[1] == 10)
+        #expect(snapshot.height == 10 + text.frame[3])
+        #expect(text.glyphs?.isEmpty == false)
+    }
+
+    @Test
+    func nestedEffectsAreInRootCoordinates() throws {
+        let snapshot = render(
+            Color.blue.frame(width: 20, height: 20).padding(.leading, 30).padding(.top, 5).opacity(0.5),
+            width: 100
+        )
+        let fill = try #require(snapshot.items.first { $0.kind == .fill })
+        // Centered in 100 wide: (100 - 50) / 2 + 30.
+        #expect(fill.frame == [55, 5, 20, 20])
+    }
+
+    @Test
+    func scrollViewClipsToItsProposalAndHugsAcross() throws {
+        let snapshot = render(
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.green.frame(width: 40, height: 300)
+                }
+            }
+            .frame(height: 50),
+            width: 100
+        )
+        #expect(snapshot.height == 50)
+        let fill = try #require(snapshot.items.first { $0.kind == .fill })
+        // Content is placed at the top, not centered in the 50 point viewport.
+        #expect(fill.frame[1] == 0)
+        #expect(fill.frame[3] == 300)
+    }
+
+    @Test
+    func borderedButtonHasRoundedPlatter() throws {
+        let snapshot = render(Button("Go") {}.buttonStyle(.bordered), width: 200)
+        let platter = try #require(snapshot.items.first { $0.kind == .fill })
+        #expect(platter.outline == .roundedRect)
+        #expect(snapshot.items.contains { $0.text == "Go" })
+    }
+
+    @Test
+    func defaultButtonIsBorderless() throws {
+        let snapshot = render(Button("Go") {}, width: 200)
+        #expect(!snapshot.items.contains { $0.kind == .fill })
+        let label = try #require(snapshot.items.first { $0.text == "Go" })
+        #expect(label.glyphs?.first?.color?.blue == 1)
+    }
+
+    @Test
+    func navigationStackDrawsTheRootsLargeTitleBelowTheSafeArea() throws {
+        let snapshot = render(
+            NavigationStack {
+                Text("Body").navigationTitle("Title")
+            },
+            width: 402,
+            height: 874,
+            safeArea: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)
+        )
+        let title = try #require(snapshot.items.first { $0.text == "Title" })
+        let glyphs = try #require(title.glyphs?.first)
+        #expect(glyphs.pointSize == 34)
+        #expect(abs(title.frame[1] + glyphs.baseline - (62 + 74 + 1.0 / 3)) < 0.5)
+        let body = try #require(snapshot.items.first { $0.text == "Body" })
+        #expect(abs(body.frame[1] - (62 + 90 + 1.0 / 3)) < 0.5)
+    }
+
+    @Test
+    func sheetThatIsNotPresentedLeavesTheViewAsItIs() throws {
+        struct Item: Identifiable { var id: Int }
+        let snapshot = render(
+            Text("Here").sheet(item: .constant(nil as Item?)) { _ in Text("Sheet") }
+        )
+        #expect(snapshot.items.map(\.text) == ["Here"])
+    }
+}
+#endif

@@ -78,7 +78,9 @@ public struct BorderlessButtonStyle: PrimitiveButtonStyle {
             .underline(showsShapes, color: controlTint)
             #endif
         #else
-        _openSwiftUIPlatformUnimplementedFailure()
+        // Off Darwin the iPhone look: tinted text, no platter.
+        Button(configuration)
+            .buttonStyle(buttonStyleRepresentation)
         #endif
     }
 }
@@ -86,7 +88,7 @@ public struct BorderlessButtonStyle: PrimitiveButtonStyle {
 @available(*, unavailable)
 extension BorderlessButtonStyle: Sendable {}
 
-#if os(iOS) || os(visionOS)
+#if os(iOS) || os(visionOS) || !canImport(Darwin)
 
 // MARK: - BorderlessButtonStyle + ButtonStyleConvertible
 
