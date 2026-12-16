@@ -42,6 +42,62 @@ struct HeadlessRendererTests {
     }
 
     @Test
+    func anAnimatedChangeIsDrawnAtItsEnd() throws {
+        struct Slide: View {
+            var moved: Bool
+            var body: some View {
+                Color.red
+                    .frame(width: 10, height: 10)
+                    .offset(x: moved ? 50 : 0)
+                    .animation(.linear(duration: 1), value: moved)
+                    .frame(width: 100, alignment: .leading)
+            }
+        }
+        let renderer = _HeadlessRenderer(rootView: AnyView(Slide(moved: false)), width: 100)
+        _ = renderer.render()
+        renderer.update(rootView: AnyView(Slide(moved: true)))
+        let fill = try #require(renderer.render().items.first { $0.kind == .fill })
+        #expect(fill.frame[0] == 50)
+    }
+
+    @Test
+    func anInsertedViewHasFinishedItsTransition() throws {
+        struct Reveal: View {
+            var shown: Bool
+            var body: some View {
+                ZStack {
+                    if shown {
+                        Color.blue.frame(width: 20, height: 20).transition(.opacity.combined(with: .scale(scale: 0.5)))
+                    }
+                }
+                .frame(width: 100, height: 40)
+                .animation(.snappy(duration: 0.24, extraBounce: 0.04), value: shown)
+            }
+        }
+        let renderer = _HeadlessRenderer(rootView: AnyView(Reveal(shown: false)), width: 100)
+        _ = renderer.render()
+        renderer.update(rootView: AnyView(Reveal(shown: true)))
+        let fill = try #require(renderer.render().items.first { $0.kind == .fill })
+        #expect(fill.frame == [40, 10, 20, 20])
+        #expect(fill.opacity == 1)
+    }
+
+    @Test
+    func anAnimationThatNeverEndsStillRenders() throws {
+        struct Pulse: View {
+            @State var on = false
+            var body: some View {
+                Color.green
+                    .frame(width: 10, height: 10)
+                    .opacity(on ? 0.2 : 1)
+                    .onAppear { withAnimation(.linear(duration: 1).repeatForever()) { on = true } }
+            }
+        }
+        let snapshot = _HeadlessRenderer(rootView: AnyView(Pulse()), width: 100).render()
+        #expect(snapshot.items.contains { $0.kind == .fill })
+    }
+
+    @Test
     func aGeometryReaderKeepingItsAspectRatioFitsTheWidth() throws {
         let snapshot = render(
             GeometryReader { proxy in

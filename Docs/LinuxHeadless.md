@@ -11,6 +11,13 @@ display scale and safe-area insets.
     let snapshot = renderer.render()      // Codable
     renderer.update(rootView: AnyView(MyView(other: input)))   // state kept where identity holds
 
+A render is SETTLED. The animations and transitions it starts run to their end before `render()`
+returns, as a hosting view's display link would run them, without waiting. While the graph asks for
+another frame (`viewGraph.nextUpdate`, or `requestUpdate(after:)`), the host's clock moves on by at
+least half a second and the view renders again. Animations read the time, not the number of
+frames, so they reach the same end in a few passes. The clock stops after 10 s: an animation that
+never ends (`repeatForever`) is drawn where it is then.
+
 It needs a backend that runs a whole view graph: Compute (`OPENSWIFTUI_OPENATTRIBUTESHIMS_COMPUTE=1`).
 motu's Linux renderer draws the snapshot into pixels and answers its lagoon with it.
 

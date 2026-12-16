@@ -18,6 +18,9 @@ public import Foundation
 ///
 /// The width is fixed and the height is the view's fitting height, unless one is given. `safeArea` is
 /// what a device keeps clear around the view (a status bar, a home indicator): zero by default.
+///
+/// A render is SETTLED: animations and transitions it starts run to their end, on the renderer's own
+/// clock, before it returns (see ``HeadlessRendererHost/settleAnimations()``).
 @_spi(Headless)
 public final class _HeadlessRenderer {
     package let host: HeadlessRendererHost
@@ -51,7 +54,7 @@ public final class _HeadlessRenderer {
         host.size
     }
 
-    /// Lays the view out and returns what it draws.
+    /// Lays the view out, runs the animations it starts to their end, and returns what it draws.
     public func render() -> _HeadlessSnapshot {
         host.renderSnapshot()
     }
@@ -68,6 +71,9 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package let scale: CGFloat
     package let safeArea: EdgeInsets
     package private(set) var size: CGSize = .zero
+    /// The soonest a render asked to be followed by another (an animation running), in seconds; nil
+    /// when nothing is in motion.
+    private var pendingUpdate: Double?
 
     package var currentTimestamp: Time = .zero
     package var propertiesNeedingUpdate: ViewRendererHostProperties = .all
@@ -118,7 +124,20 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         }
         size = CGSize(width: width, height: height ?? fitting.height)
         invalidateProperties([.size, .containerSize])
+        pendingUpdate = nil
         render(targetTimestamp: nil)
+        if settleAnimations(), height == nil {
+            // At rest the view may fit another height (a row that animated in).
+            let settled = Update.ensure {
+                viewGraph.sizeThatFits(_ProposedSize(width: width, height: nil))
+            }
+            if settled.height != size.height {
+                size = CGSize(width: width, height: settled.height)
+                invalidateProperties([.size, .containerSize])
+                render(targetTimestamp: nil)
+                settleAnimations()
+            }
+        }
         let list = Update.ensure { viewGraph.rootDisplayList?.0 } ?? DisplayList()
         return _HeadlessSnapshot(list, size: size, scale: scale)
     }
@@ -164,7 +183,47 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         return nil
     }
 
-    package func requestUpdate(after delay: Double) {}
+    /// What a display link would act on: the graph wants another frame after `delay` seconds.
+    package func requestUpdate(after delay: Double) {
+        pendingUpdate = min(pendingUpdate ?? delay, delay)
+    }
+
+    /// The longest the renderer's clock runs to settle one render: an animation that never ends
+    /// (`repeatForever`) is drawn where it is then.
+    package static let settleLimit: Double = 10
+    /// The least the clock moves per frame while settling. Animations read the time, not the number
+    /// of frames, so large steps reach the same end in fewer passes.
+    package static let settleStep: Double = 0.5
+
+    /// When the graph wants its next frame, in seconds from now: what it asked for in a render (an
+    /// animation's next tick, `viewGraph.nextUpdate`) or through ``requestUpdate(after:)``. This host
+    /// is no `DisplayList.ViewRenderer`, so `render` does not pass the graph's own time on to it.
+    private func nextFrame() -> Double? {
+        let next = viewGraph.nextUpdate.views.time
+        let graph = next.seconds.isFinite ? max(next.seconds - currentTimestamp.seconds, 0) : nil
+        switch (graph, pendingUpdate) {
+        case let (a?, b?): return min(a, b)
+        case let (a, b): return a ?? b
+        }
+    }
+
+    /// Runs what the last render set in motion to its end: while the graph asks for another frame,
+    /// the clock moves on and the view is rendered again, as a display link would, without waiting.
+    /// Returns whether anything was in motion.
+    @discardableResult
+    package func settleAnimations() -> Bool {
+        var elapsed: Double = 0
+        var moved = false
+        while let delay = nextFrame(), elapsed < Self.settleLimit {
+            pendingUpdate = nil
+            let step = max(delay, Self.settleStep)
+            elapsed += step
+            moved = true
+            render(interval: step, targetTimestamp: nil)
+        }
+        pendingUpdate = nil
+        return moved
+    }
 
     // MARK: ViewGraphRenderDelegate
 
