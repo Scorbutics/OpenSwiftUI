@@ -18,8 +18,11 @@ struct PlatformSliderStyle: SliderStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack {
             ValueLabel(base: configuration.minimumValueLabel)
+            // One element, as the UISlider is: the label here, the value from the adjustable
+            // modifier around this body.
             HeadlessSlider(value: configuration.$value, onEditingChanged: configuration.onEditingChanged)
                 .frame(height: 31)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(.prefix) {
                     configuration.label
                 }

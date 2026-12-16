@@ -132,6 +132,15 @@ struct HeadlessAccessibilityTests {
     }
 
     @Test
+    func aSliderIsReadByItsLabelAndValue() {
+        let nodes = renderer(
+            Slider(value: .constant(0.35)) { Text("Time") }.labelsHidden()
+        ).accessibilityNodes()
+        #expect(nodes.map(\.label) == ["Time"])
+        #expect(nodes.first?.value == "35%")
+    }
+
+    @Test
     func anActionTapsTheButton() throws {
         struct Counter: View {
             @State var count = 0
