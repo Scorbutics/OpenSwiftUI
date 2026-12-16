@@ -1,0 +1,138 @@
+//
+//  Text+LayoutNonDarwin.swift
+//  OpenSwiftUICore
+//
+//  Status: Non-Darwin only. On Apple platforms `boundingRect(with:options:context:)` lays text out.
+
+#if !canImport(CoreText)
+package import Foundation
+
+/// Text laid out into lines without CoreText: each run is shaped in its own font (``CTFont`` /
+/// ``PlatformFontFace``), and words are wrapped greedily at the proposed width.
+///
+/// What it does not do yet: break inside a word that is wider than a line (it overflows), kern across
+/// runs, bidirectional reordering, hyphenation, and truncation marks (a line limit drops lines).
+package struct NonDarwinTextLayout {
+    package struct Line {
+        package var width: CGFloat = 0
+        package var ascent: CGFloat = 0
+        package var descent: CGFloat = 0
+        package var leading: CGFloat = 0
+        package var height: CGFloat { ascent + descent + leading }
+    }
+
+    /// How a run's text and lines are measured: by its font, or by fixed rules in tests.
+    package struct Measure {
+        package var advance: (CTFont, Substring) -> CGFloat
+        package var line: (CTFont) -> (ascent: CGFloat, descent: CGFloat, leading: CGFloat)
+
+        package init(
+            advance: @escaping (CTFont, Substring) -> CGFloat,
+            line: @escaping (CTFont) -> (ascent: CGFloat, descent: CGFloat, leading: CGFloat)
+        ) {
+            self.advance = advance
+            self.line = line
+        }
+
+        /// Shaped by the font's face (``PlatformFontFace``).
+        package static let font = Measure(
+            advance: { font, text in font.advance(of: text) },
+            line: { font in (font.ascent, font.descent, font.leading) }
+        )
+    }
+
+    package var lines: [Line]
+    /// Lines were dropped to keep to the line limit.
+    package var isTruncated = false
+
+    package var size: CGSize {
+        CGSize(
+            width: lines.map(\.width).max() ?? 0,
+            height: lines.reduce(0) { $0 + $1.height }
+        )
+    }
+
+    /// From the top of the text to the first line's baseline.
+    package var firstBaseline: CGFloat { lines.first?.ascent ?? 0 }
+
+    /// From the top of the text to the last line's baseline.
+    package var lastBaseline: CGFloat {
+        guard let last = lines.last else { return 0 }
+        return size.height - last.descent - last.leading
+    }
+
+    /// The default font of a run that names none: the body text style.
+    package static let defaultFont: CTFont = {
+        let metrics = Font.TextStyle.body.nonDarwinMetrics(.large)
+        return CTFont(descriptor: CTFontDescriptor(pointSize: metrics.pointSize, weight: metrics.weight))
+    }()
+
+    package init(
+        _ string: NSAttributedString,
+        width maxWidth: CGFloat,
+        lineLimit: Int?,
+        measure: Measure = .font
+    ) {
+        var lines: [Line] = []
+        var line = Line()
+        var lineHasContent = false
+        /// Trailing whitespace of the line so far: it counts only once something follows it.
+        var pendingSpace: CGFloat = 0
+        let text = string.string as NSString
+
+        func close() {
+            lines.append(line)
+            line = Line()
+            lineHasContent = false
+            pendingSpace = 0
+        }
+        func include(_ font: CTFont) {
+            let metrics = measure.line(font)
+            line.ascent = max(line.ascent, metrics.ascent)
+            line.descent = max(line.descent, metrics.descent)
+            line.leading = max(line.leading, metrics.leading)
+        }
+
+        string.enumerateAttribute(
+            .kitFont,
+            in: NSRange(location: 0, length: string.length),
+            options: []
+        ) { value, range, _ in
+            let font = (value as? CTFont) ?? Self.defaultFont
+            let run = text.substring(with: range)
+            include(font)
+            // Words with the whitespace that follows them; a newline ends the line.
+            var rest = Substring(run)
+            while !rest.isEmpty {
+                if rest.first == "\n" {
+                    close()
+                    include(font)
+                    rest = rest.dropFirst()
+                    continue
+                }
+                let wordEnd = rest.firstIndex { $0 == " " || $0 == "\n" } ?? rest.endIndex
+                let word = rest[rest.startIndex ..< wordEnd]
+                let spaceEnd = rest[wordEnd...].firstIndex { $0 != " " } ?? rest.endIndex
+                let space = rest[wordEnd ..< spaceEnd]
+                rest = rest[spaceEnd...]
+
+                let wordWidth = measure.advance(font, word)
+                if lineHasContent && line.width + pendingSpace + wordWidth > maxWidth {
+                    close()
+                    include(font)
+                }
+                line.width += pendingSpace + wordWidth
+                lineHasContent = true
+                pendingSpace = measure.advance(font, space)
+            }
+        }
+        lines.append(line)
+        let isTruncated = lineLimit.map { $0 > 0 && lines.count > $0 } ?? false
+        if isTruncated, let lineLimit {
+            lines.removeLast(lines.count - lineLimit)
+        }
+        self.lines = lines
+        self.isTruncated = isTruncated
+    }
+}
+#endif

@@ -1,0 +1,7 @@
+module CHarfBuzz [system] {
+  header "header.h"
+  link "harfbuzz"
+  link "freetype"
+
+  export *
+}

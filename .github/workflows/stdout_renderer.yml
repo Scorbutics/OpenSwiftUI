@@ -80,7 +80,7 @@ jobs:
       - name: Install Compute dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends libssl-dev uuid-dev
+          apt-get install -y --no-install-recommends libssl-dev uuid-dev libharfbuzz-dev libfreetype-dev pkg-config
       - name: Run stdout renderer example
         shell: bash
         run: |

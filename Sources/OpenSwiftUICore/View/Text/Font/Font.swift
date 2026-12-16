@@ -88,7 +88,10 @@ public struct Font: Hashable, Sendable {
             self.weight = weight?.value ?? w
             self.width = nil
             #else
-            _openSwiftUIPlatformUnimplementedFailure()
+            let metrics = textStyle.nonDarwinMetrics(dynamicTypeSize)
+            self.pointSize = metrics.pointSize
+            self.weight = weight?.value ?? metrics.weight
+            self.width = nil
             #endif
         }
 
@@ -382,7 +385,12 @@ extension Font {
                 nil
             )
             #else
-            _openSwiftUIPlatformUnimplementedFailure()
+            let context = resolved.context
+            var descriptor = resolved.font.resolve(in: context)
+            for modifier in resolved.modifiers {
+                modifier.modify(descriptor: &descriptor, in: context)
+            }
+            return CTFont(descriptor: descriptor)
             #endif
         }
         return cache

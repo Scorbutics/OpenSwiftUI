@@ -351,7 +351,7 @@ extension Font {
                 .boldTrait,
             ) ?? descriptor
             #else
-            _openSwiftUIPlatformUnimplementedWarning()
+            descriptor = descriptor.copy(weight: Font.Weight.bold.value)
             #endif
         }
 
@@ -369,7 +369,7 @@ extension Font {
                 .italicTrait,
             ) ?? descriptor
             #else
-            _openSwiftUIPlatformUnimplementedWarning()
+            descriptor = descriptor.copy(italic: true)
             #endif
         }
     }
@@ -572,7 +572,10 @@ extension Font {
                 descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
             }
             #else
-            _openSwiftUIPlatformUnimplementedWarning()
+            guard !context.shouldRedactContent else {
+                return
+            }
+            descriptor = descriptor.copy(weight: weight.value)
             #endif
         }
 

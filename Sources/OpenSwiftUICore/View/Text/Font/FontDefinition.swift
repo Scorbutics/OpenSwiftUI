@@ -276,7 +276,12 @@ public enum DefaultFontDefinition: FontDefinition {
             legibilityWeight: context.legibilityWeight
         )
         #else
-        _openSwiftUIUnimplementedFailure()
+        let metrics = textStyle.nonDarwinMetrics(.init(context.sizeCategory))
+        return CTFontDescriptor(
+            pointSize: metrics.pointSize,
+            weight: weight?.value ?? metrics.weight,
+            design: design
+        )
         #endif
     }
 
@@ -296,7 +301,7 @@ public enum DefaultFontDefinition: FontDefinition {
             legibilityWeight: context.legibilityWeight
         )
         #else
-        _openSwiftUIUnimplementedFailure()
+        CTFontDescriptor(pointSize: size, weight: weight?.value ?? 0, design: design)
         #endif
     }
 }

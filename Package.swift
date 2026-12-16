@@ -169,6 +169,8 @@ let openCombineCondition = envBoolValue("OPENCOMBINE", default: !buildForDarwinP
 let swiftLogCondition = envBoolValue("SWIFT_LOG", default: !buildForDarwinPlatform)
 let swiftCryptoCondition = envBoolValue("SWIFT_CRYPTO", default: !buildForDarwinPlatform)
 let renderGTKCondition = envBoolValue("RENDER_GTK", default: !buildForDarwinPlatform)
+// Text on platforms without CoreText: HarfBuzz shapes and FreeType measures (see Docs/LinuxText.md).
+let textHarfBuzzCondition = envBoolValue("TEXT_HARFBUZZ", default: !buildForDarwinPlatform)
 
 let swiftUIRenderCondition = envBoolValue("SWIFTUI_RENDERER", default: false)
 
@@ -588,6 +590,16 @@ let cgtkTarget = Target.systemLibrary(
     ]
 )
 
+// MARK: - CHarfBuzz Target
+
+let cHarfBuzzTarget = Target.systemLibrary(
+    name: "CHarfBuzz",
+    pkgConfig: "harfbuzz",
+    providers: [
+        .apt(["libharfbuzz-dev libfreetype-dev"]),
+    ]
+)
+
 // MARK: - OpenSwiftUISPI Target
 
 let openSwiftUISPITarget = Target.target(
@@ -661,7 +673,8 @@ let openSwiftUICoreTarget = Target.target(
         .product(name: "OpenAttributeGraphShims", package: "OpenAttributeGraph"),
         .product(name: "OpenRenderBoxShims", package: "OpenRenderBox"),
         .product(name: "OpenObservation", package: "OpenObservation"),
-    ] + (swiftUIRenderCondition && symbolLocatorCondition ? ["OpenSwiftUISymbolDualTestsSupport"] : []),
+    ] + (swiftUIRenderCondition && symbolLocatorCondition ? ["OpenSwiftUISymbolDualTestsSupport"] : [])
+      + (textHarfBuzzCondition ? ["CHarfBuzz"] : []),
     cSettings: sharedCSettings,
     cxxSettings: sharedCxxSettings,
     swiftSettings: sharedSwiftSettings + [
@@ -896,6 +909,10 @@ if versionedDocCPlugin {
 
 if renderGTKCondition {
     package.targets.append(cgtkTarget)
+}
+
+if textHarfBuzzCondition {
+    package.targets.append(cHarfBuzzTarget)
 }
 
 if !compatibilityTestCondition {

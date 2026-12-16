@@ -5,9 +5,87 @@
 #if !canImport(CoreText)
 public import Foundation
 
-// Placeholder for CoreText when not available.
-public class CTFontDescriptor: CFCompatObject {}
+// MARK: - CTFontDescriptor
 
-public class CTFont: CFCompatObject {}
+/// What a font is asked to be, where CoreText is not available: the traits ``Font`` resolves to.
+public class CTFontDescriptor: CFCompatObject {
+    package var pointSize: CGFloat
+    /// A ``Font/Weight`` value: `0` is regular, `0.3` semibold, `0.4` bold.
+    package var weight: CGFloat
+    package var design: Font.Design?
+    package var italic: Bool
+    /// A family asked for by name (`Font.custom`), or `nil` for the system font.
+    package var familyName: String?
 
+    package init(
+        pointSize: CGFloat,
+        weight: CGFloat = 0,
+        design: Font.Design? = nil,
+        italic: Bool = false,
+        familyName: String? = nil
+    ) {
+        self.pointSize = pointSize
+        self.weight = weight
+        self.design = design
+        self.italic = italic
+        self.familyName = familyName
+        super.init()
+    }
+
+    package func copy(
+        pointSize: CGFloat? = nil,
+        weight: CGFloat? = nil,
+        italic: Bool? = nil
+    ) -> CTFontDescriptor {
+        CTFontDescriptor(
+            pointSize: pointSize ?? self.pointSize,
+            weight: weight ?? self.weight,
+            design: design,
+            italic: italic ?? self.italic,
+            familyName: familyName
+        )
+    }
+}
+
+// MARK: - CTFont
+
+/// A font at one size, where CoreText is not available. Its metrics come from the face
+/// ``PlatformFontFace`` loads for its traits.
+public class CTFont: CFCompatObject {
+    package let descriptor: CTFontDescriptor
+
+    package init(descriptor: CTFontDescriptor) {
+        self.descriptor = descriptor
+        super.init()
+    }
+
+    /// The body font: 17 points, regular.
+    public override convenience init() {
+        self.init(descriptor: CTFontDescriptor(pointSize: 17))
+    }
+
+    package var pointSize: CGFloat { descriptor.pointSize }
+
+    package var face: PlatformFontFace? {
+        PlatformFontFace.face(weight: descriptor.weight, italic: descriptor.italic, familyName: descriptor.familyName)
+    }
+
+    /// Distance from the baseline to the top of the line, in points.
+    package var ascent: CGFloat { (face?.ascender ?? 0.8) * pointSize }
+
+    /// Distance from the baseline to the bottom of the line, in points (positive).
+    package var descent: CGFloat { (face?.descender ?? 0.2) * pointSize }
+
+    /// Extra space between lines, in points.
+    package var leading: CGFloat { (face?.lineGap ?? 0) * pointSize }
+
+    /// The height of one line: ascent, descent and leading.
+    package var lineHeight: CGFloat { ascent + descent + leading }
+
+    /// The advance of `string` set in this font, in points.
+    package func advance(of string: Substring) -> CGFloat {
+        guard let face else { return CGFloat(string.count) * pointSize * 0.5 }
+        return face.advance(of: string) * pointSize
+    }
+}
 #endif

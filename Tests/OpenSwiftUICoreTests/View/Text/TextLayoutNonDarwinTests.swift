@@ -1,0 +1,90 @@
+//
+//  TextLayoutNonDarwinTests.swift
+//  OpenSwiftUICoreTests
+
+#if !canImport(CoreText)
+import Foundation
+@_spi(ForOpenSwiftUIOnly) @_spi(Private) @testable import OpenSwiftUICore
+import Testing
+
+struct TextStyleNonDarwinTests {
+    @Test(arguments: [
+        (Font.TextStyle.largeTitle, CGFloat(34), CGFloat(0)),
+        (.title, 28, 0),
+        (.headline, 17, Font.Weight.semibold.value),
+        (.body, 17, 0),
+        (.footnote, 13, 0),
+        (.caption2, 11, 0),
+    ])
+    func defaultSize(style: Font.TextStyle, pointSize: CGFloat, weight: CGFloat) {
+        let metrics = style.nonDarwinMetrics(.large)
+        #expect(metrics.pointSize == pointSize)
+        #expect(metrics.weight == weight)
+    }
+
+    @Test
+    func otherSizesScaleWithBody() {
+        #expect(Font.TextStyle.body.nonDarwinMetrics(.xxxLarge).pointSize == 23)
+        #expect(Font.TextStyle.caption.nonDarwinMetrics(.accessibility5).pointSize == 37)
+    }
+
+    @Test(arguments: [
+        (CGFloat(-1), CGFloat(100)),
+        (Font.Weight.regular.value, 400),
+        (Font.Weight.semibold.value, 600),
+        (Font.Weight.bold.value, 700),
+        (1, 900),
+    ])
+    func cssWeight(weight: CGFloat, css: CGFloat) {
+        #expect(PlatformFontFace.cssWeight(weight) == css)
+    }
+}
+
+struct TextLayoutNonDarwinTests {
+    /// Every character is 10 points wide; a line is 12 above the baseline, 4 below and 2 apart.
+    private let measure = NonDarwinTextLayout.Measure(
+        advance: { _, text in CGFloat(text.count) * 10 },
+        line: { _ in (12, 4, 2) }
+    )
+
+    private func layout(_ string: String, width: CGFloat = .greatestFiniteMagnitude, lineLimit: Int? = nil) -> NonDarwinTextLayout {
+        NonDarwinTextLayout(NSAttributedString(string: string), width: width, lineLimit: lineLimit, measure: measure)
+    }
+
+    @Test
+    func oneLine() {
+        let text = layout("Ben owes")
+        #expect(text.lines.count == 1)
+        #expect(text.size == CGSize(width: 80, height: 18))
+        #expect(text.firstBaseline == 12)
+        #expect(text.lastBaseline == 12)
+    }
+
+    @Test
+    func wrapsAtWordsAndIgnoresTrailingSpace() {
+        // "Ben owes " is 90 wide with its space, 80 without: it fits 85.
+        let text = layout("Ben owes Ana", width: 85)
+        #expect(text.lines.map(\.width) == [80, 30])
+        #expect(text.size == CGSize(width: 80, height: 36))
+        #expect(text.lastBaseline == 30)
+    }
+
+    @Test
+    func aWordWiderThanTheLineOverflowsItsOwnLine() {
+        #expect(layout("a settlement", width: 50).lines.map(\.width) == [10, 100])
+    }
+
+    @Test
+    func newlineEndsTheLine() {
+        #expect(layout("Ana\nBen", width: 1000).lines.map(\.width) == [30, 30])
+    }
+
+    @Test
+    func lineLimitDropsLines() {
+        let text = layout("one two three", width: 40, lineLimit: 2)
+        #expect(text.lines.map(\.width) == [30, 30])
+        #expect(text.isTruncated)
+        #expect(!layout("one two", width: 40, lineLimit: 2).isTruncated)
+    }
+}
+#endif

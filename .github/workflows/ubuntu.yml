@@ -57,7 +57,7 @@ jobs:
       - name: Install Codecov dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends curl
+          apt-get install -y --no-install-recommends curl libharfbuzz-dev libfreetype-dev pkg-config
       - name: Install Compute dependencies
         if: matrix.backend == 'IAG'
         run: apt-get install -y --no-install-recommends libssl-dev uuid-dev

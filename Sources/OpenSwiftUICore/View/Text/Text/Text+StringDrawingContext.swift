@@ -254,16 +254,30 @@ extension NSAttributedString {
                 hasTruncatedRanges: drawingContext.hasTruncatedRanges
             )
             #else
-            _openSwiftUIPlatformUnimplementedWarning()
+            let layout = NonDarwinTextLayout(
+                self,
+                width: requestedSize.width <= 0 ? .greatestFiniteMagnitude : requestedSize.width,
+                lineLimit: lineLimit
+            )
+            var width = layout.size.width
+            var height = layout.size.height
+            if widthIsFlexible {
+                width = requestedSize.width
+            }
+            height = height.ensuringNonzeroValue()
+            if isCollapsible && height > requestedSize.height {
+                width = .zero
+                height = .zero
+            }
             return Metrics(
-                size: .zero,
+                size: CGSize(width: width, height: height),
                 scale: 1,
-                firstBaseline: 0,
-                lastBaseline: 0,
+                firstBaseline: layout.firstBaseline,
+                lastBaseline: layout.lastBaseline,
                 baselineAdjustment: 0,
                 requestedWidth: requestedSize.width,
-                numberOfLines: wantsNumberOfLineFragments ? 0 : nil,
-                hasTruncatedRanges: false
+                numberOfLines: wantsNumberOfLineFragments ? UInt(layout.lines.count) : nil,
+                hasTruncatedRanges: layout.isTruncated
             )
             #endif
         }
