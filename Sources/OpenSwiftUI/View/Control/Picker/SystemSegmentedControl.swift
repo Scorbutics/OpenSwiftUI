@@ -88,18 +88,68 @@ extension AnySegmentedControlStyle {
     static let `default` = Self(SystemSegmentedControlStyle())
 }
 
+/// Off Darwin there is no UISegmentedControl to host: the phone's control is drawn as views, at
+/// UIKit's metrics (iOS 18): a 32-point track in the system's gray fill, equal segments, the selected
+/// one a white plate inset by 2 points, titles at 13 points, the selected one semibold, and a hairline
+/// between two segments neither of which is selected.
 private struct SystemSegmentedControlStyle: SegmentedControlStyle {
+    static let height: CGFloat = 32
+
+    static let inset: CGFloat = 2
+
     func body(configuration: ResolvedSegmentedControl) -> some View {
-        HStack {
-            ForEach(configuration.segments) { segment in
-                Button {
-                    configuration.selectedIndex.wrappedValue = configuration.segments.firstIndex { $0.id == segment.id }
-                } label: {
-                    segment
+        let segments = Array(configuration.segments)
+        let selected = configuration.selectedIndex.wrappedValue
+        return GeometryReader { geometry in
+            let count = max(segments.count, 1)
+            let width = geometry.size.width / CGFloat(count)
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 8.91, style: .continuous)
+                    .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.12))
+                ForEach(1 ..< count, id: \.self) { index in
+                    if selected != index, selected != index - 1 {
+                        Rectangle()
+                            .fill(Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255, opacity: 0.3))
+                            .frame(width: 1, height: Self.height - 16)
+                            .offset(x: width * CGFloat(index) - 0.5, y: 8)
+                    }
                 }
-                .disabled(!segment[IsSelectionEnabledTraitKey.self])
+                if let selected, selected < count {
+                    RoundedRectangle(cornerRadius: 6.93, style: .continuous)
+                        .fill(Color.white)
+                        .frame(width: width - 2 * Self.inset, height: Self.height - 2 * Self.inset)
+                        .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 3)
+                        .shadow(color: Color.black.opacity(0.04), radius: 0.5, x: 0, y: 0.5)
+                        .offset(x: width * CGFloat(selected) + Self.inset, y: Self.inset)
+                }
+                HStack(spacing: 0) {
+                    ForEach(segments.indices, id: \.self) { index in
+                        let segment = segments[index]
+                        Button {
+                            configuration.selectedIndex.wrappedValue = index
+                        } label: {
+                            segment
+                                .font(.system(size: 13, weight: selected == index ? .semibold : .regular))
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                                .frame(width: width, height: Self.height)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(SegmentButtonStyle())
+                        .disabled(!segment[IsSelectionEnabledTraitKey.self])
+                        .accessibilityAddTraits(selected == index ? .isSelected : [])
+                    }
+                }
             }
         }
+        .frame(height: Self.height)
+    }
+}
+
+/// A segment's title as it is: the control draws the selection, not the button.
+private struct SegmentButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 #endif

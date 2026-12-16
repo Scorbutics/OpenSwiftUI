@@ -82,6 +82,15 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var color: RGBA?
     }
 
+    /// A drop shadow: its caster's shape, offset, blurred and filled with `color`.
+    public struct Shadow: Codable, Equatable, Sendable {
+        public var color: RGBA
+        /// The blur radius, in points, as the view's `shadow(radius:)` gave it.
+        public var radius: CGFloat
+        /// `[dx, dy]` in points.
+        public var offset: [CGFloat]
+    }
+
     public struct Item: Codable, Equatable, Sendable {
         public enum Kind: String, Codable, Sendable {
             case fill
@@ -113,6 +122,9 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         /// The shapes the item is clipped to, outermost first: it shows only where all of them
         /// cover.
         public var clips: [Clip]?
+        /// Set on the shadow a fill casts, drawn before (under) the fill: the item's geometry is the
+        /// caster's, its fill only what makes the caster opaque.
+        public var shadow: Shadow?
     }
 
     package init(_ list: DisplayList, size: CGSize, scale: CGFloat) {
@@ -150,6 +162,22 @@ private struct HeadlessSnapshotVisitor {
                 append(list: list, transform: inner, opacity: opacity * alpha)
             case let .transform(.affine(affine)):
                 append(list: list, transform: affine.concatenating(inner), opacity: opacity)
+            case let .filter(.shadow(style)) where !style.kind.contains(.inner):
+                // What the list draws, and under it the shadow of each of its fills.
+                let start = items.count
+                append(list: list, transform: inner, opacity: opacity)
+                let shadow = _HeadlessSnapshot.Shadow(
+                    color: .init(style.color),
+                    radius: style.radius,
+                    offset: [style.offset.width, style.offset.height]
+                )
+                let shadows = items[start...].filter { $0.kind == .fill && $0.shadow == nil }.map { caster in
+                    var cast = caster
+                    cast.shadow = shadow
+                    return cast
+                }
+                if style.kind.contains(.only) { items.removeSubrange(start...) }
+                items.insert(contentsOf: shadows, at: start)
             case let .clip(path, style, options) where !options.contains(.inverse):
                 clips.append(.init(path: path.headlessSVG(transform: inner), evenOdd: style.isEOFilled ? true : nil))
                 append(list: list, transform: inner, opacity: opacity)

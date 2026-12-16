@@ -216,5 +216,55 @@ struct HeadlessPaintTests {
         #expect(fill.outline == .path)
         #expect(fill.evenOdd == true)
     }
+
+    @Test
+    func aShadowIsCastUnderWhatItShadows() throws {
+        let snapshot = render(
+            Circle()
+                .fill(Color.white)
+                .frame(width: 20, height: 20)
+                .shadow(color: Color.black.opacity(0.5), radius: 4, x: 1, y: 3)
+        )
+        let fills = snapshot.items.filter { $0.kind == .fill }
+        #expect(fills.count == 2)
+        let shadow = try #require(fills.first?.shadow)
+        #expect(fills.last?.shadow == nil)
+        #expect(fills.first?.outline == .ellipse && fills.first?.frame == fills.last?.frame)
+        #expect(shadow.radius == 4 && shadow.offset == [1, 3])
+        #expect(abs(shadow.color.alpha - 0.5) < 0.01)
+    }
+
+    @Test
+    func theSlidersThumbSitsAtItsValueOverATintedTrack() throws {
+        let snapshot = render(
+            Slider(value: .constant(0.5)).tint(Color(red: 1, green: 0, blue: 0)).frame(width: 128),
+            width: 128
+        )
+        let thumb = try #require(snapshot.items.first { $0.outline == .ellipse && $0.shadow == nil })
+        #expect(thumb.frame[2] == 28 && thumb.frame[0] + 14 == 64)
+        let tinted = try #require(snapshot.items.first { $0.color?.red == 1 && $0.color?.green == 0 })
+        #expect(tinted.frame[0] == 0 && tinted.frame[2] == 64 && tinted.frame[3] == 4)
+    }
+
+    @Test
+    func aSegmentedPickerPlatesItsSelectedSegment() throws {
+        enum Choice: Hashable { case a, b }
+        let snapshot = render(
+            Picker("Choice", selection: .constant(Choice.b)) {
+                Text("A").tag(Choice.a)
+                Text("B").tag(Choice.b)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden(),
+            width: 200
+        )
+        let plate = try #require(snapshot.items.first {
+            $0.color?.red == 1 && $0.color?.green == 1 && $0.color?.blue == 1 && $0.shadow == nil
+        })
+        #expect(plate.frame == [102, 2, 96, 28])
+        let b = try #require(snapshot.items.first { $0.text == "B" })
+        #expect(b.glyphs?.first?.weight ?? 0 > 0.2)
+        #expect(snapshot.items.first { $0.text == "A" }?.glyphs?.first?.weight == 0)
+    }
 }
 #endif
