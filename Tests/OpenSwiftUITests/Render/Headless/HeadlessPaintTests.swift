@@ -266,5 +266,22 @@ struct HeadlessPaintTests {
         #expect(b.glyphs?.first?.weight ?? 0 > 0.2)
         #expect(snapshot.items.first { $0.text == "A" }?.glyphs?.first?.weight == 0)
     }
+
+    @Test
+    func aFittingHeightRoundedUpIsWhatTheViewIsLaidOutAt() {
+        func layout(roundingUp: Bool) -> [[CGFloat]] {
+            let renderer = _HeadlessRenderer(rootView: AnyView(
+                VStack(spacing: 6) {
+                    Color(red: 1, green: 0, blue: 0).frame(height: 19.666666666666664)
+                    GeometryReader { _ in Color(red: 0, green: 1, blue: 0) }
+                }
+            ), width: 100, scale: 3)
+            renderer.roundsFittingHeightUp = roundingUp
+            return renderer.render().items.map(\.frame)
+        }
+        // The reader's ideal height is 10: 35.67 fits, laid out at 36 the reader takes the rest.
+        #expect(layout(roundingUp: false).last?[3] == 10)
+        #expect(abs((layout(roundingUp: true).last?[3] ?? 0) - 10.333333333333336) < 0.001)
+    }
 }
 #endif

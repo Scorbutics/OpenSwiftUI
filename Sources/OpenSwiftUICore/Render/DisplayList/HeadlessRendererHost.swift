@@ -54,6 +54,13 @@ public final class _HeadlessRenderer {
         host.size
     }
 
+    /// With no height given, the height the view fits is rounded up to a whole point before the view
+    /// is laid out at it, as a hosting view its owner sizes to `ceil(sizeThatFits)` lays it out.
+    public var roundsFittingHeightUp: Bool {
+        get { host.roundsFittingHeightUp }
+        set { host.roundsFittingHeightUp = newValue }
+    }
+
     /// Lays the view out, runs the animations it starts to their end, and returns what it draws.
     public func render() -> _HeadlessSnapshot {
         host.renderSnapshot()
@@ -71,6 +78,7 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package let scale: CGFloat
     package let safeArea: EdgeInsets
     package private(set) var size: CGSize = .zero
+    package var roundsFittingHeightUp = false
     /// The soonest a render asked to be followed by another (an animation running), in seconds; nil
     /// when nothing is in motion.
     private var pendingUpdate: Double?
@@ -122,7 +130,7 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         let fitting = Update.ensure {
             viewGraph.sizeThatFits(_ProposedSize(width: width, height: height))
         }
-        size = CGSize(width: width, height: height ?? fitting.height)
+        size = CGSize(width: width, height: height ?? fitted(fitting.height))
         invalidateProperties([.size, .containerSize])
         pendingUpdate = nil
         render(targetTimestamp: nil)
@@ -131,8 +139,8 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
             let settled = Update.ensure {
                 viewGraph.sizeThatFits(_ProposedSize(width: width, height: nil))
             }
-            if settled.height != size.height {
-                size = CGSize(width: width, height: settled.height)
+            if fitted(settled.height) != size.height {
+                size = CGSize(width: width, height: fitted(settled.height))
                 invalidateProperties([.size, .containerSize])
                 render(targetTimestamp: nil)
                 settleAnimations()
@@ -140,6 +148,10 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         }
         let list = Update.ensure { viewGraph.rootDisplayList?.0 } ?? DisplayList()
         return _HeadlessSnapshot(list, size: size, scale: scale)
+    }
+
+    private func fitted(_ height: CGFloat) -> CGFloat {
+        roundsFittingHeightUp ? height.rounded(.up) : height
     }
 
     // MARK: ViewRendererHost
