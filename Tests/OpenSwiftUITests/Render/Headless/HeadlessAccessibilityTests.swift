@@ -123,6 +123,15 @@ struct HeadlessAccessibilityTests {
     }
 
     @Test
+    func combinedChildrenAreReadAsOneListSeparatedByCommas() {
+        let nodes = renderer(VStack(spacing: 0) {
+            Text("SCORE")
+            Text("0")
+        }.accessibilityElement(children: .combine)).accessibilityNodes()
+        #expect(nodes.map(\.label) == ["SCORE, 0"])
+    }
+
+    @Test
     func anActionTapsTheButton() throws {
         struct Counter: View {
             @State var count = 0

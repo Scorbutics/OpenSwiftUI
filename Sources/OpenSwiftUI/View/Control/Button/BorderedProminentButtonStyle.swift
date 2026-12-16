@@ -66,7 +66,10 @@ public struct BorderedProminentButtonStyle: PrimitiveButtonStyle {
             #endif
             .input(ButtonContainerIsBorderedInput.self)
         #else
-        _openSwiftUIPlatformUnimplementedFailure()
+        // Off Apple platforms the iPhone's prominent style stands in: the renderer there is an iPhone's.
+        Button(configuration)
+            .buttonStyle(BorderedButtonStyle_Phone(tint: nil, isProminent: true))
+            .input(ButtonContainerIsBorderedInput.self)
         #endif
     }
 }
@@ -74,7 +77,7 @@ public struct BorderedProminentButtonStyle: PrimitiveButtonStyle {
 @available(*, unavailable)
 extension BorderedProminentButtonStyle: Sendable {}
 
-#if os(iOS) || os(visionOS)
+#if os(iOS) || os(visionOS) || !canImport(Darwin)
 
 // MARK: - BorderedProminentButtonStyle + ButtonStyleConvertible
 
