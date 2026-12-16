@@ -106,8 +106,11 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     }
 
     package func renderSnapshot() -> _HeadlessSnapshot {
-        // The height that fits the width, then the frame laid out at that size.
-        size = CGSize(width: width, height: .greatestFiniteMagnitude)
+        // The height that fits the width (asked with no height proposed, as a hosting view sizes
+        // itself), then the frame laid out at that size. The first pass only brings the graph up to
+        // date: at the given height, or none. Never an infinite one: a view that divides its space
+        // (a GeometryReader keeping an aspect ratio) would lay out at NaN.
+        size = CGSize(width: width, height: height ?? 0)
         invalidateProperties([.size, .containerSize])
         render(updateDisplayList: false, targetTimestamp: nil)
         let fitting = Update.ensure {

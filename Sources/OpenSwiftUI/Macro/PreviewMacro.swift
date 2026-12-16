@@ -33,4 +33,17 @@ public macro Preview(
     module: "OpenSwiftUIMacros",
     type: "PreviewMacro"
 )
+#else
+import OpenSwiftUICore
+
+/// A preview, where there are no Xcode Previews (Linux, Windows): its view is type-checked as on
+/// Apple platforms, and nothing is registered.
+@freestanding(declaration)
+public macro Preview(
+    _ name: String? = nil,
+    @OpenSwiftUICore.ViewBuilder body: @escaping @MainActor () -> any OpenSwiftUICore.View
+) = #externalMacro(
+    module: "OpenSwiftUIMacros",
+    type: "UnregisteredPreviewMacro"
+)
 #endif

@@ -14,6 +14,10 @@ package typealias UniqueID = OpenSwiftUICore.UniqueID
 
 #if canImport(CoreGraphics)
 @_exported import CoreGraphics
+#else
+// Off Apple platforms, the CoreGraphics an app's `import SwiftUI` brings: CGFloat, CGRect, … (from
+// Foundation there), and the rest of CoreGraphics' types from OpenCoreGraphics.
+@_exported import OpenCoreGraphicsShims
 #endif
 
 #if canImport(CoreTransferable)

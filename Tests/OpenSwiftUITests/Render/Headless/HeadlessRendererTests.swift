@@ -42,6 +42,22 @@ struct HeadlessRendererTests {
     }
 
     @Test
+    func aGeometryReaderKeepingItsAspectRatioFitsTheWidth() throws {
+        let snapshot = render(
+            GeometryReader { proxy in
+                Color.red
+                    .frame(width: proxy.size.width / 2, height: proxy.size.height / 2)
+                    .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+            }
+            .aspectRatio(1, contentMode: .fit),
+            width: 100
+        )
+        #expect(snapshot.height == 100)
+        let fill = try #require(snapshot.items.first { $0.kind == .fill })
+        #expect(fill.frame == [25, 25, 50, 50])
+    }
+
+    @Test
     func nestedEffectsAreInRootCoordinates() throws {
         let snapshot = render(
             Color.blue.frame(width: 20, height: 20).padding(.leading, 30).padding(.top, 5).opacity(0.5),
@@ -112,5 +128,15 @@ struct HeadlessRendererTests {
         )
         #expect(snapshot.items.map(\.text) == ["Here"])
     }
+}
+
+// Off Apple platforms `#Preview` type-checks its view and registers nothing, and `import OpenSwiftUI`
+// brings CoreGraphics' types, as `import SwiftUI` does: an app's previews and CGFloats compile here.
+#Preview("A preview") {
+    Text("Hi").frame(width: CGFloat(40), height: 20)
+}
+
+#Preview {
+    VStack { Text("One"); Text("Two") }
 }
 #endif
