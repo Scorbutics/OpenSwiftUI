@@ -138,6 +138,7 @@ struct HeadlessAccessibilityTests {
         ).accessibilityNodes()
         #expect(nodes.map(\.label) == ["Time"])
         #expect(nodes.first?.value == "35%")
+        #expect(nodes.first?.traits.contains("adjustable") == true)
     }
 
     @Test

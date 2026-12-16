@@ -88,6 +88,10 @@ extension _HeadlessRenderer {
             (.isStaticText, "staticText"), (.isLink, "link"), (.isToggle, "toggle"),
         ]
         var names = known.filter { traits[AccessibilityTraitSet(trait: $0.0), default: false] }.map(\.1)
+        // An element that adjusts (a slider, a stepper) is adjustable, as its action implies.
+        if node.properties.actions.contains(where: { $0.matches(AccessibilityAdjustableAction(continuous: nil)) }) {
+            names.append("adjustable")
+        }
         if !node.isEnabled { names.append("notEnabled") }
         // As the platform bridge frames an element: by the shapes of the views it stands for (a
         // number overflowing its tile included), else by its geometry.
