@@ -147,6 +147,11 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
             }
         }
         let list = Update.ensure { viewGraph.rootDisplayList?.0 } ?? DisplayList()
+        // The display list it settled on, printed as the view renderer prints each one it draws
+        // (OPENSWIFTUI_PRINT_TREE, SwiftUI's SWIFTUI_PRINT_TREE): to be set beside the oracle's.
+        if ProcessEnvironment.bool(forKey: "OPENSWIFTUI_PRINT_TREE") ?? false {
+            print("View \(address(of: self)) at \(currentTimestamp):\n\(list.description)")
+        }
         return _HeadlessSnapshot(list, size: size, scale: scale)
     }
 
