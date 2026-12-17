@@ -31,6 +31,9 @@ package struct NonDarwinTextLayout {
         package var descent: CGFloat = 0
         package var leading: CGFloat = 0
         package var fragments: [Fragment] = []
+        /// The whitespace the line was wrapped at, after its last word: not drawn, but part of the line's
+        /// typographic width, which sizes the text (as CoreText's line bounds count trailing whitespace).
+        package var trailingSpace: CGFloat = 0
         package var height: CGFloat { ascent + descent + leading }
     }
 
@@ -60,7 +63,7 @@ package struct NonDarwinTextLayout {
 
     package var size: CGSize {
         CGSize(
-            width: lines.map(\.width).max() ?? 0,
+            width: lines.map { $0.width + $0.trailingSpace }.max() ?? 0,
             height: lines.reduce(0) { $0 + $1.height }
         )
     }
@@ -135,6 +138,8 @@ package struct NonDarwinTextLayout {
 
                 let wordWidth = advance(word)
                 if lineHasContent && line.width + pendingSpace + wordWidth > maxWidth {
+                    // Up to the width offered: a wrapped line asks for no more than it was given.
+                    line.trailingSpace = max(0, min(pendingSpace, maxWidth - line.width))
                     close()
                     include(font)
                 }

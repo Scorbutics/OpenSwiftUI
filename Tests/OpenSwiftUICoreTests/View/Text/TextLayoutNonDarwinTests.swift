@@ -74,11 +74,15 @@ struct TextLayoutNonDarwinTests {
     }
 
     @Test
-    func wrapsAtWordsAndIgnoresTrailingSpace() {
-        // "Ben owes " is 90 wide with its space, 80 without: it fits 85.
+    func wrapsAtWordsAndSizesByTheSpaceItWrappedAt() {
+        // "Ben owes " is 90 wide with its space, 80 without: it fits 85. The oracle
+        // (handoff/cases/style-probe.md): a wrapped line's width counts the whitespace it was wrapped
+        // at, though it is not drawn; never past the width offered.
         let text = layout("Ben owes Ana", width: 85)
         #expect(text.lines.map(\.width) == [80, 30])
-        #expect(text.size == CGSize(width: 80, height: 36))
+        #expect(text.lines.map(\.trailingSpace) == [5, 0])
+        #expect(text.size == CGSize(width: 85, height: 36))
+        #expect(layout("Ben owes Ana", width: 95).size.width == 90)
         #expect(text.lastBaseline == 30)
     }
 
