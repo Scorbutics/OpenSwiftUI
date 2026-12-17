@@ -262,12 +262,30 @@ struct HeadlessPaintTests {
         let plate = try #require(snapshot.items.first {
             $0.color?.red == 1 && $0.color?.green == 1 && $0.color?.blue == 1 && $0.shadow == nil
         })
-        // Two segments of 99.5 a point apart; the control laid out 31 tall, its track 32.
-        #expect(plate.frame == [102.5, 2, 95.5, 28])
+        // Two segments of 99.5 a point apart, starting on the point below (the second at 100,
+        // ending at 200); the control laid out 31 tall, its track 32.
+        #expect(plate.frame == [102, 2, 96, 28])
         #expect(snapshot.height == 31)
         let b = try #require(snapshot.items.first { $0.text == "B" })
         #expect(b.glyphs?.first?.weight == Font.Weight.medium.value)
         #expect(snapshot.items.first { $0.text == "A" }?.glyphs?.first?.weight == 0)
+    }
+
+    @Test
+    func segmentsSplitTheirControlAsTheOracleDoes() throws {
+        // TimingCurves' picker: 362 points, four segments of 89, 90, 89 and 91 on the oracle.
+        let snapshot = render(
+            Picker("Curve", selection: .constant(2)) {
+                ForEach(0 ..< 4, id: \.self) { Text("\($0)").tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden(),
+            width: 362
+        )
+        let plate = try #require(snapshot.items.first {
+            $0.color?.red == 1 && $0.color?.green == 1 && $0.color?.blue == 1 && $0.shadow == nil
+        })
+        #expect(plate.frame == [183, 2, 85, 28])
     }
 
     @Test

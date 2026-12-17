@@ -90,7 +90,7 @@ extension AnySegmentedControlStyle {
 
 /// Off Darwin there is no UISegmentedControl to host: the phone's control is drawn as views, at
 /// UIKit's metrics (iOS 18): laid out 31 points tall, its 32-point track in the system's gray fill
-/// running a point below; equal segments a point apart, the selected one a white plate inset by 2
+/// running a point below; segments a point apart at ``segmentFrames(width:count:)``, the selected one a white plate inset by 2
 /// points, titles at 13 points, the selected one medium, and a hairline in the point between two
 /// segments neither of which is selected.
 private struct SystemSegmentedControlStyle: SegmentedControlStyle {
@@ -104,13 +104,30 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
 
     static let inset: CGFloat = 2
 
+    /// Where each segment lies in a control `width` points wide: the oracle (iOS 18, 3x) gives
+    /// every segment the same width, the share of the width less the gaps rounded down to the
+    /// half point; starts and ends fall on the point below, and the last segment takes what is
+    /// left over, a point at most (LabProbes.SegmentProbe, oracle run 49957679281: 28 controls of
+    /// 2 to 5 segments, 299 to 366 points wide).
+    static func segmentFrames(width: CGFloat, count: Int) -> [(x: CGFloat, width: CGFloat)] {
+        guard count > 0 else { return [] }
+        let n = CGFloat(count)
+        let share = ((width - gap * (n - 1)) / n * 2).rounded(.down) / 2
+        let leftover = width - share * n - gap * (n - 1)
+        return (0 ..< count).map { index in
+            let start = CGFloat(index) * (share + gap)
+            let extra = index == count - 1 ? min(max(leftover, 0), 1) : 0
+            let x = start.rounded(.down)
+            return (x, (start + share + extra).rounded(.down) - x)
+        }
+    }
+
     func body(configuration: ResolvedSegmentedControl) -> some View {
         let segments = Array(configuration.segments)
         let selected = configuration.selectedIndex.wrappedValue
         return GeometryReader { geometry in
             let count = max(segments.count, 1)
-            let width = (geometry.size.width - Self.gap * CGFloat(count - 1)) / CGFloat(count)
-            let stride = width + Self.gap
+            let frames = Self.segmentFrames(width: geometry.size.width, count: count)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 8.91, style: .continuous)
                     .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.12))
@@ -119,34 +136,33 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
                         Rectangle()
                             .fill(Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255, opacity: 0.3))
                             .frame(width: 1, height: Self.height - 16)
-                            .offset(x: stride * CGFloat(index) - Self.gap, y: 8)
+                            .offset(x: frames[index].x - Self.gap, y: 8)
                     }
                 }
                 if let selected, selected < count {
                     RoundedRectangle(cornerRadius: 6.93, style: .continuous)
                         .fill(Color.white)
-                        .frame(width: width - 2 * Self.inset, height: Self.height - 2 * Self.inset)
+                        .frame(width: frames[selected].width - 2 * Self.inset, height: Self.height - 2 * Self.inset)
                         .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 3)
                         .shadow(color: Color.black.opacity(0.04), radius: 0.5, x: 0, y: 0.5)
-                        .offset(x: stride * CGFloat(selected) + Self.inset, y: Self.inset)
+                        .offset(x: frames[selected].x + Self.inset, y: Self.inset)
                 }
-                HStack(spacing: Self.gap) {
-                    ForEach(segments.indices, id: \.self) { index in
-                        let segment = segments[index]
-                        Button {
-                            configuration.selectedIndex.wrappedValue = index
-                        } label: {
-                            segment
-                                .font(.system(size: 13, weight: selected == index ? .medium : .regular))
-                                .foregroundStyle(Color.primary)
-                                .lineLimit(1)
-                                .frame(width: width, height: Self.height)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(SegmentButtonStyle())
-                        .disabled(!segment[IsSelectionEnabledTraitKey.self])
-                        .accessibilityAddTraits(selected == index ? .isSelected : [])
+                ForEach(segments.indices, id: \.self) { index in
+                    let segment = segments[index]
+                    Button {
+                        configuration.selectedIndex.wrappedValue = index
+                    } label: {
+                        segment
+                            .font(.system(size: 13, weight: selected == index ? .medium : .regular))
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                            .frame(width: frames[index].width, height: Self.height)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(SegmentButtonStyle())
+                    .disabled(!segment[IsSelectionEnabledTraitKey.self])
+                    .accessibilityAddTraits(selected == index ? .isSelected : [])
+                    .offset(x: frames[index].x)
                 }
             }
         }
