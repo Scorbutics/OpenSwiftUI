@@ -27,14 +27,16 @@ package import OpenCoreGraphicsShims
 ///           "evenOdd": false,
 ///           "sizes": [
 ///             { "pointSize": 17, "weight": 0, "scale": "large",
-///               "width": 21.67, "height": 21.67, "baseline": 18.5, "capHeight": 12 }
+///               "width": 25.67, "height": 25.67, "baseline": 19, "capHeight": 11.44,
+///               "drawn": [2, 2, 21.67, 21.67] }
 ///           ]
 ///         }
 ///       }
 ///     }
 ///
 /// `path` is absolute SVG path data using only `M`, `L`, `Q`, `C` and `Z`, in `viewBox` coordinates;
-/// it is drawn scaled to fill the symbol's box. `baseline` is measured down from the box's top.
+/// it is drawn scaled to fill `drawn`, the rectangle the symbol's glyph covers in its box (the whole
+/// box when it is left out). `baseline` is measured down from the box's top.
 /// `weight` is a ``Font/Weight`` value (regular is 0, bold 0.4). A size not in the table is taken from
 /// the entry of the same scale nearest in weight, then in point size, its metrics scaled by the ratio
 /// of the point sizes, as symbols scale with the font they are set in.
@@ -47,6 +49,7 @@ package enum HeadlessSymbols {
         package var height: CGFloat
         package var baseline: CGFloat
         package var capHeight: CGFloat
+        package var drawn: [CGFloat]?
     }
 
     package struct Symbol: Decodable {
@@ -108,6 +111,7 @@ package enum HeadlessSymbols {
         size.height *= ratio
         size.baseline *= ratio
         size.capHeight *= ratio
+        size.drawn = size.drawn?.map { $0 * ratio }
         return size
     }
 
@@ -134,7 +138,9 @@ package enum HeadlessSymbols {
             return nil
         }
         let box = CGSize(width: size.width, height: size.height)
-        let contents = HeadlessSymbolContents(name: name, symbol: symbol, size: box)
+        let drawn = size.drawn.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+            ?? CGRect(origin: .zero, size: box)
+        let contents = HeadlessSymbolContents(name: name, symbol: symbol, size: box, drawn: drawn)
         let scale = context.environment.displayScale
         var resolved = Image.Resolved(
             image: GraphicsImage(
@@ -164,16 +170,19 @@ package final class HeadlessSymbolContents: VectorImageContents {
     package let name: String
     package let path: Path
     package let evenOdd: Bool
+    /// Where the glyph is drawn in the symbol's box: the path's bounds.
+    package let drawn: CGRect
     private let box: CGSize
 
-    init(name: String, symbol: HeadlessSymbols.Symbol, size: CGSize) {
+    init(name: String, symbol: HeadlessSymbols.Symbol, size: CGSize, drawn: CGRect) {
         self.name = name
         self.box = size
+        self.drawn = drawn
         self.evenOdd = symbol.evenOdd ?? false
         let viewBox = symbol.viewBox.count == 4
             ? CGRect(x: symbol.viewBox[0], y: symbol.viewBox[1], width: symbol.viewBox[2], height: symbol.viewBox[3])
             : CGRect(origin: .zero, size: size)
-        self.path = Self.parse(symbol.path, from: viewBox, to: CGRect(origin: .zero, size: size))
+        self.path = Self.parse(symbol.path, from: viewBox, to: drawn)
         super.init()
     }
 

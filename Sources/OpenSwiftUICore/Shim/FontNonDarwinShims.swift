@@ -79,6 +79,9 @@ public class CTFont: CFCompatObject {
     /// Extra space between lines, in points.
     package var leading: CGFloat { (face?.lineGap ?? 0) * pointSize }
 
+    /// The height of a capital letter above the baseline, in points.
+    package var capHeight: CGFloat { (face?.capHeight ?? 0.7) * pointSize }
+
     /// The height of one line: ascent, descent and leading.
     package var lineHeight: CGFloat { ascent + descent + leading }
 

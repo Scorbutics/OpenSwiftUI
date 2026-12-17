@@ -21,6 +21,8 @@ package final class PlatformFontFace: @unchecked Sendable {
     package let ascender: CGFloat
     package let descender: CGFloat
     package let lineGap: CGFloat
+    /// The height of a capital letter above the baseline, in em (OS/2's, else the font's own fallback).
+    package let capHeight: CGFloat
 
     #if canImport(CHarfBuzz)
     private let font: OpaquePointer
@@ -103,6 +105,9 @@ package final class PlatformFontFace: @unchecked Sendable {
         self.ascender = CGFloat(extents.ascender) / em
         self.descender = CGFloat(-extents.descender) / em
         self.lineGap = CGFloat(extents.line_gap) / em
+        var capHeight: hb_position_t = 0
+        hb_ot_metrics_get_position_with_fallback(font, HB_OT_METRICS_TAG_CAP_HEIGHT, &capHeight)
+        self.capHeight = CGFloat(capHeight) / em
     }
 
     deinit {

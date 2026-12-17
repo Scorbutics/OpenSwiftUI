@@ -275,8 +275,30 @@ extension NSAttributedString {
             outsets: outsets
         )
         #else
-        _openSwiftUIPlatformUnimplementedWarning()
-        return EncodedFontMetrics()
+        // The fonts the string is set in (FontNonDarwinShims), as the layout sets it: a run without
+        // one in the body font.
+        var capHeight: CGFloat = 0
+        var ascender: CGFloat = 0
+        var descender: CGFloat = 0
+        var leading: CGFloat?
+        enumerateAttribute(
+            .kitFont,
+            in: NSRange(location: 0, length: length),
+            options: .longestEffectiveRangeNotRequired
+        ) { value, _, _ in
+            let font = (value as? CTFont) ?? NonDarwinTextLayout.defaultFont
+            capHeight = max(capHeight, font.capHeight)
+            ascender = max(ascender, font.ascent)
+            descender = max(descender, font.descent)
+            leading = leading.map { max($0, font.leading) } ?? font.leading
+        }
+        return EncodedFontMetrics(
+            capHeight: capHeight,
+            ascender: ascender,
+            descender: -descender,
+            leading: leading ?? 0,
+            outsets: .zero
+        )
         #endif
     }
 }

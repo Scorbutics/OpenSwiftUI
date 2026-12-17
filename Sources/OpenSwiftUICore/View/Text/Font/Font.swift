@@ -66,7 +66,10 @@ public struct Font: Hashable, Sendable {
             self.weight = CTFontDescriptorGetWeight(descriptor)
             self.width = nil
             #else
-            _openSwiftUIPlatformUnimplementedFailure()
+            // The traits the descriptor stand-in was resolved to (FontNonDarwinShims).
+            self.pointSize = descriptor.pointSize
+            self.weight = descriptor.weight
+            self.width = nil
             #endif
         }
 

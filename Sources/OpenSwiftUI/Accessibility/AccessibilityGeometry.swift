@@ -354,7 +354,13 @@ struct AccessibilityFrameModifier: PrimitiveViewModifier, MultiViewModifier {
         inputs: _ViewInputs,
         body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
     ) -> _ViewOutputs {
-        var outputs = body(_Graph(), inputs)
+        // The element is framed by the responders of all it contains (a label's icon and title):
+        // they are asked for, as an accessibility modifier asks for its own.
+        var childInputs = inputs
+        if inputs.preferences.requiresAccessibilityNodes {
+            childInputs.preferences.add(ViewRespondersKey.self)
+        }
+        var outputs = body(_Graph(), childInputs)
         if inputs.preferences.requiresAccessibilityNodes, let nodes = outputs.accessibilityNodes {
             let transform = Attribute(ViewResponderTransform(
                 nodeList: nodes,

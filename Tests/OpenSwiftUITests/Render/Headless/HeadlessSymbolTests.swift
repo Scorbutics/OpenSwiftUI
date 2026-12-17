@@ -12,7 +12,8 @@ import Testing
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
 struct HeadlessSymbolTests {
-    /// A square drawn as a diamond, measured 20×18 at 17 points, large: its baseline 14 down.
+    /// A square drawn as a diamond, measured 20×18 at 17 points, large: its baseline 14 down, its glyph
+    /// 16×16 inset by 2 and 1.
     private static let table: [String: HeadlessSymbols.Symbol] = {
         let json = """
         {"symbols": {"probe.square": {
@@ -20,7 +21,8 @@ struct HeadlessSymbolTests {
           "viewBox": [0, 0, 10, 10],
           "path": "M5 0 L10 5 L5 10 L0 5 Z",
           "sizes": [{"pointSize": 17, "weight": 0, "scale": "large",
-                     "width": 20, "height": 18, "baseline": 14, "capHeight": 12}]
+                     "width": 20, "height": 18, "baseline": 14, "capHeight": 12,
+                     "drawn": [2, 1, 16, 16]}]
         }}}
         """
         return try! JSONDecoder().decode(HeadlessSymbols.Table.self, from: Data(json.utf8)).symbols
@@ -44,14 +46,15 @@ struct HeadlessSymbolTests {
         let symbol = try #require(snapshot.items.first { $0.symbol == "probe.square" })
         #expect(symbol.kind == .fill)
         #expect(symbol.outline == .path)
-        #expect(symbol.frame == [40, 0, 20, 18])
+        // Laid out 20 wide, centred in 100; framed by its glyph.
+        #expect(symbol.frame == [42, 1, 16, 16])
         #expect(symbol.color?.red == 1 && symbol.color?.green == 0)
         // The diamond spans the box.
         let numbers = try #require(symbol.path).split(whereSeparator: { " MLQCZ".contains($0) }).compactMap { Double($0) }
         let xs = stride(from: 0, to: numbers.count, by: 2).map { numbers[$0] }
         let ys = stride(from: 1, to: numbers.count, by: 2).map { numbers[$0] }
-        #expect(xs.min() == 40 && xs.max() == 60)
-        #expect(ys.min() == 0 && ys.max() == 18)
+        #expect(xs.min() == 42 && xs.max() == 58)
+        #expect(ys.min() == 1 && ys.max() == 17)
     }
 
     @Test
@@ -60,8 +63,26 @@ struct HeadlessSymbolTests {
             Image(systemName: "probe.square").imageScale(.large).font(.system(size: 34))
         ).render()
         let symbol = try #require(snapshot.items.first { $0.symbol == "probe.square" })
-        #expect(symbol.frame[2] == 40)
-        #expect(symbol.frame[3] == 36)
+        #expect(symbol.frame[2] == 32)
+        #expect(symbol.frame[3] == 32)
+    }
+
+    @Test
+    func aSymbolInAModifiedFontTakesTheEntryOfItsWeight() throws {
+        HeadlessSymbols.table = Self.table
+        let bold = """
+        {"symbols": {"probe.square": {"viewBox": [0, 0, 10, 10], "path": "M0 0 L10 10 Z", "sizes": [
+          {"pointSize": 17, "weight": 0, "scale": "medium", "width": 10, "height": 10, "baseline": 8, "capHeight": 6},
+          {"pointSize": 17, "weight": 0.4, "scale": "medium", "width": 12, "height": 10, "baseline": 8, "capHeight": 6}]}}}
+        """
+        let table = try JSONDecoder().decode(HeadlessSymbols.Table.self, from: Data(bold.utf8)).symbols
+        let renderer = _HeadlessRenderer(
+            rootView: AnyView(Image(systemName: "probe.square").font(.headline.weight(.bold))),
+            width: 100, height: nil, scale: 2, safeArea: EdgeInsets()
+        )
+        HeadlessSymbols.table = table
+        let symbol = try #require(renderer.render().items.first { $0.symbol == "probe.square" })
+        #expect(symbol.frame[2] == 12)
     }
 
     @Test
@@ -76,7 +97,7 @@ struct HeadlessSymbolTests {
         let symbol = try #require(snapshot.items.first { $0.symbol == "probe.square" })
         let marker = try #require(snapshot.items.first { $0.kind == .fill && $0.symbol == nil })
         // The marker's bottom (its baseline) is on the symbol's, 14 below the symbol's top.
-        #expect(marker.frame[1] + marker.frame[3] == symbol.frame[1] + 14)
+        #expect(marker.frame[1] + marker.frame[3] == symbol.frame[1] - 1 + 14)
     }
 
     @Test
@@ -86,6 +107,21 @@ struct HeadlessSymbolTests {
         let nodes = renderer.accessibilityNodes()
         #expect(nodes.map(\.label) == ["Probe"])
         #expect(nodes.first?.traits.contains("image") == true)
+        // Framed by its glyph, as iOS frames a symbol's element.
+        #expect(nodes.first?.frame == [42, 1, 16, 16])
+    }
+
+    @Test
+    func aLabelIsOneElementFramedByItsIconAndTitle() throws {
+        let colour = renderer(Label { Text("Hg") } icon: { Color.red.frame(width: 20, height: 20) }, width: 200)
+        _ = colour.render()
+        let symbol = renderer(Label { Text("Hg") } icon: { Image(systemName: "probe.square").imageScale(.large) }.font(.system(size: 17)), width: 200)
+        _ = symbol.render()
+        let a = colour.accessibilityNodes(), b = symbol.accessibilityNodes()
+        #expect(a.map(\.label) == ["Hg"])
+        #expect(b.map(\.label) == ["Hg"])
+        #expect(a.first?.frame?[2] ?? 0 > 30)
+        #expect(b.first?.frame?[2] ?? 0 > 30)
     }
 
     @Test

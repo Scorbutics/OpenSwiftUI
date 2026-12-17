@@ -255,7 +255,7 @@ private struct HeadlessSnapshotVisitor {
                 entry.outline = .path
                 entry.symbol = symbol.name
                 entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
-                // The drawing fills the symbol's box, which the item's frame is.
+                // The symbol's box is the item's frame; its path is already placed in the box.
                 let box = symbol.size
                 let local = CGAffineTransform(scaleX: box.width > 0 ? item.frame.width / box.width : 1,
                                               y: box.height > 0 ? item.frame.height / box.height : 1)
@@ -263,6 +263,9 @@ private struct HeadlessSnapshotVisitor {
                     .concatenating(transform)
                 entry.path = symbol.path.headlessSVG(transform: local)
                 entry.evenOdd = symbol.evenOdd ? true : nil
+                // Framed by its glyph, inside the box layout gave the image.
+                let glyph = symbol.drawn.applying(local)
+                entry.frame = [glyph.minX, glyph.minY, glyph.width, glyph.height]
             }
             #endif
         case let .flattened(list, offset, _):

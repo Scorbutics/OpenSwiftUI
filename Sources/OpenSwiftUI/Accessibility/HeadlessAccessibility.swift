@@ -150,17 +150,44 @@ private struct HeadlessTextAccessibilityProvider: TextAccessibilityProvider {
 }
 
 /// An image that is not decorative and has something to draw is an element: an image labelled with
-/// its label (a system symbol's, its name as the platform reads it).
+/// its label (a system symbol's, its name as the platform reads it). A system symbol's element is
+/// framed by its glyph, not by the box layout gives it, as iOS frames it.
 private struct HeadlessImageAccessibilityProvider: ImageAccessibilityProvider {
     @ViewBuilder
     static func makeView(image: Image, resolved: Image.Resolved) -> some View {
         if !resolved.decorative, resolved.image.contents != nil, let label = resolved.label {
-            resolved
-                .accessibilityLabel(label.text)
-                .accessibilityAddTraits(.isImage)
+            if let glyph = glyphInsets(resolved) {
+                resolved.overlay {
+                    Color.clear
+                        .accessibilityElement()
+                        .accessibilityLabel(label.text)
+                        .accessibilityAddTraits(.isImage)
+                        .padding(glyph)
+                }
+            } else {
+                resolved
+                    .accessibilityLabel(label.text)
+                    .accessibilityAddTraits(.isImage)
+            }
         } else {
             resolved
         }
+    }
+
+    /// Where a system symbol's glyph is in its box, as insets; nil for any other image.
+    private static func glyphInsets(_ resolved: Image.Resolved) -> EdgeInsets? {
+        #if !OPENSWIFTUI_LINK_COREUI
+        guard case let .vectorLayer(layer) = resolved.image.contents,
+              let symbol = layer.contents as? HeadlessSymbolContents
+        else { return nil }
+        let box = symbol.size, glyph = symbol.drawn
+        return EdgeInsets(
+            top: glyph.minY, leading: glyph.minX,
+            bottom: box.height - glyph.maxY, trailing: box.width - glyph.maxX
+        )
+        #else
+        return nil
+        #endif
     }
 }
 #endif
