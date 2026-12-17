@@ -47,18 +47,23 @@ private struct HeadlessSlider: View {
 
     static let track: CGFloat = 4
 
+    static let trackInset: CGFloat = 1
+
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let fraction = CGFloat(min(max(value, 0), 1))
             let center = Self.thumb / 2 + (width - Self.thumb) * fraction
             ZStack(alignment: .leading) {
+                // The track is a point in from each end of the control.
                 Capsule()
                     .fill(Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.2))
-                    .frame(width: width, height: Self.track)
+                    .frame(width: max(width - 2 * Self.trackInset, 0), height: Self.track)
+                    .padding(.horizontal, Self.trackInset)
                 Capsule()
                     .fill(controlTint ?? .accentColor)
-                    .frame(width: max(center, 0), height: Self.track)
+                    .frame(width: max(center - Self.trackInset, 0), height: Self.track)
+                    .padding(.leading, Self.trackInset)
                 // A 27-point disc in the thumb's 28-point slot, a hairline shadow all round and a
                 // soft one below (as the oracle's thumb measures).
                 Circle()

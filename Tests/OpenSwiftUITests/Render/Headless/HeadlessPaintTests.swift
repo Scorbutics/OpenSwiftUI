@@ -243,7 +243,8 @@ struct HeadlessPaintTests {
         let thumb = try #require(snapshot.items.first { $0.outline == .ellipse && $0.shadow == nil })
         #expect(thumb.frame[2] == 27 && thumb.frame[0] + 13.5 == 64)
         let tinted = try #require(snapshot.items.first { $0.color?.red == 1 && $0.color?.green == 0 })
-        #expect(tinted.frame[0] == 0 && tinted.frame[2] == 64 && tinted.frame[3] == 4)
+        // The track a point in from the control's ends (as the oracle's UISlider), tinted to the thumb.
+        #expect(tinted.frame[0] == 1 && tinted.frame[2] == 63 && tinted.frame[3] == 4)
     }
 
     @Test
@@ -261,7 +262,9 @@ struct HeadlessPaintTests {
         let plate = try #require(snapshot.items.first {
             $0.color?.red == 1 && $0.color?.green == 1 && $0.color?.blue == 1 && $0.shadow == nil
         })
-        #expect(plate.frame == [102, 2, 96, 28])
+        // Two segments of 99.5 a point apart; the control laid out 31 tall, its track 32.
+        #expect(plate.frame == [102.5, 2, 95.5, 28])
+        #expect(snapshot.height == 31)
         let b = try #require(snapshot.items.first { $0.text == "B" })
         #expect(b.glyphs?.first?.weight ?? 0 > 0.2)
         #expect(snapshot.items.first { $0.text == "A" }?.glyphs?.first?.weight == 0)

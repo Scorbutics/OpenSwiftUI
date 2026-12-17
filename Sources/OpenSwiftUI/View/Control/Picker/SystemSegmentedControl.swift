@@ -89,11 +89,18 @@ extension AnySegmentedControlStyle {
 }
 
 /// Off Darwin there is no UISegmentedControl to host: the phone's control is drawn as views, at
-/// UIKit's metrics (iOS 18): a 32-point track in the system's gray fill, equal segments, the selected
-/// one a white plate inset by 2 points, titles at 13 points, the selected one semibold, and a hairline
-/// between two segments neither of which is selected.
+/// UIKit's metrics (iOS 18): laid out 31 points tall, its 32-point track in the system's gray fill
+/// running a point below; equal segments a point apart, the selected one a white plate inset by 2
+/// points, titles at 13 points, the selected one semibold, and a hairline in the point between two
+/// segments neither of which is selected.
 private struct SystemSegmentedControlStyle: SegmentedControlStyle {
     static let height: CGFloat = 32
+
+    /// The height layout gives the control: the oracle's UISegmentedControl is 31 points tall.
+    static let layoutHeight: CGFloat = 31
+
+    /// Between two segments.
+    static let gap: CGFloat = 1
 
     static let inset: CGFloat = 2
 
@@ -102,7 +109,8 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
         let selected = configuration.selectedIndex.wrappedValue
         return GeometryReader { geometry in
             let count = max(segments.count, 1)
-            let width = geometry.size.width / CGFloat(count)
+            let width = (geometry.size.width - Self.gap * CGFloat(count - 1)) / CGFloat(count)
+            let stride = width + Self.gap
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 8.91, style: .continuous)
                     .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.12))
@@ -111,7 +119,7 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
                         Rectangle()
                             .fill(Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255, opacity: 0.3))
                             .frame(width: 1, height: Self.height - 16)
-                            .offset(x: width * CGFloat(index) - 0.5, y: 8)
+                            .offset(x: stride * CGFloat(index) - Self.gap, y: 8)
                     }
                 }
                 if let selected, selected < count {
@@ -120,9 +128,9 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
                         .frame(width: width - 2 * Self.inset, height: Self.height - 2 * Self.inset)
                         .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 3)
                         .shadow(color: Color.black.opacity(0.04), radius: 0.5, x: 0, y: 0.5)
-                        .offset(x: width * CGFloat(selected) + Self.inset, y: Self.inset)
+                        .offset(x: stride * CGFloat(selected) + Self.inset, y: Self.inset)
                 }
-                HStack(spacing: 0) {
+                HStack(spacing: Self.gap) {
                     ForEach(segments.indices, id: \.self) { index in
                         let segment = segments[index]
                         Button {
@@ -143,6 +151,7 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
             }
         }
         .frame(height: Self.height)
+        .frame(height: Self.layoutHeight, alignment: .top)
     }
 }
 
