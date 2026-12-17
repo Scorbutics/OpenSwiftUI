@@ -65,6 +65,18 @@ public final class _HeadlessRenderer {
     public func render() -> _HeadlessSnapshot {
         host.renderSnapshot()
     }
+
+    /// LIVE: one frame, `interval` seconds after the last — the clock moves by that much and the view
+    /// is rendered once, at the size it has, what is in motion drawn where it is then. Nothing settles.
+    public func renderFrame(after interval: Double) -> _HeadlessSnapshot {
+        host.renderLiveFrame(after: interval)
+    }
+
+    /// When the view wants its next frame, in seconds from its last: an animation's next tick, or a
+    /// change of its state (0). Nil while nothing moves or changed.
+    public var nextFrameIn: Double? {
+        host.nextFrameIn
+    }
 }
 
 // MARK: - HeadlessRendererHost
@@ -222,6 +234,15 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         case let (a?, b?): return min(a, b)
         case let (a, b): return a ?? b
         }
+    }
+
+    package var nextFrameIn: Double? { nextFrame() }
+
+    package func renderLiveFrame(after interval: Double) -> _HeadlessSnapshot {
+        pendingUpdate = nil
+        render(interval: max(interval, 0), targetTimestamp: nil)
+        let list = Update.ensure { viewGraph.rootDisplayList?.0 } ?? DisplayList()
+        return _HeadlessSnapshot(list, size: size, scale: scale)
     }
 
     /// Runs what the last render set in motion to its end: while the graph asks for another frame,

@@ -404,9 +404,15 @@ private extension StyledTextContentView {
         let width = size.width
         // At the scale the text was measured at: shrunk when a minimum scale factor let it fit.
         let scale = text.drawingScale(size: size)
+        let alignment = text.layoutProperties.multilineTextAlignment
+        // The same text set in the same box is set the same way: a frame that redraws text that did
+        // not change (every frame of an animation elsewhere) takes it from here.
+        let key = HeadlessGlyphCache.Key(string: unscaled.string, size: size, scale: scale, alignment: alignment)
+        if let glyphs = HeadlessGlyphCache.shared.glyphs(key, storage: unscaled) {
+            return glyphs
+        }
         let storage = scale == 1 ? unscaled : unscaled.scaled(by: scale)
         let layout = NonDarwinTextLayout(storage, width: width + 0.5, lineLimit: nil)
-        let alignment = text.layoutProperties.multilineTextAlignment
         var glyphs: [_HeadlessSnapshot.Glyphs] = []
         var top: CGFloat = 0
         for line in layout.lines {
@@ -433,7 +439,56 @@ private extension StyledTextContentView {
             }
             top += line.height
         }
+        HeadlessGlyphCache.shared.store(key, storage: unscaled, glyphs: glyphs)
         return glyphs
+    }
+}
+
+/// Text already set: its glyphs by its string, box, scale and alignment, and its attributes compared
+/// whole (font, colour, tracking…) before they are used again.
+private final class HeadlessGlyphCache: @unchecked Sendable {
+    static let shared = HeadlessGlyphCache()
+
+    struct Key: Hashable {
+        var string: String
+        var width: CGFloat
+        var height: CGFloat
+        var scale: CGFloat
+        var alignment: Int
+
+        init(string: String, size: CGSize, scale: CGFloat, alignment: TextAlignment) {
+            self.string = string
+            width = size.width
+            height = size.height
+            self.scale = scale
+            self.alignment = switch alignment {
+            case .leading: 0
+            case .center: 1
+            case .trailing: 2
+            }
+        }
+    }
+
+    private let lock = NSLock()
+    private var entries: [Key: [(storage: NSAttributedString, glyphs: [_HeadlessSnapshot.Glyphs])]] = [:]
+    private var count = 0
+
+    func glyphs(_ key: Key, storage: NSAttributedString) -> [_HeadlessSnapshot.Glyphs]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries[key]?.first { $0.storage === storage || $0.storage.isEqual(to: storage) }?.glyphs
+    }
+
+    func store(_ key: Key, storage: NSAttributedString, glyphs: [_HeadlessSnapshot.Glyphs]) {
+        lock.lock()
+        defer { lock.unlock() }
+        // A bound, not an eviction policy: text that changes every frame (a counter) is set once each.
+        if count >= 2048 {
+            entries = [:]
+            count = 0
+        }
+        entries[key, default: []].append((storage.copy() as! NSAttributedString, glyphs))
+        count += 1
     }
 }
 #endif

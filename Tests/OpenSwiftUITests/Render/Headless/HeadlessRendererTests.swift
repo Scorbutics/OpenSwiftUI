@@ -9,6 +9,17 @@ import OpenAttributeGraphShims
 import OpenSwiftUI
 import Testing
 
+private struct LiveSlide: View {
+    var moved: Bool
+    var body: some View {
+        Color.red
+            .frame(width: 10, height: 10)
+            .offset(x: moved ? 50 : 0)
+            .animation(.linear(duration: 1), value: moved)
+            .frame(width: 100, alignment: .leading)
+    }
+}
+
 // The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag))
@@ -79,6 +90,41 @@ struct HeadlessRendererTests {
         renderer.update(rootView: AnyView(Slide(moved: true)))
         let fill = try #require(renderer.render().items.first { $0.kind == .fill })
         #expect(fill.frame[0] == 50)
+    }
+
+    @Test
+    func liveFramesDrawAnAnimationOnItsWay() throws {
+        let renderer = _HeadlessRenderer(rootView: AnyView(LiveSlide(moved: false)), width: 100)
+        _ = renderer.render()
+        #expect(renderer.nextFrameIn == nil)
+        renderer.update(rootView: AnyView(LiveSlide(moved: true)))
+        // A frame every tenth of a second, until the view wants no more.
+        var xs: [CGFloat] = []
+        var frames = 0
+        repeat {
+            let fill = try #require(renderer.renderFrame(after: frames == 0 ? 0 : 0.1).items.first { $0.kind == .fill })
+            xs.append(fill.frame[0])
+            frames += 1
+        } while renderer.nextFrameIn != nil && frames < 40
+        #expect(renderer.nextFrameIn == nil, "the slide comes to rest")
+        #expect(xs.first == 0)
+        #expect(xs.last == 50)
+        #expect(zip(xs, xs.dropFirst()).allSatisfy { $0 <= $1 }, "it moves one way: \(xs)")
+        // A linear second at ten frames a second: the slide drawn on its way, not only at its ends.
+        #expect(xs.filter { $0 > 0 && $0 < 50 }.count >= 8, "\(xs)")
+    }
+
+    @Test
+    func textSetAgainIsSetAsBefore() throws {
+        func glyphs(_ text: some View) throws -> [_HeadlessSnapshot.Glyphs] {
+            try #require(render(text, width: 60).items.first { $0.kind == .text }?.glyphs)
+        }
+        let first = try glyphs(Text("Hello world").foregroundStyle(.red))
+        #expect(first.count > 1, "the words are set on more than one line")
+        #expect(try glyphs(Text("Hello world").foregroundStyle(.red)) == first)
+        // The same words otherwise attributed are set again, not taken from the first.
+        #expect(try glyphs(Text("Hello world").foregroundStyle(.blue)).first?.color?.blue == 1)
+        #expect(try glyphs(Text("Hello world").bold()).first?.weight != first.first?.weight)
     }
 
     @Test
