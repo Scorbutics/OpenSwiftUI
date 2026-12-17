@@ -10,6 +10,7 @@ Evidence is a file path, a CI run, or output printed in the session that wrote t
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-17 | `8f22814` | [49969545032](https://github.com/Scorbutics/motu/actions/runs/49969545032) | 389 / 5928 (6.6%) | 56.9% (153,660 of 269,969 uses in 30 apps) | 42/42 (100%) · 42/42 (100%) · 40/42 (95.2%) · 37/42 (88.1%) |
 | 2026-12-18 | `e561152` | [50063690242](https://github.com/Scorbutics/motu/actions/runs/50063690242) | 406 / 5928 (6.8%) | 58.6% (158,302 of 269,969 uses in 30 apps) | 45/45 (100%) · 45/45 (100%) · 42/45 (93.3%) · 41/45 (91.1%). Held out (ios-hello): 24/24 at every stage. API probes added (Style, Objects, Controls); StyleProbe fails layout |
+| 2026-12-18 | `7420655` (fork `1f7bf80e`) | [50073569426](https://github.com/Scorbutics/motu/actions/runs/50073569426) | 443 / 5928 (7.5%) | 62.5% (168,762 of 269,969 uses in 30 apps) | 45/45 (100%) · 45/45 (100%) · 43/45 (95.6%) · 41/45 (91.1%). Held out (ios-hello): 24/24 at every stage. A wrapped line is sized with the space it wrapped at: StyleProbe passes layout |
 
 These numbers are the output of `node oracle/coverage/dashboard.mjs 49969545032`, run in motu at `8f22814`:
 
