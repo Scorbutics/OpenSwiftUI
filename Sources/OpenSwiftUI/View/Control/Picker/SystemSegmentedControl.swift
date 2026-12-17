@@ -91,7 +91,7 @@ extension AnySegmentedControlStyle {
 /// Off Darwin there is no UISegmentedControl to host: the phone's control is drawn as views, at
 /// UIKit's metrics (iOS 18): laid out 31 points tall, its 32-point track in the system's gray fill
 /// running a point below; equal segments a point apart, the selected one a white plate inset by 2
-/// points, titles at 13 points, the selected one semibold, and a hairline in the point between two
+/// points, titles at 13 points, the selected one medium, and a hairline in the point between two
 /// segments neither of which is selected.
 private struct SystemSegmentedControlStyle: SegmentedControlStyle {
     static let height: CGFloat = 32
@@ -137,7 +137,7 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
                             configuration.selectedIndex.wrappedValue = index
                         } label: {
                             segment
-                                .font(.system(size: 13, weight: selected == index ? .semibold : .regular))
+                                .font(.system(size: 13, weight: selected == index ? .medium : .regular))
                                 .foregroundStyle(Color.primary)
                                 .lineLimit(1)
                                 .frame(width: width, height: Self.height)

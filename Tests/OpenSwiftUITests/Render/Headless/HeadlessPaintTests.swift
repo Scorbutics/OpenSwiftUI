@@ -266,7 +266,7 @@ struct HeadlessPaintTests {
         #expect(plate.frame == [102.5, 2, 95.5, 28])
         #expect(snapshot.height == 31)
         let b = try #require(snapshot.items.first { $0.text == "B" })
-        #expect(b.glyphs?.first?.weight ?? 0 > 0.2)
+        #expect(b.glyphs?.first?.weight == Font.Weight.medium.value)
         #expect(snapshot.items.first { $0.text == "A" }?.glyphs?.first?.weight == 0)
     }
 
