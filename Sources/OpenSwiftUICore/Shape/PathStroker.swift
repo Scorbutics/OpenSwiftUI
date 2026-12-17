@@ -25,7 +25,7 @@ package struct PathStroker {
 
     /// The largest distance, in the path's units, between a curve and the
     /// polyline that stands for it.
-    package var tolerance: CGFloat = 0.05
+    package var tolerance: CGFloat = 0.02
 
     package init(style: StrokeStyle) {
         self.style = style
@@ -72,7 +72,7 @@ package struct PathStroker {
             case let .quadCurve(to: p, control: c):
                 if current.points.isEmpty { current.points = [last] }
                 let p0 = last
-                let n = segmentCount(controlPolygonLength: distance(p0, c) + distance(c, p), tolerance: tolerance)
+                let n = segmentCount(bend: distance(CGPoint(x: p0.x - 2 * c.x + p.x, y: p0.y - 2 * c.y + p.y), .zero) / 4, tolerance: tolerance)
                 for i in 1 ... n {
                     let t = CGFloat(i) / CGFloat(n), u = 1 - t
                     current.points.append(CGPoint(
@@ -84,7 +84,10 @@ package struct PathStroker {
             case let .curve(to: p, control1: c1, control2: c2):
                 if current.points.isEmpty { current.points = [last] }
                 let p0 = last
-                let n = segmentCount(controlPolygonLength: distance(p0, c1) + distance(c1, c2) + distance(c2, p), tolerance: tolerance)
+                let n = segmentCount(bend: 0.75 * max(
+                    distance(CGPoint(x: p0.x - 2 * c1.x + c2.x, y: p0.y - 2 * c1.y + c2.y), .zero),
+                    distance(CGPoint(x: c1.x - 2 * c2.x + p.x, y: c1.y - 2 * c2.y + p.y), .zero)
+                ), tolerance: tolerance)
                 for i in 1 ... n {
                     let t = CGFloat(i) / CGFloat(n), u = 1 - t
                     let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
@@ -120,9 +123,12 @@ package struct PathStroker {
         }
     }
 
-    private static func segmentCount(controlPolygonLength length: CGFloat, tolerance: CGFloat) -> Int {
-        guard length.isFinite, length > 0 else { return 1 }
-        return min(max(Int((length / (8 * tolerance)).squareRoot().rounded(.up)), 1), 256)
+    /// How many chords keep a curve within `tolerance` of them. `bend` bounds how far
+    /// the curve strays from one chord across it: a quarter of a quadratic's second
+    /// difference, three quarters of a cubic's largest; n chords stray 1/n² of it.
+    private static func segmentCount(bend: CGFloat, tolerance: CGFloat) -> Int {
+        guard bend.isFinite, bend > 0 else { return 1 }
+        return min(max(Int((bend / tolerance).squareRoot().rounded(.up)), 1), 256)
     }
 
     // MARK: Dashes
