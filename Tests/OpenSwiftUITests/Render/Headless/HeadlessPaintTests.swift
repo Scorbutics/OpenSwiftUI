@@ -43,6 +43,17 @@ struct PathStrokerTests {
         return count
     }
 
+    /// TimingCurves' grid line, as SwiftUI prints its outline (SWIFTUI_PRINT_TREE, oracle run
+    /// 49976586837): `-0.35 0 m -0.35 10.6667 l 0.35 10.6667 l 0.35 0 l -0.35 0 l h`.
+    @Test
+    func aSegmentIsOutlinedAsCoreGraphicsOutlinesIt() {
+        let stroked = line([CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 10)]).strokedPath(StrokeStyle(lineWidth: 0.7))
+        #expect(points(stroked) == [
+            CGPoint(x: -0.35, y: 0), CGPoint(x: -0.35, y: 10), CGPoint(x: 0.35, y: 10),
+            CGPoint(x: 0.35, y: 0), CGPoint(x: -0.35, y: 0),
+        ])
+    }
+
     @Test
     func aLineIsAsWideAsTheStroke() {
         let stroked = line([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0)]).strokedPath(StrokeStyle(lineWidth: 2))
@@ -288,6 +299,22 @@ struct HeadlessPaintTests {
         var circular: [Path.Element] = []
         Path(roundedRect: CGRect(x: 0, y: 0, width: 100, height: 100), cornerRadius: 10, style: .circular).forEach { circular.append($0) }
         if circular.count > 1, case let .line(to: p) = circular[1] { #expect(abs(p.y - 90) < 1e-9) }
+    }
+
+    @Test
+    func aRoundedRectAppendedToAPathIsTheOneSwiftUIPrints() {
+        // BoardView's cells (`path.addPath(Path(roundedRect: cell, cornerRadius: 10))`): SwiftUI prints
+        // the corner leaving its edge 1.52866 radii from the vertex (SWIFTUI_PRINT_TREE, oracle run
+        // 49976586837), not where a rounded rectangle drawn alone leaves it.
+        var path = Path(CGRect(x: 0, y: 0, width: 1, height: 1))
+        path.addPath(Path(roundedRect: CGRect(x: 0, y: 0, width: 100, height: 100), cornerRadius: 10))
+        var elements: [Path.Element] = []
+        path.forEach { elements.append($0) }
+        let lines = elements.compactMap { element -> CGPoint? in
+            if case let .line(to: p) = element { return p }
+            return nil
+        }
+        #expect(lines.contains { abs($0.x - 100) < 1e-4 && abs($0.y - (100 - 15.28665)) < 1e-4 })
     }
 
     @Test

@@ -19,7 +19,8 @@ public import Foundation
 /// The outline is a union of simple pieces: a quadrilateral for every flattened
 /// segment, a join for every corner, a cap for every open end. Every piece is
 /// wound the same way, so filling the result with the nonzero rule (as a
-/// stroked shape is filled) paints exactly the stroked area.
+/// stroked shape is filled) paints exactly the stroked area. A segment's piece
+/// is the one CoreGraphics prints for it, point for point; joins and caps are not.
 package struct PathStroker {
     package var style: StrokeStyle
 
@@ -274,9 +275,14 @@ package struct PathStroker {
             area += a.x * b.y - b.x * a.y
         }
         guard abs(area) > 1e-12 else { return }
-        let ordered = area > 0 ? polygon : polygon.reversed()
+        // Wound as CoreGraphics winds a stroke's outline (negative area, y down), and closed by a
+        // line back to its start before the close: a 0.7-point line from (x, 0) down to (x, b) is
+        // `x-h 0 m x-h b l x+h b l x+h 0 l x-h 0 l h` (TimingCurves' grid, SWIFTUI_PRINT_TREE in
+        // oracle run 49976586837).
+        let ordered = area < 0 ? polygon : polygon.reversed()
         path.move(to: ordered[0])
         for p in ordered.dropFirst() { path.addLine(to: p) }
+        path.addLine(to: ordered[0])
         path.closeSubpath()
     }
 

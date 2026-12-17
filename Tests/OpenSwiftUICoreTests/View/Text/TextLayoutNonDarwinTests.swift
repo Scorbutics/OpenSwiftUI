@@ -51,6 +51,19 @@ struct TextLayoutNonDarwinTests {
         NonDarwinTextLayout(NSAttributedString(string: string), width: width, lineLimit: lineLimit, measure: measure)
     }
 
+    /// Tracking follows every cluster, the last included: "SCORE" tracked 0.8 is 4 pt wider on iOS.
+    @Test
+    func trackingFollowsEveryCluster() {
+        let string = NSAttributedString(string: "SCORE now", attributes: [.kitTracking: CGFloat(0.8)])
+        let text = NonDarwinTextLayout(string, width: .greatestFiniteMagnitude, lineLimit: nil, measure: measure)
+        // 9 clusters (the space too), each 10 wide and 0.8 after.
+        #expect(abs(text.size.width - 97.2) < 1e-9)
+        let fragments = text.lines[0].fragments
+        #expect(fragments.map(\.text) == ["S", "C", "O", "R", "E", "n", "o", "w"])
+        #expect(abs(fragments[1].x - 10.8) < 1e-9)
+        #expect(abs(fragments[5].x - 64.8) < 1e-9)
+    }
+
     @Test
     func oneLine() {
         let text = layout("Ben owes")

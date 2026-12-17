@@ -517,12 +517,8 @@ public struct Path: Equatable, LosslessStringConvertible, @unchecked Sendable {
                 userInfo: nil
             )
         case let .roundedRect(roundedRect):
-            #if !OPENSWIFTUI_RENDERBOX
-            if roundedRect.style == .continuous {
-                storage.appendContinuousRoundedRect(roundedRect.rect, cornerSize: roundedRect.cornerSize)
-                return
-            }
-            #endif
+            // Appended to a path, a rounded rectangle stays OpenRenderBox's element: its classic
+            // expansion is what SwiftUI prints for it (BoardView's cells, oracle run 49976586837).
             storage.append(
                 element: roundedRect.style == .circular ? .fixedRoundedRectCircular : .fixedRoundedRectContinuous,
                 points: [
@@ -1104,14 +1100,7 @@ extension Path {
             storage = .roundedRect(roundedRect)
             return
         }
-        #if !OPENSWIFTUI_RENDERBOX
-        if style == .continuous {
-            withMutableBuffer { buffer in
-                ORBPath.Storage(buffer).appendContinuousRoundedRect(rect, cornerSize: cornerSize, transform: transform)
-            }
-            return
-        }
-        #endif
+        // Added to a path that has more, it is OpenRenderBox's element, as `addPath` adds one.
         withMutableBuffer { buffer in
             var transform = transform
             ORBPath.Storage(buffer).append(
@@ -1147,19 +1136,7 @@ extension Path {
         transform: CGAffineTransform = .identity
     ) {
         guard !rect.isNull else { return }
-        #if !OPENSWIFTUI_RENDERBOX
-        if style == .continuous {
-            withMutableBuffer { buffer in
-                ORBPath.Storage(buffer).appendContinuousRoundedRect(
-                    rect,
-                    topLeft: cornerRadii.topLeft, topRight: cornerRadii.topRight,
-                    bottomRight: cornerRadii.bottomRight, bottomLeft: cornerRadii.bottomLeft,
-                    transform: transform
-                )
-            }
-            return
-        }
-        #endif
+        // OpenRenderBox's element, as a rounded rectangle appended to a path is (`addPath`).
         withMutableBuffer { buffer in
             var transform = transform
             ORBPath.Storage(buffer).append(

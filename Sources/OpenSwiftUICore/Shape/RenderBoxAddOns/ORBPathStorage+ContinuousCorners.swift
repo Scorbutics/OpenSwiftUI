@@ -2,9 +2,12 @@
 //  ORBPathStorage+ContinuousCorners.swift
 //  OpenSwiftUICore
 //
-//  An add-on to OpenRenderBox, kept in this fork: the continuous rounded corner as iOS 18 draws it,
-//  measured on the oracle. It replaces OpenRenderBox's own `fixedRoundedRectContinuous` and
-//  `unevenRoundedRectContinuous` expansions where Apple's RenderBox is not linked.
+//  An add-on to OpenRenderBox, kept in this fork: the continuous rounded corner as iOS 18 draws a
+//  rounded rectangle that IS a path (a RoundedRectangle, `Path(roundedRect:)`), measured on the
+//  oracle's pixels. Where Apple's RenderBox is not linked it replaces OpenRenderBox's
+//  `fixedRoundedRectContinuous` expansion for such a path. A rounded rectangle appended to a path
+//  with more in it stays OpenRenderBox's element, expanded as SwiftUI prints it (the classic
+//  corner, 1.52866 radii: BoardView's cells, SWIFTUI_PRINT_TREE in oracle run 49976586837).
 
 #if !OPENSWIFTUI_RENDERBOX
 package import Foundation
@@ -70,23 +73,6 @@ extension ORBPath.Storage {
         let rx = min(max(cornerSize.width, 0), limit)
         let ry = min(max(cornerSize.height, 0), limit)
         appendContinuousRoundedRect(rect, radii: Array(repeating: CGSize(width: rx, height: ry), count: 4), transform: transform)
-    }
-
-    /// Appends a continuous rounded rectangle with a radius per corner (top left, top right,
-    /// bottom right, bottom left). Radii that overlap along an edge are scaled down together, all
-    /// by the same factor (not measured on the oracle: the samples set none).
-    package func appendContinuousRoundedRect(
-        _ rect: CGRect,
-        topLeft: CGFloat, topRight: CGFloat, bottomRight: CGFloat, bottomLeft: CGFloat,
-        transform: CGAffineTransform = .identity
-    ) {
-        let rect = rect.standardized
-        var radii = [topLeft, topRight, bottomRight, bottomLeft].map { max($0, 0) }
-        let sums = [(radii[0] + radii[1], rect.width), (radii[1] + radii[2], rect.height),
-                    (radii[2] + radii[3], rect.width), (radii[3] + radii[0], rect.height)]
-        let factor = sums.reduce(CGFloat(1)) { $1.0 > $1.1 && $1.0 > 0 ? min($0, $1.1 / $1.0) : $0 }
-        radii = radii.map { $0 * factor }
-        appendContinuousRoundedRect(rect, radii: radii.map { CGSize(width: $0, height: $0) }, transform: transform)
     }
 
     /// `radii` top left, top right, bottom right, bottom left, each its horizontal and vertical

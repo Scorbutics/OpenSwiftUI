@@ -182,6 +182,13 @@ private struct HeadlessSnapshotVisitor {
                 }
                 if style.kind.contains(.only) { items.removeSubrange(start...) }
                 items.insert(contentsOf: shadows, at: start)
+            case .platformGroup:
+                // Off UIKit the only platform group is a scroll view's (ScrollView.swift): what it
+                // shows is clipped to its bounds, as its UIScrollView clips on iOS.
+                let bounds = Path(CGRect(origin: .zero, size: item.frame.size))
+                clips.append(.init(path: bounds.headlessSVG(transform: inner), evenOdd: nil))
+                append(list: list, transform: inner, opacity: opacity)
+                clips.removeLast()
             case let .clip(path, style, options) where !options.contains(.inverse):
                 clips.append(.init(path: path.headlessSVG(transform: inner), evenOdd: style.isEOFilled ? true : nil))
                 append(list: list, transform: inner, opacity: opacity)

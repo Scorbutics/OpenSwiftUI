@@ -10,6 +10,10 @@ package import Foundation
 /// Text laid out into lines without CoreText: each run is shaped in its own font (``CTFont`` /
 /// ``PlatformFontFace``), and words are wrapped greedily at the proposed width.
 ///
+/// Tracking (`.tracking`, `kitTracking`) adds its points after every character cluster, the last one
+/// included ("SCORE" tracked 0.8 is 4 pt wider on iOS); a word stays shaped whole (its kerning kept),
+/// and a tracked word is set one cluster a fragment, each where tracking puts it.
+///
 /// What it does not do yet: break inside a word that is wider than a line (it overflows), kern across
 /// runs, bidirectional reordering, hyphenation, and truncation marks (a line limit drops lines).
 package struct NonDarwinTextLayout {
@@ -107,6 +111,11 @@ package struct NonDarwinTextLayout {
             options: []
         ) { attributes, range, _ in
             let font = (attributes[.kitFont] as? CTFont) ?? Self.defaultFont
+            let tracking = (attributes[.kitTracking] as? CGFloat) ?? 0
+            /// The advance of `text` with its tracking.
+            func advance(_ text: Substring) -> CGFloat {
+                measure.advance(font, text) + tracking * CGFloat(text.count)
+            }
             let run = text.substring(with: range)
             include(font)
             // Words with the whitespace that follows them; a newline ends the line.
@@ -124,7 +133,7 @@ package struct NonDarwinTextLayout {
                 let space = rest[wordEnd ..< spaceEnd]
                 rest = rest[spaceEnd...]
 
-                let wordWidth = measure.advance(font, word)
+                let wordWidth = advance(word)
                 if lineHasContent && line.width + pendingSpace + wordWidth > maxWidth {
                     close()
                     include(font)
@@ -132,11 +141,29 @@ package struct NonDarwinTextLayout {
                 let x = line.width + pendingSpace
                 if !word.isEmpty {
                     // One fragment per word, where it was measured: spaces are the gaps between them.
-                    line.fragments.append(Fragment(x: x, text: String(word), font: font, attributes: attributes))
+                    if tracking == 0 {
+                        line.fragments.append(Fragment(x: x, text: String(word), font: font, attributes: attributes))
+                    } else {
+                        // Each cluster where the word, shaped whole, puts it, moved by the tracking before it.
+                        var index = word.startIndex
+                        var count: CGFloat = 0
+                        while index < word.endIndex {
+                            let next = word.index(after: index)
+                            let before = measure.advance(font, word[word.startIndex ..< index])
+                            line.fragments.append(Fragment(
+                                x: x + before + tracking * count,
+                                text: String(word[index ..< next]),
+                                font: font,
+                                attributes: attributes
+                            ))
+                            index = next
+                            count += 1
+                        }
+                    }
                 }
                 line.width = x + wordWidth
                 lineHasContent = true
-                pendingSpace = measure.advance(font, space)
+                pendingSpace = advance(space)
             }
         }
         lines.append(line)

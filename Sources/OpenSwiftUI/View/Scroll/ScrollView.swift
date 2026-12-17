@@ -6,6 +6,7 @@
 //  indicators, content insets and scroll targets are not implemented.
 
 public import Foundation
+@_spi(ForOpenSwiftUIOnly)
 public import OpenSwiftUICore
 
 /// A scrollable view.
@@ -40,12 +41,52 @@ public struct ScrollView<Content>: View where Content: View {
     }
 
     public var body: some View {
+        #if canImport(CoreText)
         ScrollViewLayout(axes: axes) {
             content
         }
         .clipped()
+        #else
+        ScrollViewLayout(axes: axes) {
+            content
+        }
+        .modifier(ScrollViewPlatformGroup())
+        #endif
     }
 }
+
+#if !canImport(CoreText)
+/// What SwiftUI puts a scroll view's content in on iOS: a platform group, its UIScrollView, which
+/// clips to the scroll view's bounds (SWIFTUI_PRINT_TREE prints `(item … #:required true (effect
+/// #:platform-group …))` where a clip would be: SettleKit's YouPicker, oracle run 49976586837).
+/// Off UIKit there is no view to make: the group draws its list clipped to its size.
+private struct ScrollViewPlatformGroup: RendererEffect, PlatformGroupFactory {
+    var viewType: any Any.Type { Self.self }
+
+    func effectValue(size: CGSize) -> DisplayList.Effect {
+        .platformGroup(self)
+    }
+
+    func makePlatformGroup() -> AnyObject? { nil }
+
+    func needsUpdateFor(newValue: any PlatformGroupFactory) -> Bool { false }
+
+    func updatePlatformGroup(_ view: inout AnyObject) {}
+
+    func platformGroupContainer(_ view: AnyObject) -> AnyObject { view }
+
+    func renderPlatformGroup(
+        _ list: DisplayList,
+        in ctx: GraphicsContext,
+        size: CGSize,
+        renderer: DisplayList.GraphicsRenderer
+    ) {
+        var ctx = ctx
+        ctx.clip(to: Path(CGRect(origin: .zero, size: size)))
+        renderer.render(list: list, in: &ctx)
+    }
+}
+#endif
 
 /// The content at the scroll view's initial offset: unlimited along the scroll axes, pinned to the
 /// leading and top edges.
