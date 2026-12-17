@@ -75,6 +75,12 @@ package struct FixedRoundedRect: Equatable {
 
     package func withTemporaryPath<R>(_ body: (ORBPath) -> R) -> R {
         ORBPath.withTemporaryPath(do: body) { pointer in
+            #if !OPENSWIFTUI_RENDERBOX
+            if style == .continuous {
+                ORBPath.Storage(pointer).appendContinuousRoundedRect(rect, cornerSize: cornerSize)
+                return
+            }
+            #endif
             let points: [CGFloat] = [
                 rect.x,
                 rect.y,

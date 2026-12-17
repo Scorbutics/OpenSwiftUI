@@ -167,7 +167,7 @@ struct HeadlessRendererTests {
     func borderedButtonHasRoundedPlatter() throws {
         let snapshot = render(Button("Go") {}.buttonStyle(.bordered), width: 200)
         let platter = try #require(snapshot.items.first { $0.kind == .fill })
-        #expect(platter.outline == .roundedRect)
+        #expect(platter.outline == .path)
         #expect(snapshot.items.contains { $0.text == "Go" })
     }
 

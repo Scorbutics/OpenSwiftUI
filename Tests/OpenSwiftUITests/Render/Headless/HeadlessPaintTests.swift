@@ -176,8 +176,9 @@ struct HeadlessPaintTests {
                 .clipShape(.rect(cornerRadius: 4))
         )
         let fill = try #require(snapshot.items.first { $0.gradient != nil })
-        #expect(fill.outline == .roundedRect)
-        #expect(fill.cornerRadius == 4)
+        // A continuous corner goes out as its path: a radius would not say its curve.
+        #expect(fill.outline == .path)
+        #expect(fill.path?.contains("C") == true)
         #expect(fill.clips == nil)
         #expect(fill.gradient?.start == [50, 0])
     }
@@ -269,6 +270,24 @@ struct HeadlessPaintTests {
         let b = try #require(snapshot.items.first { $0.text == "B" })
         #expect(b.glyphs?.first?.weight == Font.Weight.medium.value)
         #expect(snapshot.items.first { $0.text == "A" }?.glyphs?.first?.weight == 0)
+    }
+
+    @Test
+    func aContinuousCornerLeavesItsEdgeWhereTheOracleDoes() {
+        // Unsqueezed, the transition begins 1.795 radii from the vertex
+        // (LabProbes.CornerProbe, oracle run 49957679281).
+        var elements: [Path.Element] = []
+        Path(roundedRect: CGRect(x: 0, y: 0, width: 100, height: 100), cornerRadius: 10).forEach { elements.append($0) }
+        guard elements.count > 2, case let .line(to: start) = elements[1], case let .curve(to: arcStart, _, _) = elements[2] else {
+            Issue.record("expected a line then curves, got \(elements)")
+            return
+        }
+        #expect(abs(start.x - 100) < 1e-9 && abs(start.y - (100 - 17.9516)) < 1e-9)
+        #expect(abs(arcStart.x - (100 - 0.7778)) < 1e-9 && abs(arcStart.y - (100 - 6.3268)) < 1e-9)
+        // Circular corners are left to OpenRenderBox.
+        var circular: [Path.Element] = []
+        Path(roundedRect: CGRect(x: 0, y: 0, width: 100, height: 100), cornerRadius: 10, style: .circular).forEach { circular.append($0) }
+        if circular.count > 1, case let .line(to: p) = circular[1] { #expect(abs(p.y - 90) < 1e-9) }
     }
 
     @Test

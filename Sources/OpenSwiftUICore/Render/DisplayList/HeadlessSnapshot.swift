@@ -230,12 +230,14 @@ private struct HeadlessSnapshotVisitor {
                 entry.outline = .rect
             case .ellipse:
                 entry.outline = .ellipse
-            case let .roundedRect(rounded):
+            case let .roundedRect(rounded) where rounded.style == .circular:
                 entry.outline = .roundedRect
                 entry.cornerRadius = min(rounded.cornerSize.width, rounded.cornerSize.height)
                 let bounds = rounded.rect.offsetBy(dx: item.frame.minX, dy: item.frame.minY).applying(transform)
                 entry.frame = [bounds.minX, bounds.minY, bounds.width, bounds.height]
             default:
+                // Paths, and continuous corners: their curve is not a radius the renderer can
+                // draw from (ORBPathStorage+ContinuousCorners.swift).
                 entry.outline = .path
                 entry.path = path.headlessSVG(transform: local)
                 entry.evenOdd = fillStyle.isEOFilled ? true : nil

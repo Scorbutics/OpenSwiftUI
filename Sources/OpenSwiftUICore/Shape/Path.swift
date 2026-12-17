@@ -450,6 +450,15 @@ public struct Path: Equatable, LosslessStringConvertible, @unchecked Sendable {
         case let .ellipse(rect):
             return ORBPath(ellipseIn: rect, transform: nil)
         case let .roundedRect(fixedRoundedRect):
+            #if !OPENSWIFTUI_RENDERBOX
+            if fixedRoundedRect.style == .continuous {
+                var path = Path()
+                path.withMutableBuffer { buffer in
+                    ORBPath.Storage(buffer).appendContinuousRoundedRect(fixedRoundedRect.rect, cornerSize: fixedRoundedRect.cornerSize)
+                }
+                return path.retainRBPath()
+            }
+            #endif
             return ORBPath(
                 roundedRect: fixedRoundedRect.rect,
                 cornerWidth: fixedRoundedRect.cornerSize.width,
@@ -508,6 +517,12 @@ public struct Path: Equatable, LosslessStringConvertible, @unchecked Sendable {
                 userInfo: nil
             )
         case let .roundedRect(roundedRect):
+            #if !OPENSWIFTUI_RENDERBOX
+            if roundedRect.style == .continuous {
+                storage.appendContinuousRoundedRect(roundedRect.rect, cornerSize: roundedRect.cornerSize)
+                return
+            }
+            #endif
             storage.append(
                 element: roundedRect.style == .circular ? .fixedRoundedRectCircular : .fixedRoundedRectContinuous,
                 points: [
@@ -1089,6 +1104,14 @@ extension Path {
             storage = .roundedRect(roundedRect)
             return
         }
+        #if !OPENSWIFTUI_RENDERBOX
+        if style == .continuous {
+            withMutableBuffer { buffer in
+                ORBPath.Storage(buffer).appendContinuousRoundedRect(rect, cornerSize: cornerSize, transform: transform)
+            }
+            return
+        }
+        #endif
         withMutableBuffer { buffer in
             var transform = transform
             ORBPath.Storage(buffer).append(
@@ -1124,6 +1147,19 @@ extension Path {
         transform: CGAffineTransform = .identity
     ) {
         guard !rect.isNull else { return }
+        #if !OPENSWIFTUI_RENDERBOX
+        if style == .continuous {
+            withMutableBuffer { buffer in
+                ORBPath.Storage(buffer).appendContinuousRoundedRect(
+                    rect,
+                    topLeft: cornerRadii.topLeft, topRight: cornerRadii.topRight,
+                    bottomRight: cornerRadii.bottomRight, bottomLeft: cornerRadii.bottomLeft,
+                    transform: transform
+                )
+            }
+            return
+        }
+        #endif
         withMutableBuffer { buffer in
             var transform = transform
             ORBPath.Storage(buffer).append(
