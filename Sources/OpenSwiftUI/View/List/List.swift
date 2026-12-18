@@ -1,0 +1,265 @@
+//
+//  List.swift
+//  OpenSwiftUI
+//
+//  Written from the public interface and documentation of SwiftUI's List (MIT), and the oracle's
+//  outputs (motu, oracle/): sizes, insets and colours are what the oracle draws.
+//  Status: the inset grouped style (iOS's default) at its initial scroll position: sections, rows,
+//  separators, row backgrounds and insets. Selection, editing, swipe actions, outlines (children:)
+//  and the other styles' own looks are not implemented.
+//
+
+public import Foundation
+@_spi(ForOpenSwiftUIOnly)
+public import OpenSwiftUICore
+
+// MARK: - List
+
+/// A container that presents rows of data arranged in a single column, optionally providing the
+/// ability to select one or more members.
+@available(OpenSwiftUI_v1_0, *)
+@MainActor
+@preconcurrency
+public struct List<SelectionValue, Content>: View where SelectionValue: Hashable, Content: View {
+    let content: Content
+    let selection: ListSelection<SelectionValue>
+
+    init(selection: ListSelection<SelectionValue>, content: Content) {
+        self.selection = selection
+        self.content = content
+    }
+
+    /// Creates a list with the given content that supports selecting multiple rows.
+    @available(OpenSwiftUI_v1_0, *)
+    public init(selection: Binding<Set<SelectionValue>>?, @ViewBuilder content: () -> Content) {
+        self.init(selection: .multiple(selection), content: content())
+    }
+
+    /// Creates a list with the given content that supports selecting a single row.
+    @available(OpenSwiftUI_v1_0, *)
+    public init(selection: Binding<SelectionValue?>?, @ViewBuilder content: () -> Content) {
+        self.init(selection: .single(selection), content: content())
+    }
+
+    /// Creates a list with the given content that supports selecting a single row that cannot be
+    /// deselected.
+    @available(OpenSwiftUI_v4_0, *)
+    public init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
+        self.init(selection: .required(selection), content: content())
+    }
+
+    public var body: some View {
+        ListBody(content: content)
+    }
+}
+
+@available(*, unavailable)
+extension List: Sendable {}
+
+enum ListSelection<SelectionValue: Hashable> {
+    case none
+    case single(Binding<SelectionValue?>?)
+    case multiple(Binding<Set<SelectionValue>>?)
+    case required(Binding<SelectionValue>)
+}
+
+// MARK: - List without selection
+
+@available(OpenSwiftUI_v1_0, *)
+extension List where SelectionValue == Never {
+    /// Creates a list with the given content.
+    public init(@ViewBuilder content: () -> Content) {
+        self.init(selection: .none, content: content())
+    }
+
+    /// Creates a list that computes its rows on demand from an underlying collection of
+    /// identifiable data.
+    public init<Data, RowContent>(
+        _ data: Data,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Content == ForEach<Data, Data.Element.ID, RowContent>, Data: RandomAccessCollection,
+        RowContent: View, Data.Element: Identifiable {
+        self.init(selection: .none, content: ForEach(data, content: rowContent))
+    }
+
+    /// Creates a list that identifies its rows based on a key path to the identifier of the
+    /// underlying data.
+    public init<Data, ID, RowContent>(
+        _ data: Data,
+        id: KeyPath<Data.Element, ID>,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Content == ForEach<Data, ID, RowContent>, Data: RandomAccessCollection, ID: Hashable,
+        RowContent: View {
+        self.init(selection: .none, content: ForEach(data, id: id, content: rowContent))
+    }
+
+    /// Creates a list that computes its views on demand over a constant range.
+    public init<RowContent>(
+        _ data: Range<Int>,
+        @ViewBuilder rowContent: @escaping (Int) -> RowContent
+    ) where Content == ForEach<Range<Int>, Int, RowContent>, RowContent: View {
+        self.init(selection: .none, content: ForEach(data, content: rowContent))
+    }
+}
+
+// MARK: - List with selection over data
+
+@available(OpenSwiftUI_v1_0, *)
+extension List {
+    /// Creates a list that computes its rows on demand from an underlying collection of
+    /// identifiable data, optionally allowing users to select multiple rows.
+    public init<Data, RowContent>(
+        _ data: Data,
+        selection: Binding<Set<SelectionValue>>?,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Content == ForEach<Data, Data.Element.ID, RowContent>, Data: RandomAccessCollection,
+        RowContent: View, Data.Element: Identifiable {
+        self.init(selection: .multiple(selection), content: ForEach(data, content: rowContent))
+    }
+
+    /// Creates a list that computes its rows on demand from an underlying collection of
+    /// identifiable data, optionally allowing users to select a single row.
+    public init<Data, RowContent>(
+        _ data: Data,
+        selection: Binding<SelectionValue?>?,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Content == ForEach<Data, Data.Element.ID, RowContent>, Data: RandomAccessCollection,
+        RowContent: View, Data.Element: Identifiable {
+        self.init(selection: .single(selection), content: ForEach(data, content: rowContent))
+    }
+
+    /// Creates a list that identifies its rows based on a key path to the identifier of the
+    /// underlying data, optionally allowing users to select multiple rows.
+    public init<Data, ID, RowContent>(
+        _ data: Data,
+        id: KeyPath<Data.Element, ID>,
+        selection: Binding<Set<SelectionValue>>?,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Content == ForEach<Data, ID, RowContent>, Data: RandomAccessCollection, ID: Hashable,
+        RowContent: View {
+        self.init(selection: .multiple(selection), content: ForEach(data, id: id, content: rowContent))
+    }
+
+    /// Creates a list that identifies its rows based on a key path to the identifier of the
+    /// underlying data, optionally allowing users to select a single row.
+    public init<Data, ID, RowContent>(
+        _ data: Data,
+        id: KeyPath<Data.Element, ID>,
+        selection: Binding<SelectionValue?>?,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent
+    ) where Content == ForEach<Data, ID, RowContent>, Data: RandomAccessCollection, ID: Hashable,
+        RowContent: View {
+        self.init(selection: .single(selection), content: ForEach(data, id: id, content: rowContent))
+    }
+}
+
+// MARK: - ListBody
+
+/// The inset grouped list: a grouped background behind a vertical scroll view of sections, each a
+/// rounded card of rows.
+struct ListBody<Content: View>: View {
+    let content: Content
+
+    @Environment(\.pixelLength) private var pixelLength
+
+    var body: some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 0) {
+                Group(sections: content) { sections in
+                    ForEach(sections) { section in
+                        ListSectionView(section: section, pixelLength: pixelLength)
+                    }
+                }
+            }
+            .padding(.bottom, ListMetrics.sectionGap)
+        }
+        // A list takes the width it is offered, rows or none (the oracle: an empty list in an
+        // HStack fills what its siblings leave).
+        .frame(maxWidth: .infinity)
+        .background(ListMetrics.groupedBackground)
+    }
+}
+
+enum ListMetrics {
+    /// Above a section that has no header (the oracle: the first row's top at 35).
+    static let sectionGap: CGFloat = 35
+    /// A row's minimum height (the oracle: `defaultMinListRowHeight` is 44).
+    static let minRowHeight: CGFloat = 44
+    /// The card's inset from the list's edges, and a row's content inset from the card's.
+    static let margin: CGFloat = 16
+    /// Above and below a row's content (the oracle: a 20.67-high text centred in 44).
+    static let rowVerticalInset: CGFloat = 11
+    static let cornerRadius: CGFloat = 10
+
+    /// The oracle's grouped background: 242, 242, 247.
+    static let groupedBackground = Color(red: 242 / 255, green: 242 / 255, blue: 247 / 255)
+    /// The oracle's separator: 198, 198, 200 over white.
+    static let separator = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255, opacity: 0.29)
+    static let rowBackground = Color.white
+}
+
+struct ListSectionView: View {
+    let section: SectionConfiguration
+    let pixelLength: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: ListMetrics.sectionGap)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(section.content.enumerated(), id: \.element.id) { pair in
+                    ListRow(
+                        subview: pair.element,
+                        isLast: pair.offset == section.content.count - 1,
+                        pixelLength: pixelLength
+                    )
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: ListMetrics.cornerRadius))
+            .padding(.horizontal, ListMetrics.margin)
+        }
+    }
+}
+
+extension SubviewsCollection {
+    func enumerated() -> [(offset: Int, element: Subview)] {
+        Array(zip(indices, self)).map { (offset: $0.0 - startIndex, element: $0.1) }
+    }
+}
+
+struct ListRow: View {
+    let subview: Subview
+    let isLast: Bool
+    let pixelLength: CGFloat
+
+    var body: some View {
+        let insets = subview[ListRowInsetsTraitKey.self] ?? EdgeInsets(
+            top: ListMetrics.rowVerticalInset,
+            leading: ListMetrics.margin,
+            bottom: ListMetrics.rowVerticalInset,
+            trailing: ListMetrics.margin
+        )
+        let separator = subview[ListRowSeparatorTraitKey.self]
+        let showsSeparator = !isLast && separator.visibility != .hidden
+        subview
+            .padding(insets)
+            .frame(maxWidth: .infinity, minHeight: ListMetrics.minRowHeight, alignment: .leading)
+            // A row is one element, the whole cell (the oracle: a row's text reads with the row's frame).
+            .contentShape(.accessibility, Rectangle())
+            .accessibilityElement(children: .combine)
+            .background {
+                if let background = subview[ListRowBackgroundTraitKey.self] {
+                    background
+                } else {
+                    ListMetrics.rowBackground
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if showsSeparator {
+                    Rectangle()
+                        .fill(separator.tint ?? ListMetrics.separator)
+                        .frame(height: pixelLength)
+                        .padding(.leading, insets.leading)
+                }
+            }
+    }
+}
