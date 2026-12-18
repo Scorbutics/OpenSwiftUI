@@ -269,6 +269,13 @@ extension Font {
         public static let condensed: Font.Width = .init(kCTFontWidthCondensed)
         public static let standard: Font.Width = .init(kCTFontWidthStandard)
         public static let expanded: Font.Width = .init(kCTFontWidthExpanded)
+        #else
+        // Without CoreText, distinct widths around the standard one. The lab's font (Inter) has
+        // no width axis: the oracle draws every width as the standard one.
+        public static let compressed: Font.Width = .init(-0.3)
+        public static let condensed: Font.Width = .init(-0.2)
+        public static let standard: Font.Width = .init(0)
+        public static let expanded: Font.Width = .init(0.2)
         #endif
 
         public init(_ value: CGFloat) {
