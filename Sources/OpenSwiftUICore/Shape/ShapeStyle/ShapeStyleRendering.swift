@@ -91,7 +91,14 @@ package struct _ShapeStyle_RenderedShape {
     ) {
         switch shape {
         case let .text(contentView):
-            if contentView.text.needsStyledRendering {
+            #if canImport(Darwin)
+            let keyed = contentView.text.needsStyledRendering
+            #else
+            // Keying a text's runs by colour needs a RenderBox display list, which this platform
+            // has not: a text filled with a gradient or a material is drawn as plain text.
+            let keyed = false
+            #endif
+            if keyed {
                 renderKeyedText(
                     contentView,
                     style: styles.value[name, 0],
