@@ -22,7 +22,8 @@ Evidence is a file path, a CI run, or output printed in the session that wrote t
 `Picker.init(selection:content:label:)` (its measurements shaped the menu picker; its open sibling
 `Picker.init(selection:label:content:)` shows the identical frame), `ShareLink.init(_:item:subject:message:)`
 and `ShapeStyle.ultraThinMaterial` (viewed, no change drawn from them). Their held-out results are not
-independent evidence; whether to replace them in the held-out set is a human decision.
+independent evidence. Decision (2026-12-19, project owner): accepted — they stay in the held-out set as
+they are, with this note.
 
 These numbers are the output of `node oracle/coverage/dashboard.mjs 49969545032`, run in motu at `8f22814`:
 
