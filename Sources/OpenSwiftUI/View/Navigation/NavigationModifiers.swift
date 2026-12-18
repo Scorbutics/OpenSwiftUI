@@ -201,3 +201,36 @@ extension View {
     }
 }
 #endif
+
+// MARK: - Title display mode
+
+/// A configuration for a navigation bar that represents a view at the top of a navigation stack.
+@available(OpenSwiftUI_v1_0, *)
+public struct NavigationBarItem: Sendable {
+    /// A style for displaying the title of a navigation bar.
+    public enum TitleDisplayMode: Sendable {
+        /// Inherit the display mode from the previous navigation item.
+        case automatic
+        /// Display the title within the standard bounds of the navigation bar.
+        case inline
+        /// Display a large title within an expanded navigation bar.
+        case large
+    }
+}
+
+@available(OpenSwiftUI_v1_0, *)
+extension View {
+    /// Configures the title display mode for this view.
+    nonisolated public func navigationBarTitleDisplayMode(
+        _ displayMode: NavigationBarItem.TitleDisplayMode
+    ) -> some View {
+        let mode: ToolbarTitleDisplayMode = switch displayMode {
+        case .automatic: .automatic
+        case .inline: .inline
+        case .large: .large
+        }
+        return transformPreference(NavigationTitleKey.self) { value in
+            NavigationTitleKey.reduce(value: &value) { NavigationTitleStorage(titleMode: mode) }
+        }
+    }
+}
