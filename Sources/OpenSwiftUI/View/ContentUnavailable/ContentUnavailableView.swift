@@ -5,9 +5,11 @@
 //  Status: WIP. As an iPhone lays it out (motu oracle, ApiCases `ContentUnavailableView.*`,
 //  capture 50331892333): as wide and as tall as it is offered, its content in the middle,
 //  19⅓ points in from its edges. The label's icon at 48 points over its title (title 2, bold),
-//  12 apart (an image that does not exist still leaves the 12); the description (subheadline) 3
-//  under the title; the actions (subheadline, as the description: "Retry" is 18⅓ tall) 16⅔ under
-//  that, a section only views that have actions keep (the search's does, empty). Icon and description in the secondary colour, everything centred. The
+//  12 apart (an image that does not exist still leaves the 12), the icon drawn 3 above where that
+//  puts it; with actions, a label 3 further down (LabProbes.ContentUnavailableProbe, capture
+//  50403137419). Label, description and actions 3 apart, the description (subheadline) keeping
+//  17 under it, so actions (subheadline: "Retry" is 18⅓ tall) come 20 under a description and 3
+//  under a title alone. Icon and description in the secondary colour, everything centred. The
 //  label is one element, read by its title; the description and each action are their own.
 
 public import OpenSwiftUICore
@@ -28,9 +30,18 @@ public struct ContentUnavailableView<Label, Description, Actions>: View where La
 
     static var iconSpacing: CGFloat { 12 }
 
-    static var descriptionSpacing: CGFloat { 3 }
+    /// Whether the view has actions to show: the search's are none.
+    static var hasActions: Bool {
+        Actions.self != EmptyView.self && Actions.self != SearchUnavailableContent.Actions.self
+    }
 
-    static var actionsSpacing: CGFloat { 20 }
+    static var sectionSpacing: CGFloat { 3 }
+
+    static var descriptionTrailingSpace: CGFloat { 17 }
+
+    static var iconLift: CGFloat { 3 }
+
+    static var actionsLabelInset: CGFloat { 3 }
 
     /// Creates an interface, consisting of a label and additional content,
     /// that you display when the content of your app is unavailable to users.
@@ -45,20 +56,20 @@ public struct ContentUnavailableView<Label, Description, Actions>: View where La
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: Self.sectionSpacing) {
             label
-                .labelStyle(ContentUnavailableLabelStyle())
+                .labelStyle(ContentUnavailableLabelStyle(hasActions: Self.hasActions))
+                .font(.title2.bold())
                 .accessibilityElement(children: .combine)
             description
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .padding(.top, Self.descriptionSpacing)
-            if Actions.self != EmptyView.self {
+                .padding(.bottom, Self.descriptionTrailingSpace)
+            if Self.hasActions {
                 VStack {
                     actions
                 }
                 .font(.subheadline)
-                .padding(.top, Self.actionsSpacing)
             }
         }
         .multilineTextAlignment(.center)
@@ -72,15 +83,21 @@ extension ContentUnavailableView: Sendable {}
 
 /// The label of a content-unavailable view: its icon at 48 points over its title.
 private struct ContentUnavailableLabelStyle: LabelStyle {
+    var hasActions: Bool
+
+    typealias Metrics = ContentUnavailableView<EmptyView, EmptyView, EmptyView>
+
     func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: ContentUnavailableView<EmptyView, EmptyView, EmptyView>.iconSpacing) {
+        VStack(spacing: Metrics.iconSpacing) {
             configuration.icon
-                .font(.system(size: ContentUnavailableView<EmptyView, EmptyView, EmptyView>.iconSize))
+                .font(.system(size: Metrics.iconSize))
                 .foregroundStyle(.secondary)
+                .offset(y: -Metrics.iconLift)
                 .accessibilityHidden(true)
             configuration.title
                 .font(.title2.bold())
         }
+        .padding(.top, hasActions ? Metrics.actionsLabelInset : 0)
     }
 }
 
