@@ -1,0 +1,681 @@
+//
+//  TabView.swift
+//  OpenSwiftUI
+//
+//  Written from the public interface and documentation of SwiftUI (MIT).
+//  Status: WIP. The tab bar's style on iOS at rest: the selected tab's content above a 49-point
+//  bar of items, each its icon over its title, the selected one in the accent colour. The bar is
+//  transparent at rest (nothing scrolls under it). Selecting another tab, badges, the sidebar
+//  and page styles are not drawn yet.
+//
+
+@_spi(Headless) public import OpenSwiftUICore
+
+// MARK: - TabView
+
+/// A view that switches between multiple child views using interactive user interface elements.
+@available(OpenSwiftUI_v1_0, *)
+public struct TabView<SelectionValue, Content>: View where SelectionValue: Hashable, Content: View {
+    var selection: Binding<SelectionValue>?
+    var content: Content
+
+    /// Creates a tab view that uses a builder to create its tabs, with the selected one bound.
+    public init(selection: Binding<SelectionValue>?, @ViewBuilder content: () -> Content) {
+        self.selection = selection
+        self.content = content()
+    }
+
+    /// Creates a tab view that uses a tab builder to create its tabs, with the selected one bound.
+    @available(OpenSwiftUI_v6_0, *)
+    public init<C>(
+        selection: Binding<SelectionValue>,
+        @TabContentBuilder<SelectionValue> content: () -> C
+    ) where Content == TabContentBuilder<SelectionValue>.Content<C>, C: TabContent {
+        self.selection = selection
+        self.content = TabContentBuilder<SelectionValue>.Content(content: content())
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            Group(subviews: content) { subviews in
+                TabViewLayout(
+                    subviews: subviews,
+                    selected: selectedIndex(in: subviews),
+                    frame: proxy.frame(in: .global)
+                )
+            }
+        }
+        .ignoresSafeArea()
+        // A container: its selected content is read before its bar (the tab bar controller's
+        // order of views).
+        .accessibilityElement(children: .contain)
+    }
+
+    private func selectedIndex(in subviews: SubviewsCollection) -> Int {
+        guard let selection else { return 0 }
+        let value = selection.wrappedValue
+        return subviews.firstIndex { $0.containerValues.tag(for: SelectionValue.self) == value } ?? 0
+    }
+}
+
+@available(*, unavailable)
+extension TabView: Sendable {}
+
+@available(OpenSwiftUI_v1_0, *)
+extension TabView where SelectionValue == Int {
+    /// Creates a tab view that uses a builder to create its tabs.
+    nonisolated public init(@ViewBuilder content: () -> Content) {
+        self.selection = nil
+        self.content = content()
+    }
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension TabView {
+    /// Creates a tab view that uses a tab builder to create its tabs.
+    public init<C>(
+        @TabContentBuilder<Never> content: () -> C
+    ) where SelectionValue == Never, Content == TabContentBuilder<Never>.Content<C>, C: TabContent {
+        self.selection = nil
+        self.content = TabContentBuilder<Never>.Content(content: content())
+    }
+}
+
+// MARK: - TabViewLayout
+
+private struct TabViewLayout: View {
+    var subviews: SubviewsCollection
+    var selected: Int
+    var frame: CGRect
+
+    @Environment(\._headlessWindow)
+    private var window
+
+    @Environment(\.tabViewIsPaged)
+    private var isPaged
+
+    var body: some View {
+        let window = window ?? _HeadlessWindow(
+            size: CGSize(width: frame.maxX, height: frame.maxY),
+            safeArea: EdgeInsets(),
+            statusBarHeight: 0
+        )
+        // The content's safe area: the window's below the status bar, as far as the view reaches
+        // into it (the oracle centres a tab's text in the frame below it), and the bar's.
+        let top = max(0, window.safeArea.top - frame.minY)
+        let home = max(0, min(window.safeArea.bottom, frame.maxY - (window.size.height - window.safeArea.bottom)))
+        let barHeight = isPaged ? home : TabBar.height + home
+        ZStack(alignment: .bottom) {
+            if subviews.indices.contains(selected) {
+                subviews[selected]
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
+                    .accessibilityElement(children: .contain)
+            }
+            if !isPaged {
+                TabBar(
+                    items: subviews.map { TabBarItem.Content(values: $0.containerValues) }.filter { !$0.values.isHidden },
+                    selected: selected
+                )
+                .padding(.bottom, home)
+                .accessibilityElement(children: .contain)
+            }
+        }
+        .frame(width: frame.width, height: frame.height)
+    }
+}
+
+// MARK: - TabBar
+
+/// The bar of a tab view: its items side by side, inset 2 points from its sides and 1 from its top.
+private struct TabBar: View {
+    var items: [TabBarItem.Content]
+    var selected: Int
+
+    static let height: CGFloat = 49
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { index in
+                TabBarItem(content: items[index], isSelected: index == selected)
+            }
+        }
+        .padding(EdgeInsets(top: 1, leading: 2, bottom: 0, trailing: 2))
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.height, alignment: .top)
+    }
+}
+
+/// One tab's item: its icon centred at the top of its cell, its title 34⅓ points down, in 10-point
+/// medium; the selected one in the accent colour. The cell is one button element, named by its
+/// title.
+private struct TabBarItem: View {
+    struct Content {
+        var label: AnyView?
+        var values: TabItemValues
+
+        init(values: ContainerValues) {
+            label = values.tabItemLabel
+            self.values = values.tabItem
+        }
+    }
+
+    var content: Content
+    var isSelected: Bool
+
+    static let cellHeight: CGFloat = 48
+    static let iconTop: CGFloat = 2 + 2 / 3
+    static let iconHeight: CGFloat = 28 + 1 / 3
+    static let titleTop: CGFloat = 34 + 1 / 3
+
+    var body: some View {
+        let values = content.values
+        ZStack(alignment: .top) {
+            Rectangle().fill(Color.clear)
+            if let label = content.label {
+                label.labelStyle(TabItemLabelStyle())
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.cellHeight)
+        .foregroundStyle(isSelected ? Color.accentColor : Color(red: 0.6, green: 0.6, blue: 0.6))
+        .disabled(values.isDisabled)
+        .contentShape(.accessibility, Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .modifier(TabItemAccessibility(values: values))
+    }
+}
+
+/// The accessibility a tab's modifiers give its item.
+private struct TabItemAccessibility: ViewModifier {
+    var values: TabItemValues
+
+    func body(content: Content) -> some View {
+        var view = AnyView(content)
+        if let label = values.accessibilityLabel {
+            view = AnyView(view.accessibilityLabel(label))
+        }
+        if let hint = values.accessibilityHint {
+            view = AnyView(view.accessibilityHint(hint))
+        }
+        if let value = values.accessibilityValue {
+            view = AnyView(view.accessibilityValue(value))
+        }
+        if let identifier = values.accessibilityIdentifier {
+            view = AnyView(view.accessibilityIdentifier(identifier))
+        }
+        return view
+    }
+}
+
+/// A tab item's label: its icon over its title, the icon not read (the item is named by its title).
+private struct TabItemLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        ZStack(alignment: .top) {
+            configuration.icon
+                .font(.system(size: 24))
+                .frame(height: TabBarItem.iconHeight)
+                .padding(.top, TabBarItem.iconTop)
+                .accessibilityHidden(true)
+            configuration.title
+                .font(.system(size: 10, weight: .medium))
+                .padding(.top, TabBarItem.titleTop)
+        }
+    }
+}
+
+// MARK: - Container values
+
+/// What a tab's modifiers say of its item in the bar.
+struct TabItemValues {
+    var isDisabled = false
+    var isHidden = false
+    var accessibilityLabel: Text?
+    var accessibilityHint: Text?
+    var accessibilityValue: Text?
+    var accessibilityIdentifier: String?
+    var menu: AnyView?
+}
+
+private struct TabItemLabelKey: ContainerValueKey {
+    static var defaultValue: AnyView? { nil }
+}
+
+private struct TabItemDisabledKey: ContainerValueKey { static var defaultValue: Bool { false } }
+private struct TabItemHiddenKey: ContainerValueKey { static var defaultValue: Bool { false } }
+private struct TabItemAccessibilityLabelKey: ContainerValueKey { static var defaultValue: Text? { nil } }
+private struct TabItemAccessibilityHintKey: ContainerValueKey { static var defaultValue: Text? { nil } }
+private struct TabItemAccessibilityValueKey: ContainerValueKey { static var defaultValue: Text? { nil } }
+private struct TabItemAccessibilityIdentifierKey: ContainerValueKey { static var defaultValue: String? { nil } }
+private struct TabItemMenuKey: ContainerValueKey { static var defaultValue: AnyView? { nil } }
+
+extension ContainerValues {
+    /// The label of the tab a view is the content of.
+    var tabItemLabel: AnyView? {
+        get { self[TabItemLabelKey.self] }
+        set { self[TabItemLabelKey.self] = newValue }
+    }
+
+    /// What the tab's modifiers say of its item, each in a value of its own (a modifier writes its
+    /// own and leaves the others).
+    var tabItem: TabItemValues {
+        get {
+            TabItemValues(
+                isDisabled: self[TabItemDisabledKey.self],
+                isHidden: self[TabItemHiddenKey.self],
+                accessibilityLabel: self[TabItemAccessibilityLabelKey.self],
+                accessibilityHint: self[TabItemAccessibilityHintKey.self],
+                accessibilityValue: self[TabItemAccessibilityValueKey.self],
+                accessibilityIdentifier: self[TabItemAccessibilityIdentifierKey.self],
+                menu: self[TabItemMenuKey.self]
+            )
+        }
+        set {
+            self[TabItemDisabledKey.self] = newValue.isDisabled
+            self[TabItemHiddenKey.self] = newValue.isHidden
+            self[TabItemAccessibilityLabelKey.self] = newValue.accessibilityLabel
+            self[TabItemAccessibilityHintKey.self] = newValue.accessibilityHint
+            self[TabItemAccessibilityValueKey.self] = newValue.accessibilityValue
+            self[TabItemAccessibilityIdentifierKey.self] = newValue.accessibilityIdentifier
+            self[TabItemMenuKey.self] = newValue.menu
+        }
+    }
+}
+
+// MARK: - View + tabItem
+
+@available(OpenSwiftUI_v1_0, *)
+extension View {
+    /// Sets the tab bar item associated with this view.
+    nonisolated public func tabItem<V>(@ViewBuilder _ label: () -> V) -> some View where V: View {
+        containerValue(\.tabItemLabel, AnyView(label()))
+    }
+}
+
+// MARK: - TabContent
+
+/// A type that provides content for programmatically selectable tabs in a tab view.
+@available(OpenSwiftUI_v6_0, *)
+@MainActor
+@preconcurrency
+public protocol TabContent<TabValue> {
+    /// The type of value that represents this tab's selection.
+    associatedtype TabValue: Hashable where TabValue == Body.TabValue
+
+    associatedtype _IdentifiedView: View = _TabContentBodyAdaptor<Self>
+
+    /// The views the content stands for, each tab's content with its label as a container value.
+    var _identifiedView: _IdentifiedView { get }
+
+    /// The type of content representing the body of this tab content.
+    associatedtype Body: TabContent
+
+    /// The contents of the tab.
+    @TabContentBuilder<TabValue>
+    var body: Body { get }
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension TabContent where _IdentifiedView == _TabContentBodyAdaptor<Self> {
+    public var _identifiedView: _TabContentBodyAdaptor<Self> {
+        _TabContentBodyAdaptor(content: self)
+    }
+}
+
+/// The views of a tab content's body.
+@available(OpenSwiftUI_v6_0, *)
+public struct _TabContentBodyAdaptor<C>: View where C: TabContent {
+    var content: C
+
+    public var body: C.Body._IdentifiedView {
+        content.body._identifiedView
+    }
+}
+
+@available(*, unavailable)
+extension _TabContentBodyAdaptor: Sendable {}
+
+// MARK: - Tab
+
+/// The content for a tab and the tab's associated tab item in a tab view.
+@available(OpenSwiftUI_v6_0, *)
+public struct Tab<Value, Content, Label> {
+    var value: Value?
+    var content: Content
+    var label: Label
+}
+
+@available(*, unavailable)
+extension Tab: Sendable {}
+
+/// A tab's label from its title and image: the title with the image as its icon.
+@available(OpenSwiftUI_v6_0, *)
+public struct DefaultTabLabel: View {
+    var label: OpenSwiftUI.Label<Text, Image>
+
+    public var body: some View {
+        label
+    }
+}
+
+@available(*, unavailable)
+extension DefaultTabLabel: Sendable {}
+
+@available(OpenSwiftUI_v6_0, *)
+extension Tab: TabContent where Value: Hashable, Content: View, Label: View {
+    public typealias TabValue = Value
+
+    public var _identifiedView: some View {
+        TabIdentifiedView(value: value, content: content, label: label)
+    }
+
+    public var body: Tab<Value, Content, Label> { return self }
+
+    nonisolated public init<S>(
+        _ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel, S: StringProtocol {
+        self.init(value: value, content: content(), label: DefaultTabLabel(label: .init(title, systemImage: systemImage)))
+    }
+
+    nonisolated public init(
+        _ titleKey: LocalizedStringKey, systemImage: String, value: Value, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel {
+        self.init(value: value, content: content(), label: DefaultTabLabel(label: .init(titleKey, systemImage: systemImage)))
+    }
+
+    nonisolated public init<S>(
+        _ title: S, image: String, value: Value, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel, S: StringProtocol {
+        self.init(value: value, content: content(), label: DefaultTabLabel(label: .init(title, image: image)))
+    }
+
+    nonisolated public init(
+        _ titleKey: LocalizedStringKey, image: String, value: Value, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel {
+        self.init(value: value, content: content(), label: DefaultTabLabel(label: .init(titleKey, image: image)))
+    }
+
+    nonisolated public init(value: Value, @ViewBuilder content: () -> Content) where Label == EmptyView {
+        self.init(value: value, content: content(), label: EmptyView())
+    }
+
+    nonisolated public init(value: Value, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+        self.init(value: value, content: content(), label: label())
+    }
+
+    nonisolated public init<V>(
+        value: V, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label
+    ) where Value == V?, V: Hashable {
+        self.init(value: .some(value), content: content(), label: label())
+    }
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension Tab where Value == Never, Content: View, Label: View {
+    @_disfavoredOverload
+    public init<S>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel, S: StringProtocol {
+        self.init(value: nil, content: content(), label: DefaultTabLabel(label: .init(title, systemImage: systemImage)))
+    }
+
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
+        self.init(value: nil, content: content(), label: DefaultTabLabel(label: .init(titleKey, systemImage: systemImage)))
+    }
+
+    @_disfavoredOverload
+    public init<S>(_ title: S, image: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel, S: StringProtocol {
+        self.init(value: nil, content: content(), label: DefaultTabLabel(label: .init(title, image: image)))
+    }
+
+    public init(_ titleKey: LocalizedStringKey, image: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
+        self.init(value: nil, content: content(), label: DefaultTabLabel(label: .init(titleKey, image: image)))
+    }
+
+    public init(@ViewBuilder content: () -> Content) where Label == EmptyView {
+        self.init(value: nil, content: content(), label: EmptyView())
+    }
+
+    public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+        self.init(value: nil, content: content(), label: label())
+    }
+}
+
+/// A tab's content, tagged with its value, with its label for the bar.
+private struct TabIdentifiedView<Value, Content, Label>: View where Value: Hashable, Content: View, Label: View {
+    var value: Value?
+    var content: Content
+    var label: Label
+
+    var body: some View {
+        if let value {
+            content.tag(value).containerValue(\.tabItemLabel, AnyView(label))
+        } else {
+            content.containerValue(\.tabItemLabel, AnyView(label))
+        }
+    }
+}
+
+// MARK: - Never + TabContent
+
+@available(OpenSwiftUI_v6_0, *)
+extension Never: TabContent {
+    public typealias TabValue = Never
+    public var _identifiedView: Never { switch self {} }
+}
+
+// MARK: - Optional + TabContent
+
+@available(OpenSwiftUI_v6_0, *)
+extension Optional: TabContent where Wrapped: TabContent {
+    public typealias TabValue = Wrapped.TabValue
+
+    public var _identifiedView: Wrapped._IdentifiedView? {
+        map { $0._identifiedView }
+    }
+
+    public var body: Optional<Wrapped> { return self }
+}
+
+// MARK: - TabContentBuilder
+
+/// A result builder that constructs tabs for a tab view.
+@available(OpenSwiftUI_v6_0, *)
+@resultBuilder
+public struct TabContentBuilder<TabValue> where TabValue: Hashable {
+    /// The views of a tab view's tabs.
+    public struct Content<C>: View where C: TabContent {
+        var content: C
+
+        public var body: some View {
+            content._identifiedView
+        }
+    }
+
+    public static func buildExpression(_ content: some TabContent<TabValue>) -> some TabContent<TabValue> {
+        content
+    }
+
+    public static func buildBlock(_ content: some TabContent<TabValue>) -> some TabContent<TabValue> {
+        content
+    }
+
+    public static func buildIf(_ content: (some TabContent<TabValue>)?) -> (some TabContent<TabValue>)? {
+        content
+    }
+
+}
+
+@available(*, unavailable)
+extension TabContentBuilder: Sendable {}
+
+@available(*, unavailable)
+extension TabContentBuilder.Content: Sendable {}
+
+@available(OpenSwiftUI_v6_0, *)
+extension TabContentBuilder {
+    public static func buildBlock<C0, C1>(_ c0: C0, _ c1: C1) -> some TabContent<TabValue> where TabValue == C0.TabValue, C0: TabContent, C1: TabContent, C0.TabValue == C1.TabValue {
+        _TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView)>((c0._identifiedView, c1._identifiedView))
+    }
+
+    public static func buildBlock<C0, C1, C2>(_ c0: C0, _ c1: C1, _ c2: C2) -> some TabContent<TabValue> where TabValue == C0.TabValue, C0: TabContent, C1: TabContent, C2: TabContent, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue {
+        _TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView, C2._IdentifiedView)>((c0._identifiedView, c1._identifiedView, c2._identifiedView))
+    }
+
+    public static func buildBlock<C0, C1, C2, C3>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3) -> some TabContent<TabValue> where TabValue == C0.TabValue, C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue, C2.TabValue == C3.TabValue {
+        _TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView, C2._IdentifiedView, C3._IdentifiedView)>((c0._identifiedView, c1._identifiedView, c2._identifiedView, c3._identifiedView))
+    }
+
+    public static func buildBlock<C0, C1, C2, C3, C4>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4) -> some TabContent<TabValue> where TabValue == C0.TabValue, C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue, C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue {
+        _TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView, C2._IdentifiedView, C3._IdentifiedView, C4._IdentifiedView)>((c0._identifiedView, c1._identifiedView, c2._identifiedView, c3._identifiedView, c4._identifiedView))
+    }
+
+    public static func buildBlock<C0, C1, C2, C3, C4, C5>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5) -> some TabContent<TabValue> where TabValue == C0.TabValue, C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue, C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue {
+        _TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView, C2._IdentifiedView, C3._IdentifiedView, C4._IdentifiedView, C5._IdentifiedView)>((c0._identifiedView, c1._identifiedView, c2._identifiedView, c3._identifiedView, c4._identifiedView, c5._identifiedView))
+    }
+
+    public static func buildBlock<C0, C1, C2, C3, C4, C5, C6>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6) -> some TabContent<TabValue> where TabValue == C0.TabValue, C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent, C6: TabContent, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue, C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue, C5.TabValue == C6.TabValue {
+        _TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView, C2._IdentifiedView, C3._IdentifiedView, C4._IdentifiedView, C5._IdentifiedView, C6._IdentifiedView)>((c0._identifiedView, c1._identifiedView, c2._identifiedView, c3._identifiedView, c4._identifiedView, c5._identifiedView, c6._identifiedView))
+    }
+
+    public static func buildBlock<C0, C1, C2, C3, C4, C5, C6, C7>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7) -> some TabContent<TabValue> where TabValue == C0.TabValue, C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent, C6: TabContent, C7: TabContent, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue, C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue, C5.TabValue == C6.TabValue, C6.TabValue == C7.TabValue {
+        _TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView, C2._IdentifiedView, C3._IdentifiedView, C4._IdentifiedView, C5._IdentifiedView, C6._IdentifiedView, C7._IdentifiedView)>((c0._identifiedView, c1._identifiedView, c2._identifiedView, c3._identifiedView, c4._identifiedView, c5._identifiedView, c6._identifiedView, c7._identifiedView))
+    }
+
+    public static func buildBlock<C0, C1, C2, C3, C4, C5, C6, C7, C8>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8) -> some TabContent<TabValue> where TabValue == C0.TabValue, C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent, C6: TabContent, C7: TabContent, C8: TabContent, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue, C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue, C5.TabValue == C6.TabValue, C6.TabValue == C7.TabValue, C7.TabValue == C8.TabValue {
+        _TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView, C2._IdentifiedView, C3._IdentifiedView, C4._IdentifiedView, C5._IdentifiedView, C6._IdentifiedView, C7._IdentifiedView, C8._IdentifiedView)>((c0._identifiedView, c1._identifiedView, c2._identifiedView, c3._identifiedView, c4._identifiedView, c5._identifiedView, c6._identifiedView, c7._identifiedView, c8._identifiedView))
+    }
+
+    public static func buildBlock<C0, C1, C2, C3, C4, C5, C6, C7, C8, C9>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9) -> some TabContent<TabValue> where TabValue == C0.TabValue, C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent, C6: TabContent, C7: TabContent, C8: TabContent, C9: TabContent, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue, C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue, C5.TabValue == C6.TabValue, C6.TabValue == C7.TabValue, C7.TabValue == C8.TabValue, C8.TabValue == C9.TabValue {
+        _TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView, C2._IdentifiedView, C3._IdentifiedView, C4._IdentifiedView, C5._IdentifiedView, C6._IdentifiedView, C7._IdentifiedView, C8._IdentifiedView, C9._IdentifiedView)>((c0._identifiedView, c1._identifiedView, c2._identifiedView, c3._identifiedView, c4._identifiedView, c5._identifiedView, c6._identifiedView, c7._identifiedView, c8._identifiedView, c9._identifiedView))
+    }
+}
+
+/// Several tabs, their views side by side.
+@available(OpenSwiftUI_v6_0, *)
+public struct _TupleTabContent<T, U>: TabContent where T: Hashable {
+    public typealias TabValue = T
+
+    public let _identifiedView: TupleView<U>
+
+    public init(_ content: U) {
+        _identifiedView = TupleView(content)
+    }
+
+    public var body: _TupleTabContent<T, U> { return self }
+}
+
+// MARK: - TabContent modifiers
+
+/// A tab whose item in the bar is changed: a container value written on its views.
+@available(OpenSwiftUI_v6_0, *)
+struct ModifiedTabContent<Base>: TabContent where Base: TabContent {
+    typealias TabValue = Base.TabValue
+
+    var base: Base
+    var write: (AnyView) -> AnyView
+
+    var _identifiedView: some View {
+        write(AnyView(base._identifiedView))
+    }
+
+    var body: ModifiedTabContent<Base> { return self }
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension TabContent {
+    private func writing<V>(
+        _ keyPath: WritableKeyPath<ContainerValues, V>,
+        _ value: V,
+        if isEnabled: Bool = true
+    ) -> ModifiedTabContent<Self> {
+        ModifiedTabContent(base: self) { view in
+            isEnabled ? AnyView(view.containerValue(keyPath, value)) : view
+        }
+    }
+
+    /// Adds a condition that controls whether users can select this tab.
+    nonisolated public func disabled(_ disabled: Bool) -> some TabContent<Self.TabValue> {
+        writing(\.tabItem.isDisabled, disabled)
+    }
+
+    /// Adds a label to the tab's item that describes it for accessibility.
+    nonisolated public func accessibilityLabel(_ label: Text, isEnabled: Bool = true) -> some TabContent<Self.TabValue> {
+        writing(\.tabItem.accessibilityLabel, label, if: isEnabled)
+    }
+
+    nonisolated public func accessibilityLabel(_ labelKey: LocalizedStringKey, isEnabled: Bool = true) -> some TabContent<Self.TabValue> {
+        accessibilityLabel(Text(labelKey), isEnabled: isEnabled)
+    }
+
+    @_disfavoredOverload
+    nonisolated public func accessibilityLabel<S>(_ label: S, isEnabled: Bool = true) -> some TabContent<Self.TabValue> where S: StringProtocol {
+        accessibilityLabel(Text(label), isEnabled: isEnabled)
+    }
+
+    /// Communicates to the user what happens after selecting the tab.
+    nonisolated public func accessibilityHint(_ hint: Text, isEnabled: Bool = true) -> some TabContent<Self.TabValue> {
+        writing(\.tabItem.accessibilityHint, hint, if: isEnabled)
+    }
+
+    nonisolated public func accessibilityHint(_ hintKey: LocalizedStringKey, isEnabled: Bool = true) -> some TabContent<Self.TabValue> {
+        accessibilityHint(Text(hintKey), isEnabled: isEnabled)
+    }
+
+    @_disfavoredOverload
+    nonisolated public func accessibilityHint<S>(_ hint: S, isEnabled: Bool = true) -> some TabContent<Self.TabValue> where S: StringProtocol {
+        accessibilityHint(Text(hint), isEnabled: isEnabled)
+    }
+
+    /// Adds a textual description of the value that the tab's item contains.
+    nonisolated public func accessibilityValue(_ valueDescription: Text, isEnabled: Bool = true) -> some TabContent<Self.TabValue> {
+        writing(\.tabItem.accessibilityValue, valueDescription, if: isEnabled)
+    }
+
+    nonisolated public func accessibilityValue(_ valueKey: LocalizedStringKey, isEnabled: Bool = true) -> some TabContent<Self.TabValue> {
+        accessibilityValue(Text(valueKey), isEnabled: isEnabled)
+    }
+
+    @_disfavoredOverload
+    nonisolated public func accessibilityValue<S>(_ value: S, isEnabled: Bool = true) -> some TabContent<Self.TabValue> where S: StringProtocol {
+        accessibilityValue(Text(value), isEnabled: isEnabled)
+    }
+
+    /// Uses the string you specify to identify the tab's item.
+    nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool = true) -> some TabContent<Self.TabValue> {
+        writing(\.tabItem.accessibilityIdentifier, identifier, if: isEnabled)
+    }
+
+    /// Adds a context menu to the tab's item (shown on a long press; nothing at rest).
+    nonisolated public func contextMenu<M>(@ViewBuilder menuItems: () -> M) -> some TabContent<Self.TabValue> where M: View {
+        writing(\.tabItem.menu, AnyView(menuItems()))
+    }
+
+    /// Generates a badge for the tab from an integer value (not drawn yet).
+    nonisolated public func badge(_ count: Int) -> some TabContent<Self.TabValue> {
+        ModifiedTabContent(base: self) { $0 }
+    }
+
+    /// Generates a badge for the tab from a text view (not drawn yet).
+    nonisolated public func badge(_ label: Text?) -> some TabContent<Self.TabValue> {
+        ModifiedTabContent(base: self) { $0 }
+    }
+
+    nonisolated public func badge(_ key: LocalizedStringKey) -> some TabContent<Self.TabValue> {
+        badge(Text(key))
+    }
+
+    @_disfavoredOverload
+    nonisolated public func badge<S>(_ label: S) -> some TabContent<Self.TabValue> where S: StringProtocol {
+        badge(Text(label))
+    }
+
+    /// Hides the tab and its item.
+    nonisolated public func hidden(_ hidden: Bool = true) -> some TabContent<Self.TabValue> {
+        writing(\.tabItem.isHidden, hidden)
+    }
+
+    /// The identifier the tab is customized by.
+    nonisolated public func customizationID(_ id: String) -> some TabContent<Self.TabValue> {
+        ModifiedTabContent(base: self) { $0 }
+    }
+}
