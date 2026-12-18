@@ -309,7 +309,8 @@ extension Font {
             return ratio
         }
         #else
-        _openSwiftUIPlatformUnimplementedFailure()
+        // The same ratio, from the text styles' sizes the engine knows without CoreText.
+        textStyle.nonDarwinMetrics(category).pointSize / textStyle.nonDarwinMetrics(.large).pointSize
         #endif
     }
 }
