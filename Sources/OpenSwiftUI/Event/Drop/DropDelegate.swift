@@ -1,0 +1,122 @@
+//
+//  DropDelegate.swift
+//  OpenSwiftUI
+//
+//  Audited for 6.5.4
+//  Status: API only. No platform here starts a drop session, so a drop
+//  destination changes nothing that is drawn or laid out.
+
+public import Foundation
+#if canImport(UniformTypeIdentifiers)
+public import UniformTypeIdentifiers
+#endif
+
+// MARK: - DropInfo
+
+/// The current state of a drop.
+@available(OpenSwiftUI_v2_0, *)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+public struct DropInfo {
+    /// The location of the drag in the coordinate space of the drop view.
+    public var location: CGPoint { _location }
+
+    private var _location: CGPoint
+
+    package init(location: CGPoint) {
+        _location = location
+    }
+
+    /// Indicates whether at least one item conforms to at least one of the
+    /// specified uniform type identifiers.
+    @available(*, deprecated, message: "Provide `UTType`s as the `types` instead.")
+    public func hasItemsConforming(to types: [String]) -> Bool { false }
+
+    #if canImport(UniformTypeIdentifiers)
+    public func hasItemsConforming(to contentTypes: [UTType]) -> Bool { false }
+    #endif
+
+    #if canImport(Darwin)
+    @available(*, deprecated, message: "Provide `UTType`s as the `types` instead.")
+    public func itemProviders(for types: [String]) -> [NSItemProvider] { [] }
+
+    public func itemProviders(for contentTypes: [UTType]) -> [NSItemProvider] { [] }
+    #endif
+}
+
+@available(*, unavailable)
+extension DropInfo: Sendable {}
+
+// MARK: - DropDelegate
+
+/// An interface that you implement to interact with a drop operation in a
+/// view modified to accept drops.
+@available(OpenSwiftUI_v2_0, *)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+@MainActor
+@preconcurrency
+public protocol DropDelegate {
+    func validateDrop(info: DropInfo) -> Bool
+    func performDrop(info: DropInfo) -> Bool
+    func dropEntered(info: DropInfo)
+    func dropUpdated(info: DropInfo) -> DropProposal?
+    func dropExited(info: DropInfo)
+}
+
+@available(OpenSwiftUI_v2_0, *)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+extension DropDelegate {
+    public func validateDrop(info: DropInfo) -> Bool { true }
+    public func dropEntered(info: DropInfo) {}
+    public func dropUpdated(info: DropInfo) -> DropProposal? { nil }
+    public func dropExited(info: DropInfo) {}
+}
+
+// MARK: - DropOperation
+
+/// Operation types that determine how a drag and drop session resolves.
+@available(OpenSwiftUI_v2_0, *)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+public enum DropOperation: Hashable, Sendable {
+    case cancel
+    case forbidden
+    case copy
+    case move
+}
+
+// MARK: - DropProposal
+
+/// The behavior of a drop.
+@available(OpenSwiftUI_v2_0, *)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+public struct DropProposal: Sendable {
+    public let operation: DropOperation
+
+    public init(operation: DropOperation) {
+        self.operation = operation
+    }
+}
+
+// MARK: - View.onDrop
+
+@available(OpenSwiftUI_v2_0, *)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+extension View {
+    /// Defines the destination of a drag and drop operation using the
+    /// behavior controlled by the delegate you provide.
+    @available(*, deprecated, message: "Provide `UTType`s as the `supportedContentTypes` instead.")
+    nonisolated public func onDrop(of supportedTypes: [String], delegate: any DropDelegate) -> some View {
+        self
+    }
+
+    #if canImport(UniformTypeIdentifiers)
+    nonisolated public func onDrop(of supportedContentTypes: [UTType], delegate: any DropDelegate) -> some View {
+        self
+    }
+    #endif
+}
