@@ -386,12 +386,20 @@ struct AccessibilityProgressViewModifier {
             .accessibilityIgnoreViewResponders()
             .accessibilityCombinedElement(options: [], ignoredTraits: [.isImage, .isStaticText])
             .update(AccessibilityProperties.TraitsKey.self, combining: .init(adding: .updatesFrequently))
-            .update(
-                AccessibilityProperties.ValueKey.self,
-                combining: AccessibilityValueStorage(
-                    AccessibilityProgressValue(percent: fractionCompleted),
-                    description: nil
-                )
-            )
+            .update(AccessibilityProperties.ValueKey.self, combining: value)
+    }
+
+    private var value: AccessibilityValueStorage {
+        #if !canImport(Darwin)
+        // With no platform indicator to read, an indeterminate progress view (the turning activity
+        // indicator) reads the indicator's value: 1.
+        if fractionCompleted == nil {
+            return AccessibilityValueStorage(AccessibilityNumber(1), description: nil)
+        }
+        #endif
+        return AccessibilityValueStorage(
+            AccessibilityProgressValue(percent: fractionCompleted),
+            description: nil
+        )
     }
 }

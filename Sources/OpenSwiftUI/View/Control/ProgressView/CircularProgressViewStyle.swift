@@ -114,6 +114,8 @@ public struct CircularProgressViewStyle: ProgressViewStyle {
                     useCustomWidth: true
                 )
             }
+            #elseif !canImport(Darwin)
+            HeadlessCircularProgressView(tint: tint ?? controlTint)
             #else
             _openSwiftUIPlatformUnimplementedFailure()
             #endif

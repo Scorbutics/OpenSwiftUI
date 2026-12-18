@@ -91,6 +91,11 @@ public struct LinearProgressViewStyle: ProgressViewStyle {
                 configuration: configuration,
                 tint: tint ?? controlTint
             )
+            #elseif !canImport(Darwin)
+            HeadlessLinearProgressView(
+                fractionCompleted: configuration.fractionCompleted,
+                tint: tint ?? controlTint
+            )
             #else
             _openSwiftUIPlatformUnimplementedFailure()
             #endif
