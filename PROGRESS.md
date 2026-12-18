@@ -17,6 +17,12 @@ Evidence is a file path, a CI run, or output printed in the session that wrote t
 | 2026-12-18 | `6fae912` (fork `6e396096`) | local loop (`oracle/local.sh`, full) against capture [50315739045](https://github.com/Scorbutics/motu/actions/runs/50315739045) | 1663 / 5928 (28.1%) | 97.4% (116,328 of 119,439 uses in 30 apps); **of renderable usage 98.7%** (115,774 of 117,336) | 1510/1510 (100%) · 1236/1510 (81.9%) · 1219/1510 (80.7%) · 1202/1510 (79.6%). Held out (ios-hello plus 124 API cases): 148/148 · 130/148 · 130/148 · 129/148. Renderable usage leaves apart what no frame can show (previews 349, app and scene lifecycle 937, widgets 92, Core Data 327, UIKit interop 398 uses). From 98.2% (capture 50301027168, fork `690d769c`: alerts, TabView, lazy stacks, Grid, NavigationSplitView, matchedTransitionSource): a text filled with a gradient or a material is drawn without RenderBox, a custom font falls back to the system font, the menu picker at rest; Linux compiles about 150 cases it had left out |
 | 2026-12-19 | `ab7d243` (fork `29c657c2`) | local loop (`oracle/local.sh`, full) against capture [50331892333](https://github.com/Scorbutics/motu/actions/runs/50331892333) | 1685 / 5928 (28.4%) | 97.8% (116,766 of 119,439 uses); **of renderable usage 99.0%** (116,212 of 117,336) | 1509/1509 (100%) · 1249/1509 (82.8%) · 1232/1509 (81.6%) · 1215/1509 (80.5%). Held out: 148/148 · 132/148 · 132/148 · 131/148. Selectable text is drawn as text; ShareLink's default label; Font.Width; navigationDestination(for:); Color.gradient. Cases respelled so the coverage tool credits the symbols they call (ModifiedContent's accessibility modifiers, Transition, ShapeView strokes) |
 
+**Held-out breach (2026-12-18/19).** Three held-out cases' oracle frames were viewed during this work:
+`Picker.init(selection:content:label:)` (its measurements shaped the menu picker; its open sibling
+`Picker.init(selection:label:content:)` shows the identical frame), `ShareLink.init(_:item:subject:message:)`
+and `ShapeStyle.ultraThinMaterial` (viewed, no change drawn from them). Their held-out results are not
+independent evidence; whether to replace them in the held-out set is a human decision.
+
 These numbers are the output of `node oracle/coverage/dashboard.mjs 49969545032`, run in motu at `8f22814`:
 
 ```
