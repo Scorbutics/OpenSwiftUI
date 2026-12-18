@@ -263,6 +263,28 @@ extension Image.Resolved: UnaryView, PrimitiveView, ShapeStyledLeafView, LeafVie
         (.image(image), frame(in: size))
     }
 
+    /// The image's shape, for hit testing and accessibility: its frame; a headless system symbol's,
+    /// the rectangle its glyph is drawn in (the oracle frames a label with an SF Symbol from the
+    /// glyph's left edge, not its box's).
+    package func contentPath(size: CGSize) -> Path {
+        let frame = frame(in: size)
+        #if !OPENSWIFTUI_LINK_COREUI
+        if image.resizingInfo == nil, case let .vectorLayer(layer) = image.contents,
+           let symbol = layer.contents as? HeadlessSymbolContents,
+           symbol.size.width > 0, symbol.size.height > 0 {
+            let sx = frame.width / symbol.size.width
+            let sy = frame.height / symbol.size.height
+            return Path(CGRect(
+                x: frame.minX + symbol.drawn.minX * sx,
+                y: frame.minY + symbol.drawn.minY * sy,
+                width: symbol.drawn.width * sx,
+                height: symbol.drawn.height * sy
+            ))
+        }
+        #endif
+        return Path(frame)
+    }
+
     package static var hasBackground: Bool {
         true
     }
