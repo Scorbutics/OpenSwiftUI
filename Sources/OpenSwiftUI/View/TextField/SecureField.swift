@@ -1,0 +1,101 @@
+//
+//  SecureField.swift
+//  OpenSwiftUI
+//
+//  Status: WIP. A secure field at rest, as an iPhone draws it (motu oracle, ApiCases
+//  `SecureField.init(_:text:)`, `SecureField.init(_:text:prompt:)`): as wide as it is offered, one
+//  line of body text tall (20⅔ points, where a text field is 22⅓), a bullet for each character at its
+//  leading edge; empty, its prompt (else its title) in the placeholder colour. One accessibility
+//  element, read as its bullets ("•••"). Editing, focus and submission are not implemented.
+
+public import Foundation
+public import OpenSwiftUICore
+
+// MARK: - SecureField
+
+@available(OpenSwiftUI_v1_0, *)
+public struct SecureField<Label>: View where Label: View {
+    var text: String
+    var prompt: Text?
+    var title: Text?
+    var label: Label
+
+    init(text: String, prompt: Text?, title: Text?, label: Label) {
+        self.text = text
+        self.prompt = prompt
+        self.title = title
+        self.label = label
+    }
+
+    /// What a secure field shows and reads for its text: a bullet a character.
+    private var bullets: String {
+        String(repeating: "\u{2022}", count: text.count)
+    }
+
+    public var body: some View {
+        ZStack(alignment: .leading) {
+            if text.isEmpty {
+                if let placeholder = prompt ?? title {
+                    placeholder.foregroundStyle(TextField<Text>.placeholderColor)
+                }
+            } else {
+                Text(verbatim: bullets)
+            }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text.isEmpty ? (title ?? prompt ?? Text(verbatim: "")) : Text(verbatim: bullets))
+    }
+}
+
+@available(*, unavailable)
+extension SecureField: Sendable {}
+
+@available(OpenSwiftUI_v3_0, *)
+extension SecureField where Label == Text {
+    /// Creates a secure field with a prompt generated from a `Text`.
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?) {
+        self.init(text: text.wrappedValue, prompt: prompt, title: Text(titleKey), label: Text(titleKey))
+    }
+
+    /// Creates a secure field with a prompt generated from a `Text`.
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>, prompt: Text?) where S: StringProtocol {
+        self.init(text: text.wrappedValue, prompt: prompt, title: Text(title), label: Text(title))
+    }
+}
+
+@available(OpenSwiftUI_v3_0, *)
+extension SecureField {
+    /// Creates a secure field that binds to a string value.
+    nonisolated public init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) {
+        self.init(text: text.wrappedValue, prompt: prompt, title: nil, label: label())
+    }
+}
+
+@available(OpenSwiftUI_v1_0, *)
+extension SecureField where Label == Text {
+    /// Creates a secure field with a text label generated from a localized title string.
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>) {
+        self.init(text: text.wrappedValue, prompt: nil, title: Text(titleKey), label: Text(titleKey))
+    }
+
+    /// Creates a secure field with a text label generated from a title string.
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>) where S: StringProtocol {
+        self.init(text: text.wrappedValue, prompt: nil, title: Text(title), label: Text(title))
+    }
+
+    @available(*, deprecated, message: "Renamed SecureField.init(_:text:). Use View.onSubmit(of:_:) for functionality previously provided by the onCommit parameter.")
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onCommit: @escaping () -> Void) {
+        self.init(titleKey, text: text)
+    }
+
+    @available(*, deprecated, message: "Renamed SecureField.init(_:text:). Use View.onSubmit(of:_:) for functionality previously provided by the onCommit parameter.")
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>, onCommit: @escaping () -> Void) where S: StringProtocol {
+        self.init(title, text: text)
+    }
+}

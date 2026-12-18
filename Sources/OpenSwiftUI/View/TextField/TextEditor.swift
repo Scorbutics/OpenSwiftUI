@@ -1,0 +1,111 @@
+//
+//  TextEditor.swift
+//  OpenSwiftUI
+//
+//  Status: WIP. A text editor at rest, as an iPhone draws it (motu oracle, ApiCases
+//  `TextEditor.init(text:)`): as wide and as tall as it is offered, its text from its top leading
+//  corner, 5 points in from the sides and 8⅓ from the top and bottom (one line of body text: 37⅓
+//  tall). One accessibility element, read as its text. Editing, scrolling and selection are not
+//  implemented.
+
+public import Foundation
+public import OpenSwiftUICore
+
+// MARK: - TextEditor
+
+/// A view that can display and edit long-form text.
+@available(OpenSwiftUI_v2_0, *)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+public struct TextEditor: View {
+    var text: String
+
+    static let horizontalInset: CGFloat = 5
+
+    static var verticalInset: CGFloat { 8 + 1.0 / 3 }
+
+    /// Creates a plain text editor.
+    public init(text: Binding<String>) {
+        self.text = text.wrappedValue
+    }
+
+    /// Creates a plain text editor whose selection is bound.
+    @available(OpenSwiftUI_v6_0, *)
+    public init(text: Binding<String>, selection: Binding<TextSelection?>) {
+        self.text = text.wrappedValue
+    }
+
+    public var body: some View {
+        Text(verbatim: text)
+            .padding(.horizontal, Self.horizontalInset)
+            .padding(.vertical, Self.verticalInset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: text))
+    }
+}
+
+@available(*, unavailable)
+extension TextEditor: Sendable {}
+
+// MARK: - TextSelection
+
+/// Represents a selection of text.
+@available(OpenSwiftUI_v6_0, *)
+public struct TextSelection: Equatable, Hashable {
+    /// Indices of a selection in a string.
+    public enum Indices: Equatable, Hashable {
+        case selection(Range<String.Index>)
+        case multiSelection(RangeSet<String.Index>)
+    }
+
+    public var indices: Indices
+
+    public var affinity: TextSelectionAffinity { _affinity }
+
+    private var _affinity: TextSelectionAffinity = .automatic
+
+    public init(range: Range<String.Index>) {
+        indices = .selection(range)
+    }
+
+    public init(ranges: RangeSet<String.Index>) {
+        indices = .multiSelection(ranges)
+    }
+
+    public init(insertionPoint: String.Index) {
+        indices = .selection(insertionPoint ..< insertionPoint)
+    }
+
+    public var isInsertion: Bool {
+        switch indices {
+        case let .selection(range): range.isEmpty
+        case let .multiSelection(ranges): ranges.isEmpty
+        }
+    }
+}
+
+@available(*, unavailable)
+extension TextSelection: Sendable {}
+
+@available(*, unavailable)
+extension TextSelection.Indices: Sendable {}
+
+/// A representation of the direction or association of a selection or
+/// cursor relative to a text character.
+@available(OpenSwiftUI_v6_0, *)
+public enum TextSelectionAffinity: Equatable, Hashable {
+    case automatic
+    case upstream
+    case downstream
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension View {
+    /// Sets the direction of a selection or cursor relative to a text
+    /// character. Nothing selects text here: it changes nothing.
+    nonisolated public func textSelectionAffinity(_ affinity: TextSelectionAffinity) -> some View {
+        self
+    }
+}
