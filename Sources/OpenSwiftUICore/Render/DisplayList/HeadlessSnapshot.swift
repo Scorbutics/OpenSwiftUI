@@ -182,6 +182,13 @@ private struct HeadlessSnapshotVisitor {
                 }
                 if style.kind.contains(.only) { items.removeSubrange(start...) }
                 items.insert(contentsOf: shadows, at: start)
+            case let .filter(.colorMultiply(color)):
+                // What the list draws, each colour multiplied by `color` in linear light.
+                let start = items.count
+                append(list: list, transform: inner, opacity: opacity)
+                for index in items.indices[start...] {
+                    items[index].multiply(by: color)
+                }
             case .platformGroup:
                 // Off UIKit the only platform group is a scroll view's (ScrollView.swift): what it
                 // shows is clipped to its bounds, as its UIScrollView clips on iOS.
@@ -298,6 +305,38 @@ private struct HeadlessSnapshotVisitor {
 extension _HeadlessSnapshot.RGBA {
     init(_ color: Color.Resolved) {
         self.init(red: color.red, green: color.green, blue: color.blue, alpha: color.opacity)
+    }
+
+    /// This colour multiplied by `color`, component by component in linear light.
+    func multiplied(by color: Color.Resolved) -> Self {
+        var own = Color.Resolved(red: red, green: green, blue: blue, opacity: alpha)
+        own.linearRed *= color.linearRed
+        own.linearGreen *= color.linearGreen
+        own.linearBlue *= color.linearBlue
+        own.opacity *= color.opacity
+        return Self(own)
+    }
+}
+
+extension _HeadlessSnapshot.Item {
+    /// Multiplies every colour the item draws with by `color` (`colorMultiply(_:)`).
+    mutating func multiply(by color: Color.Resolved) {
+        self.color = self.color?.multiplied(by: color)
+        if var gradient {
+            gradient.stops = gradient.stops.map { .init(location: $0.location, color: $0.color.multiplied(by: color)) }
+            self.gradient = gradient
+        }
+        if let glyphs {
+            self.glyphs = glyphs.map { run in
+                var run = run
+                run.color = run.color?.multiplied(by: color)
+                return run
+            }
+        }
+        if var shadow {
+            shadow.color = shadow.color.multiplied(by: color)
+            self.shadow = shadow
+        }
     }
 }
 
