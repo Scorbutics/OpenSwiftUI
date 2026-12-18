@@ -136,15 +136,13 @@ extension Text: UnaryView, PrimitiveView {
         }
         newInputs.base.options.formUnion(.doNotScrape)
         var outputs: _ViewOutputs
-        if allowsSelection {
-            if let representation = newInputs.textSelectionRepresentation {
-                outputs = representation.makeSelectableText(
-                    resolvedText: resolvedText,
-                    inputs: newInputs
-                )
-            } else {
-                outputs = _ViewOutputs()
-            }
+        // Without a platform text view to select in (headless), selectable text is drawn as
+        // text: selection changes nothing at rest.
+        if allowsSelection, let representation = newInputs.textSelectionRepresentation {
+            outputs = representation.makeSelectableText(
+                resolvedText: resolvedText,
+                inputs: newInputs
+            )
         } else {
             outputs = makeTextChildQuery(
                 newInputs.textAccessibilityProvider,
