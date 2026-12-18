@@ -149,13 +149,14 @@ private struct HeadlessTextAccessibilityProvider: TextAccessibilityProvider {
     }
 }
 
-/// An image that is not decorative and has something to draw is an element: an image labelled with
-/// its label (a system symbol's, its name as the platform reads it). A system symbol's element is
+/// An image that is not decorative is an element, labelled with its label (a system symbol's, its
+/// name as the platform reads it); one with nothing to draw (no asset or symbol of that name) too, at
+/// the zero size it is laid out at, as iOS reads it. A system symbol's element is
 /// framed by its glyph, not by the box layout gives it, as iOS frames it.
 private struct HeadlessImageAccessibilityProvider: ImageAccessibilityProvider {
     @ViewBuilder
     static func makeView(image: Image, resolved: Image.Resolved) -> some View {
-        if !resolved.decorative, resolved.image.contents != nil, let label = resolved.label {
+        if !resolved.decorative, let label = resolved.label {
             if let glyph = glyphInsets(resolved) {
                 resolved.overlay {
                     Color.clear

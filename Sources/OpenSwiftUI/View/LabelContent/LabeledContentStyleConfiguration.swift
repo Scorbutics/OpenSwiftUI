@@ -124,6 +124,22 @@ struct ResolvedLabeledContent: StyleableView {
                         )
                     )
             }.modifier(AccessibilityFrameModifier())
+            .modifier(MergedPresentation(merged: configuration.accessibilityPresentation == .merged))
+        }
+    }
+
+    /// Labeled content presented merged (a title and its value, as `LabeledContent("Name", value:)`
+    /// makes) is one element that reads its label and then its content.
+    /// OpenSwiftUI addition until AccessibilityLabeledContentContentModifier resolves the presentation.
+    private struct MergedPresentation: ViewModifier {
+        var merged: Bool
+
+        func body(content: Content) -> some View {
+            if merged {
+                content.accessibilityElement(children: .combine)
+            } else {
+                content
+            }
         }
     }
 
