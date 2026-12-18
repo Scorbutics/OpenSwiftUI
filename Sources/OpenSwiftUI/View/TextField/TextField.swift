@@ -18,9 +18,14 @@ public struct TextField<Label>: View where Label: View {
     var prompt: Text?
     var title: Text?
     var label: Label
+    var axis: Axis = .horizontal
 
     /// A field's height with one line of body text (the oracle: 22⅓).
     static var lineHeight: CGFloat { 22 + 1.0 / 3 }
+
+    /// A field that grows vertically, with one line of body text (the oracle, capture 50331892333:
+    /// TextField(_:text:axis:) with Axis.vertical, 21⅓).
+    static var verticalLineHeight: CGFloat { 21 + 1.0 / 3 }
 
     init(text: String, prompt: Text?, title: Text?, label: Label) {
         self.text = text
@@ -40,7 +45,7 @@ public struct TextField<Label>: View where Label: View {
             }
         }
         .lineLimit(1)
-        .frame(maxWidth: .infinity, minHeight: Self.lineHeight, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: axis == .vertical ? Self.verticalLineHeight : Self.lineHeight, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title ?? prompt ?? Text(verbatim: ""))
@@ -81,20 +86,24 @@ extension TextField where Label == Text {
 
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, axis: Axis) {
         self.init(titleKey, text: text)
+        self.axis = axis
     }
 
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, axis: Axis) where S: StringProtocol {
         self.init(title, text: text)
+        self.axis = axis
     }
 
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?, axis: Axis) {
         self.init(titleKey, text: text, prompt: prompt)
+        self.axis = axis
     }
 
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, prompt: Text?, axis: Axis) where S: StringProtocol {
         self.init(title, text: text, prompt: prompt)
+        self.axis = axis
     }
 
     @available(*, deprecated, message: "Renamed TextField.init(_:text:onEditingChanged:). Use FocusState<T> and View.focused(_:equals:) for functionality previously provided by the onCommit parameter.")
@@ -130,6 +139,7 @@ extension TextField {
 
     nonisolated public init(text: Binding<String>, prompt: Text? = nil, axis: Axis, @ViewBuilder label: () -> Label) {
         self.init(text: text, prompt: prompt, label: label)
+        self.axis = axis
     }
 }
 
