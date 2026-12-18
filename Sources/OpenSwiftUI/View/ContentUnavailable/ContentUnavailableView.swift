@@ -1,0 +1,194 @@
+//
+//  ContentUnavailableView.swift
+//  OpenSwiftUI
+//
+//  Status: WIP. As an iPhone lays it out (motu oracle, ApiCases `ContentUnavailableView.*`,
+//  capture 50331892333): as wide and as tall as it is offered, its content in the middle,
+//  19⅓ points in from its edges. The label's icon at 48 points over its title (title 2, bold),
+//  12 apart (an image that does not exist still leaves the 12); the description (subheadline) 3
+//  under the title; the actions (subheadline, as the description: "Retry" is 18⅓ tall) 16⅔ under
+//  that, a section only views that have actions keep (the search's does, empty). Icon and description in the secondary colour, everything centred. The
+//  label is one element, read by its title; the description and each action are their own.
+
+public import OpenSwiftUICore
+
+// MARK: - ContentUnavailableView
+
+/// An interface, consisting of a label and additional content, that you
+/// display when the content of your app is unavailable to users.
+@available(OpenSwiftUI_v5_0, *)
+public struct ContentUnavailableView<Label, Description, Actions>: View where Label: View, Description: View, Actions: View {
+    var label: Label
+    var description: Description
+    var actions: Actions
+
+    static var padding: CGFloat { 19 + 1.0 / 3 }
+
+    static var iconSize: CGFloat { 48 }
+
+    static var iconSpacing: CGFloat { 12 }
+
+    static var descriptionSpacing: CGFloat { 3 }
+
+    static var actionsSpacing: CGFloat { 20 }
+
+    /// Creates an interface, consisting of a label and additional content,
+    /// that you display when the content of your app is unavailable to users.
+    public init(
+        @ViewBuilder label: () -> Label,
+        @ViewBuilder description: () -> Description = { EmptyView() },
+        @ViewBuilder actions: () -> Actions = { EmptyView() }
+    ) {
+        self.label = label()
+        self.description = description()
+        self.actions = actions()
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            label
+                .labelStyle(ContentUnavailableLabelStyle())
+                .accessibilityElement(children: .combine)
+            description
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.top, Self.descriptionSpacing)
+            if Actions.self != EmptyView.self {
+                VStack {
+                    actions
+                }
+                .font(.subheadline)
+                .padding(.top, Self.actionsSpacing)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(Self.padding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+@available(*, unavailable)
+extension ContentUnavailableView: Sendable {}
+
+/// The label of a content-unavailable view: its icon at 48 points over its title.
+private struct ContentUnavailableLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(spacing: ContentUnavailableView<EmptyView, EmptyView, EmptyView>.iconSpacing) {
+            configuration.icon
+                .font(.system(size: ContentUnavailableView<EmptyView, EmptyView, EmptyView>.iconSize))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            configuration.title
+                .font(.title2.bold())
+        }
+    }
+}
+
+@available(OpenSwiftUI_v5_0, *)
+extension ContentUnavailableView where Label == OpenSwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
+    /// Creates an interface, consisting of a title generated from a localized
+    /// string, an image and additional content, that you display when the
+    /// content of your app is unavailable to users.
+    nonisolated public init(_ title: LocalizedStringKey, image name: String, description: Text? = nil) {
+        self.init(label: { OpenSwiftUI.Label(title, image: name) }, description: { description })
+    }
+
+    /// Creates an interface, consisting of a title generated from a localized
+    /// string, a system icon image and additional content, that you display
+    /// when the content of your app is unavailable to users.
+    nonisolated public init(_ title: LocalizedStringKey, systemImage name: String, description: Text? = nil) {
+        self.init(label: { OpenSwiftUI.Label(title, systemImage: name) }, description: { description })
+    }
+
+    /// Creates an interface, consisting of a title generated from a string,
+    /// an image and additional content, that you display when the content of
+    /// your app is unavailable to users.
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, image name: String, description: Text? = nil) where S: StringProtocol {
+        self.init(label: { OpenSwiftUI.Label(title, image: name) }, description: { description })
+    }
+
+    /// Creates an interface, consisting of a title generated from a string,
+    /// a system icon image and additional content, that you display when the
+    /// content of your app is unavailable to users.
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, systemImage name: String, description: Text? = nil) where S: StringProtocol {
+        self.init(label: { OpenSwiftUI.Label(title, systemImage: name) }, description: { description })
+    }
+}
+
+@available(OpenSwiftUI_v5_0, *)
+extension ContentUnavailableView where Label == SearchUnavailableContent.Label, Description == SearchUnavailableContent.Description, Actions == SearchUnavailableContent.Actions {
+    /// Creates a `ContentUnavailableView` instance that conveys a search state.
+    public static var search: ContentUnavailableView<SearchUnavailableContent.Label, SearchUnavailableContent.Description, SearchUnavailableContent.Actions> {
+        ContentUnavailableView(
+            label: { SearchUnavailableContent.Label(text: nil) },
+            description: { SearchUnavailableContent.Description() },
+            actions: { SearchUnavailableContent.Actions() }
+        )
+    }
+
+    /// Creates a `ContentUnavailableView` instance that conveys a search state.
+    public static func search(text: String) -> ContentUnavailableView<Label, Description, Actions> {
+        ContentUnavailableView(
+            label: { SearchUnavailableContent.Label(text: text) },
+            description: { SearchUnavailableContent.Description() },
+            actions: { SearchUnavailableContent.Actions() }
+        )
+    }
+}
+
+// MARK: - SearchUnavailableContent
+
+/// A view that represents the content of a search that returned no results.
+@available(OpenSwiftUI_v5_0, *)
+public struct SearchUnavailableContent {
+    /// A view that represents the label of a search that returned no results.
+    @MainActor
+    @preconcurrency
+    public struct Label: View {
+        var text: String?
+
+        public var body: some View {
+            OpenSwiftUI.Label {
+                if let text {
+                    Text("No Results for \u{201C}\(text)\u{201D}")
+                } else {
+                    Text("No Results")
+                }
+            } icon: {
+                Image(systemName: "magnifyingglass")
+            }
+        }
+    }
+
+    /// A view that represents the description of a search that returned no results.
+    @MainActor
+    @preconcurrency
+    public struct Description: View {
+        public var body: some View {
+            Text("Check the spelling or try a new search.")
+        }
+    }
+
+    /// A view that represents the actions of a search that returned no results: none.
+    @MainActor
+    @preconcurrency
+    public struct Actions: View {
+        public var body: some View {
+            EmptyView()
+        }
+    }
+}
+
+@available(*, unavailable)
+extension SearchUnavailableContent: Sendable {}
+
+@available(*, unavailable)
+extension SearchUnavailableContent.Label: Sendable {}
+
+@available(*, unavailable)
+extension SearchUnavailableContent.Description: Sendable {}
+
+@available(*, unavailable)
+extension SearchUnavailableContent.Actions: Sendable {}
