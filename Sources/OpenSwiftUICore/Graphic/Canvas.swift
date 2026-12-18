@@ -507,7 +507,9 @@ private struct CanvasDisplayList<Symbols>: StatefulRule, AsyncAttribute where Sy
             list.defaultColorSpace = colorSpace
             list.contentRect = CGRect(origin: .zero, size: lastBounds.size)
             list.deviceScale = trackedEnvironment.displayScale
+            #if canImport(Darwin)
             list.translateBy(x: -lastBounds.origin.x, y: -lastBounds.origin.y)
+            #endif
             var context = GraphicsContext(displayList: list, environment: trackedEnvironment)
             context.symbols = symbols.map { elts in
                 SymbolRenderer(
@@ -522,6 +524,12 @@ private struct CanvasDisplayList<Symbols>: StatefulRule, AsyncAttribute where Sy
                     view.renderer(&context, size)
                 }
             }
+            #if !canImport(Darwin)
+            // Off Darwin the render server's display list records nothing (OpenRenderBox draws only
+            // on Apple platforms): the canvas is laid out and draws nothing, as an empty one does.
+            value = DisplayList()
+            return
+            #endif
             if !isFlattened {
                 let boundingRect = list.boundingRect
                 guard !boundingRect.isEmpty else {
