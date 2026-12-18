@@ -34,6 +34,12 @@ public struct NavigationStack<Data, Root>: View where Root: View {
     @State
     private var toolbar: ToolbarStorage?
 
+    @State
+    private var barAppearance: [ToolbarPlacement.Role: ToolbarAppearanceConfiguration] = [:]
+
+    @State
+    private var search: NavigationSearchField?
+
     public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
         self.root = root()
     }
@@ -57,6 +63,8 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 root: root,
                 title: title,
                 items: NavigationBarItems(toolbar),
+                isBarHidden: barAppearance[.navigationBar]?.visibility == .hidden,
+                search: search.flatMap { $0.isInDrawer ? $0 : nil },
                 frame: proxy.frame(in: .global),
                 safeArea: proxy.safeAreaInsets
             )
@@ -64,6 +72,8 @@ public struct NavigationStack<Data, Root>: View where Root: View {
         .ignoresSafeArea()
         .onPreferenceChange(NavigationTitleKey.self) { title = $0 }
         .onPreferenceChange(ToolbarKey.self) { toolbar = $0 }
+        .onPreferenceChange(NavigationBarAppearanceKey.self) { barAppearance = $0 }
+        .onPreferenceChange(NavigationSearchKey.self) { search = $0 }
         // A container: what it shows is read together, its content before its bar (the order of
         // the navigation controller's views).
         .accessibilityElement(children: .contain)
@@ -78,6 +88,11 @@ private struct NavigationStackLayout<Root: View>: View {
     var root: Root
     var title: NavigationTitleStorage?
     var items: NavigationBarItems
+    /// Whether the navigation bar is hidden (`toolbar(.hidden, for: .navigationBar)`: the oracle,
+    /// capture 50331892333, lays the root out as with no bar, and draws no title).
+    var isBarHidden: Bool
+    /// The search field in the bar's drawer.
+    var search: NavigationSearchField?
     /// The stack's frame in the window.
     var frame: CGRect
     /// The safe area the stack was given, for a window the renderer does not describe.
@@ -93,22 +108,34 @@ private struct NavigationStackLayout<Root: View>: View {
             statusBarHeight: frame.minY + safeArea.top
         )
         let titleText = title?.title
-        let isLarge = titleText != nil && title?.titleMode.map { $0.role != .inline } ?? true
+        // A title, or a principal item in its place, keeps the large title's band (the oracle,
+        // capture 50331892333: ToolbarItemPlacement.principal with no title, a 96-point bar).
+        let isLarge = (titleText != nil || !items.principal.isEmpty)
+            && title?.titleMode.map { $0.role != .inline } ?? true
         // The bar begins where the status bar ends (the oracle: at 56.33 in the window, whether the
         // stack fills the screen or begins lower on it), or at the stack's top below it.
         let barTop = max(0, window.statusBarHeight - frame.minY)
         let barHeight = NavigationBar.barHeight + (isLarge ? NavigationBar.largeTitleHeight : 0)
-        let hasBar = titleText != nil || !items.isEmpty
+            + (search != nil ? NavigationBar.drawerHeight : 0)
+        let hasBar = !isBarHidden && (titleText != nil || !items.isEmpty || search != nil)
+        let hasBottomBar = !items.bottom.isEmpty
         let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY)
-        let bottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
+        let safeBottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
+        let bottom = safeBottom + (hasBottomBar ? BottomBar.height : 0)
         ZStack(alignment: .top) {
             root
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
                 .accessibilityElement(children: .contain)
             if hasBar {
-                NavigationBar(title: titleText, isLarge: isLarge, items: items)
+                NavigationBar(title: titleText, isLarge: isLarge, items: items, search: search)
                     .padding(.top, barTop)
+                    .accessibilityElement(children: .contain)
+            }
+            if hasBottomBar {
+                BottomBar(items: items.bottom)
+                    .padding(.bottom, safeBottom)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
                     .accessibilityElement(children: .contain)
             }
         }
@@ -126,8 +153,12 @@ private struct NavigationBar: View {
     var title: Text?
     var isLarge: Bool
     var items: NavigationBarItems
+    var search: NavigationSearchField?
 
     static let barHeight: CGFloat = 44
+    /// The drawer under the bar that holds a search field (the oracle, capture 50331892333:
+    /// SearchFieldPlacement.navigationBarDrawer, a 52-point band under the 44).
+    static let drawerHeight: CGFloat = 52
     static let largeTitleHeight: CGFloat = 52
     /// The large title's top in its 52 points (the oracle: its label at 3).
     static let largeTitleTop: CGFloat = 3
@@ -166,6 +197,11 @@ private struct NavigationBar: View {
                 .padding(.horizontal, Self.margin)
                 .frame(height: Self.barHeight)
             }
+            if let search {
+                NavigationSearchFieldView(field: search)
+                    .padding(.horizontal, Self.margin)
+                    .padding(.top, Self.barHeight + (isLarge ? Self.largeTitleHeight : 0))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -186,6 +222,72 @@ private struct NavigationBar: View {
     }
 }
 
+/// A search field in the bar's drawer, at rest (the oracle, capture 50331892333:
+/// SearchFieldPlacement.navigationBarDrawer(displayMode:)): a 36-point field a point into the drawer,
+/// on a #767680 12% fill with 10-point continuous corners; the magnifying glass 6 in, the text 31⅓
+/// in (empty: its prompt, else "Search"), both in the secondary colour while empty; one search-field
+/// element read by the prompt and the text ("Search, Search").
+private struct NavigationSearchFieldView: View {
+    var field: NavigationSearchField
+
+    static let height: CGFloat = 36
+    static let top: CGFloat = 1
+    static let iconLeading: CGFloat = 6
+    static var iconWidth: CGFloat { 20 + 1.0 / 3 }
+    static var textLeading: CGFloat { 31 + 1.0 / 3 }
+
+    var body: some View {
+        let prompt = field.prompt ?? Text("Search")
+        ZStack(alignment: .leading) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .frame(width: Self.iconWidth)
+                .padding(.leading, Self.iconLeading)
+                .accessibilityHidden(true)
+            Group {
+                if field.text.isEmpty {
+                    prompt.foregroundStyle(.secondary)
+                } else {
+                    Text(verbatim: field.text)
+                }
+            }
+            .lineLimit(1)
+            .padding(.leading, Self.textLeading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: Self.height)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.12))
+        )
+        .contentShape(.accessibility, Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(prompt)
+        .accessibilityValue(field.text.isEmpty ? prompt : Text(verbatim: field.text))
+        .accessibilityAddTraits(.isSearchField)
+        .padding(.top, Self.top)
+        .frame(height: NavigationBar.drawerHeight, alignment: .top)
+    }
+}
+
+/// The bottom toolbar at rest (the oracle, capture 50331892333: ToolbarItemPlacement.status): 49
+/// points at the stack's bottom, no background, its items in the middle of its lower 44 points.
+private struct BottomBar: View {
+    var items: [NavigationBarItems.Item]
+
+    static let height: CGFloat = 49
+    static let itemsHeight: CGFloat = 44
+
+    var body: some View {
+        HStack(spacing: NavigationBar.itemSpacing) {
+            ForEach(items.indices, id: \.self) { items[$0].view }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.itemsHeight)
+        .padding(.top, Self.height - Self.itemsHeight)
+    }
+}
+
 /// The toolbar's items a stack's bar shows, by where in the bar they go (on iPhone: the navigation
 /// and cancellation items lead, the primary, confirming and destructive ones trail, a principal
 /// item is in the middle; the others are in other bars).
@@ -201,6 +303,9 @@ struct NavigationBarItems {
     var leading: [Item] = []
     var trailing: [Item] = []
     var principal: [Item] = []
+
+    /// The bottom toolbar's items (a status item).
+    var bottom: [Item] = []
 
     var isEmpty: Bool { leading.isEmpty && trailing.isEmpty && principal.isEmpty }
 
@@ -223,6 +328,8 @@ struct NavigationBarItems {
                     trailing.append(Item(view: item.view))
                 case .principal:
                     principal.append(Item(view: item.view))
+                case .status:
+                    bottom.append(Item(view: item.view))
                 default:
                     break
                 }

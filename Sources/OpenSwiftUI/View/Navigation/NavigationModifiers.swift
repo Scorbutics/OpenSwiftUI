@@ -152,7 +152,9 @@ extension View {
         placement: SearchFieldPlacement = .automatic,
         prompt: Text? = nil
     ) -> some View {
-        self
+        preference(key: NavigationSearchKey.self, value: NavigationSearchField(
+            text: text.wrappedValue, prompt: prompt, placement: placement
+        ))
     }
 
     /// Marks this view as searchable, which configures the display of a search field.
@@ -184,7 +186,7 @@ extension View {
         placement: SearchFieldPlacement = .automatic,
         prompt: Text? = nil
     ) -> some View {
-        self
+        searchable(text: text, placement: placement, prompt: prompt)
     }
 
     /// Marks this view as searchable with programmatic presentation of the search field.
@@ -206,6 +208,38 @@ extension View {
         prompt: S
     ) -> some View where S: StringProtocol {
         searchable(text: text, isPresented: isPresented, placement: placement, prompt: Text(prompt))
+    }
+}
+
+// MARK: - The search field a stack shows
+
+/// What `searchable` asks of the navigation stack around it: a field, with its text and prompt, where
+/// its placement puts it. Outside a stack it shows nothing (the oracle, capture 50331892333:
+/// View.searchable(text:placement:prompt:) on a text alone, laid out as without it).
+struct NavigationSearchField: Equatable {
+    var text: String
+    var prompt: Text?
+    var placement: SearchFieldPlacement
+
+    /// Whether the field is in the bar's drawer, under the bar (on iPhone, the automatic
+    /// placement's too).
+    var isInDrawer: Bool {
+        switch placement.role {
+        case .automatic, .navigationBarDrawer: true
+        case .toolbar, .sidebar: false
+        }
+    }
+
+    static func == (lhs: NavigationSearchField, rhs: NavigationSearchField) -> Bool {
+        lhs.text == rhs.text && lhs.prompt == rhs.prompt && lhs.isInDrawer == rhs.isInDrawer
+    }
+}
+
+struct NavigationSearchKey: PreferenceKey {
+    static var defaultValue: NavigationSearchField? { nil }
+
+    static func reduce(value: inout NavigationSearchField?, nextValue: () -> NavigationSearchField?) {
+        value = value ?? nextValue()
     }
 }
 
@@ -252,5 +286,19 @@ extension View {
         return transformPreference(NavigationTitleKey.self) { value in
             NavigationTitleKey.reduce(value: &value) { NavigationTitleStorage(titleMode: mode) }
         }
+    }
+}
+
+// MARK: - isSearching
+
+private struct IsSearchingKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+
+@available(OpenSwiftUI_v3_0, *)
+extension EnvironmentValues {
+    /// A Boolean value that indicates when the user is searching (nothing searches here yet: never).
+    public var isSearching: Bool {
+        self[IsSearchingKey.self]
     }
 }

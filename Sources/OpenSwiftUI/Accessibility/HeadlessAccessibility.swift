@@ -123,6 +123,7 @@ extension _HeadlessRenderer {
         let known: [(AccessibilityTrait, String)] = [
             (.isButton, "button"), (.isSelected, "selected"), (.isHeader, "header"), (.isImage, "image"),
             (.isStaticText, "staticText"), (.isLink, "link"), (.isToggle, "toggle"),
+            (.isSearchField, "searchField"),
         ]
         var names = known.filter { traits[AccessibilityTraitSet(trait: $0.0), default: false] }.map(\.1)
         // An element that adjusts (a slider, a stepper) is adjustable, as its action implies.
