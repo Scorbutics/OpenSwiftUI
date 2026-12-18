@@ -89,7 +89,13 @@ extension _HeadlessRenderer {
     /// beside a taller one reads before it though its top is lower; a text below its row's middle
     /// reads after the row.)
     private static func readingOrder(_ nodes: [AccessibilityNode]) -> [AccessibilityNode] {
-        let framed = nodes.map { ($0, $0.globalContentPathBounds ?? $0.globalFrame) }
+        // A container is placed by its own frame (a navigation stack by its whole area, not by the
+        // one label it shows); an element, by the shapes of the views it stands for.
+        let framed = nodes.map { node in
+            (node, node.children.isEmpty
+                ? node.globalContentPathBounds ?? node.globalFrame
+                : node.globalFrame ?? node.globalContentPathBounds)
+        }
         func before(_ a: CGRect?, _ b: CGRect?) -> Bool {
             guard let a, let b else { return false }
             let (short, tall) = a.height <= b.height ? (a, b) : (b, a)
