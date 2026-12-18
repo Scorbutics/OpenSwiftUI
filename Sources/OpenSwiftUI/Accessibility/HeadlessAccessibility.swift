@@ -69,7 +69,8 @@ extension _HeadlessRenderer {
         // (`accessibilityElement(children: .ignore)`) is one element with nothing under it.
         func visit(_ node: AccessibilityNode) -> Int? {
             let visibility = node.visibility
-            guard !visibility.resolvesToHidden else { return nil }
+            // Text and images redacted as placeholders are not read (as iOS reads a placeholder).
+            guard !visibility.resolvesToHidden, !node.isPlaceholderOrIgnored else { return nil }
             let id = out.count
             out.append((node, Self.describe(node, id: id)))
             if !visibility.value.contains(.childrenIgnored) {

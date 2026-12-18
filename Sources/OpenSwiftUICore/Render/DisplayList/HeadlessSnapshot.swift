@@ -226,6 +226,7 @@ private struct HeadlessSnapshotVisitor {
             identity: Int(item.identity.value),
             opacity: opacity
         )
+        var bars: [_HeadlessSnapshot.Item] = []
         switch content.value {
         case let .color(color):
             entry.kind = .fill
@@ -260,7 +261,15 @@ private struct HeadlessSnapshotVisitor {
             entry.kind = .text
             entry.text = text.text.storage?.string
             #if !canImport(CoreText)
-            entry.glyphs = text.headlessGlyphs(size: item.frame.size)
+            let glyphs = text.headlessGlyphs(size: item.frame.size)
+            if glyphs.contains(where: { RedactionGlyph.isRedacted($0.text) }) {
+                // Placeholder text: each run of the redaction glyph is a bar, drawn after the text.
+                let local = CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY).concatenating(transform)
+                bars = redactionBars(glyphs, width: item.frame.width, transform: local, entry: entry)
+                entry.glyphs = glyphs.filter { !RedactionGlyph.isRedacted($0.text) }
+            } else {
+                entry.glyphs = glyphs
+            }
             #endif
         case let .image(image):
             entry.kind = .image
@@ -299,6 +308,11 @@ private struct HeadlessSnapshotVisitor {
         }
         if !clips.isEmpty { entry.clips = clips }
         items.append(entry)
+        items.append(contentsOf: bars.map { bar in
+            var bar = bar
+            bar.clips = entry.clips
+            return bar
+        })
     }
 }
 
@@ -435,6 +449,43 @@ private extension Path {
 }
 
 #if !canImport(CoreText)
+extension HeadlessSnapshotVisitor {
+    /// The bars text redacted as a placeholder is drawn as: one per run of the redaction glyph, on
+    /// its baseline, as wide as the run; a line that is not the paragraph's last is justified to the
+    /// text's width, as redacted text is set (ResolvedText.swift).
+    func redactionBars(
+        _ glyphs: [_HeadlessSnapshot.Glyphs],
+        width: CGFloat,
+        transform: CGAffineTransform,
+        entry: _HeadlessSnapshot.Item
+    ) -> [_HeadlessSnapshot.Item] {
+        let lastBaseline = glyphs.map(\.baseline).max() ?? 0
+        return glyphs.filter { RedactionGlyph.isRedacted($0.text) }.map { run in
+            let size = run.pointSize
+            var runWidth = CGFloat(run.text.unicodeScalars.count) * RedactionGlyph.advance(pointSize: size)
+            if run.baseline < lastBaseline - 0.5 {
+                runWidth = max(runWidth, width - run.x)
+            }
+            let height = RedactionGlyph.barHeight * size
+            let rect = CGRect(x: run.x, y: run.baseline - height, width: runWidth, height: height)
+            let path = Path(roundedRect: rect, cornerRadius: RedactionGlyph.cornerRadius * size, style: .circular)
+            let frame = rect.applying(transform)
+            var bar = _HeadlessSnapshot.Item(
+                kind: .fill,
+                frame: [frame.minX, frame.minY, frame.width, frame.height],
+                identity: entry.identity,
+                opacity: entry.opacity
+            )
+            var color = run.color ?? .init(red: 0, green: 0, blue: 0, alpha: 1)
+            color.alpha *= RedactionGlyph.opacity
+            bar.color = color
+            bar.outline = .path
+            bar.path = path.headlessSVG(transform: transform)
+            return bar
+        }
+    }
+}
+
 private extension StyledTextContentView {
     /// The words of the text where ``NonDarwinTextLayout`` sets them in `width`, lines aligned as the
     /// text asks.

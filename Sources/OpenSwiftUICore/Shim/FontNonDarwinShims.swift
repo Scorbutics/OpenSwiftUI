@@ -85,8 +85,15 @@ public class CTFont: CFCompatObject {
     /// The height of one line: ascent, descent and leading.
     package var lineHeight: CGFloat { ascent + descent + leading }
 
-    /// The advance of `string` set in this font, in points.
+    /// The advance of `string` set in this font, in points. The placeholder redaction glyph
+    /// (``RedactionGlyph``) is the system's, whatever the font: its advance is its own.
     package func advance(of string: Substring) -> CGFloat {
+        let redacted = string.unicodeScalars.reduce(0) { $0 + ($1 == RedactionGlyph.scalar ? 1 : 0) }
+        if redacted > 0 {
+            let rest = String(string.unicodeScalars.filter { $0 != RedactionGlyph.scalar })
+            return CGFloat(redacted) * RedactionGlyph.advance(pointSize: pointSize)
+                + (rest.isEmpty ? 0 : advance(of: Substring(rest)))
+        }
         guard let face else { return CGFloat(string.count) * pointSize * 0.5 }
         return face.advance(of: string) * pointSize
     }

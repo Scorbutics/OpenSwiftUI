@@ -119,6 +119,7 @@ package struct NonDarwinTextLayout {
             let font = (attributes[.kitFont] as? CTFont) ?? Self.defaultFont
             let tracking = (attributes[.kitTracking] as? CGFloat) ?? 0
             let shift = (attributes[.kitBaselineOffset] as? CGFloat) ?? 0
+            let charWrapping = (attributes[.kitParagraphStyle] as? NSParagraphStyle)?.lineBreakMode == .byCharWrapping
             /// The advance of `text` with its tracking.
             func advance(_ text: Substring) -> CGFloat {
                 measure.advance(font, text) + tracking * CGFloat(text.count)
@@ -135,11 +136,40 @@ package struct NonDarwinTextLayout {
                     continue
                 }
                 let wordEnd = rest.firstIndex { $0 == " " || $0 == "\n" } ?? rest.endIndex
-                let word = rest[rest.startIndex ..< wordEnd]
+                var word = rest[rest.startIndex ..< wordEnd]
                 let spaceEnd = rest[wordEnd...].firstIndex { $0 != " " } ?? rest.endIndex
                 let space = rest[wordEnd ..< spaceEnd]
                 rest = rest[spaceEnd...]
 
+                // Wrapping by character (redacted text): a word that does not fit is cut where the
+                // line ends, and the rest goes on the next lines.
+                while charWrapping, !word.isEmpty,
+                      advance(word) > maxWidth - (lineHasContent ? line.width + pendingSpace : 0) {
+                    let available = maxWidth - (lineHasContent ? line.width + pendingSpace : 0)
+                    var fitted = word.startIndex
+                    while fitted < word.endIndex {
+                        let next = word.index(after: fitted)
+                        guard advance(word[word.startIndex ..< next]) <= available else { break }
+                        fitted = next
+                    }
+                    if fitted == word.startIndex {
+                        if lineHasContent {
+                            close()
+                            include(font, shift: shift)
+                            continue
+                        }
+                        fitted = word.index(after: word.startIndex)
+                    }
+                    let piece = word[word.startIndex ..< fitted]
+                    let x = lineHasContent ? line.width + pendingSpace : 0
+                    line.fragments.append(Fragment(x: x, text: String(piece), font: font, attributes: attributes))
+                    line.width = x + advance(piece)
+                    lineHasContent = true
+                    pendingSpace = 0
+                    word = word[fitted...]
+                    close()
+                    include(font, shift: shift)
+                }
                 let wordWidth = advance(word)
                 if lineHasContent && line.width + pendingSpace + wordWidth > maxWidth {
                     // Up to the width offered: a wrapped line asks for no more than it was given.
