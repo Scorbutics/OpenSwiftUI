@@ -132,6 +132,10 @@ public struct SwitchToggleStyle: ToggleStyle {
                     .requiring(GroupedFormStyleContext.self)
                 )
                 .layoutValue(key: TopAlignedFormValueKey.self, value: controlSize == .large)
+            #elseif !canImport(Darwin)
+            HeadlessSwitch(isOn: configuration.$isOn, tint: tint ?? controlTint)
+                .fixedSize()
+                .contentShape(Capsule())
             #else
             _openSwiftUIPlatformUnimplementedFailure()
             #endif
