@@ -72,7 +72,8 @@ public struct DefaultPickerStyle: PickerStyle {
                 .pickerStyle(ToolbarPickerStyle(), in: .toolbar)
                 .pickerStyle(MenuPickerStyle(), in: .menu)
                 .pickerStyle(MenuPickerStyle(), if: InterfaceIdiomPredicate<MacInterfaceIdiom>.self)
-            #elseif os(iOS) || os(visionOS)
+            #elseif os(iOS) || os(visionOS) || !canImport(Darwin)
+            // Off Apple platforms the engine draws the phone's controls (headless).
             ResolvedPicker(configuration: base.configuration)
                 .pickerStyle(ListMenuPickerStyle(), in: .hostingConfiguration)
                 .pickerStyle(ListMenuPickerStyle(), if: UseMenuPickerStyleInList.self)

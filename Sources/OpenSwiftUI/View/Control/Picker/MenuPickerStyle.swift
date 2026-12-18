@@ -222,5 +222,34 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
     var menuButtonStyle: AppKitMenuConfiguration.Style
     #endif
 
+    #if os(macOS) || canImport(Darwin)
     var body: some View { EmptyView() }
+    #else
+    /// The phone's menu button at rest, as the oracle measures it: the selected option in the
+    /// accent colour, then the up-and-down chevrons (small) 4 pt after it, inset 12 pt across and 7 pt
+    /// down. It is one button element, read as the picker's label then the selected option.
+    var body: some View {
+        let index = configuration.selectedBoundIndices(children: children).first?.wrappedValue
+        ZStack {
+            configuration.label
+                .fixedSize()
+                .frame(width: 0, height: 0)
+                .opacity(0)
+            HStack(spacing: 4) {
+                if let index, children.indices.contains(index) {
+                    children[index]
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .imageScale(.small)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .foregroundStyle(.tint)
+        .contentShape(.accessibility, Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+    #endif
 }
