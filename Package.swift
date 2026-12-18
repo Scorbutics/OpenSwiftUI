@@ -1009,6 +1009,15 @@ if linkSFSymbols {
 if linkSymbols {
     openSwiftUITarget.addSymbolsSettings()
     openSwiftUITestTarget.addSymbolsSettings()
+} else {
+    // The symbol effect types Apple's Symbols framework declares, for code that names them.
+    package.targets.append(
+        .target(
+            name: "OpenSwiftUISymbolsShims",
+            swiftSettings: sharedSwiftSettings
+        )
+    )
+    openSwiftUITarget.dependencies.append("OpenSwiftUISymbolsShims")
 }
 
 if linkFeatureFlags {
