@@ -1509,7 +1509,11 @@ extension Path {
     // FIXME: Add a enum type for op instead of op
     @inline(__always)
     private func booleanOperation(_ other: Path, eoFill: Bool, op: UInt8) -> Path {
-        Path(box: PathBox { buffer in
+        #if !canImport(Darwin)
+        // Off Darwin there is no render server to evaluate the operation (PathBoolean.swift).
+        return headlessBoolean(other, eoFill: eoFill, op: op)
+        #else
+        return Path(box: PathBox { buffer in
             let storage = ORBPath.Storage(buffer)
             var info = (op, eoFill)
             storage.append(element: .boolean, points: nil, userInfo: &info)
@@ -1518,6 +1522,7 @@ extension Path {
             other.append(to: buffer)
             storage.append(element: .end, points: nil, userInfo: nil)
         })
+        #endif
     }
 
     /// Returns a new path with filled regions common to both paths.
