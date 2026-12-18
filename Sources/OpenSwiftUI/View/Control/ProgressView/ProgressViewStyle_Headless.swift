@@ -9,8 +9,8 @@
 //  - Linear: a 4-point capsule across the width offered, the system's fill, and over it a capsule of
 //    the tint (the accent colour) as long as the fraction completed.
 //  - Circular: the medium activity indicator, 20 × 20 points: eight rounded spokes 2.5 points wide
-//    from 3.5 to 9.83 points out, the secondary label colour at the opacities of one still frame
-//    of its turn (its value, 1, is AccessibilityProgressViewModifier's).
+//    from 3.5 to 9.83 points out, the secondary label colour at the opacities it has at rest (its
+//    value, 1, is AccessibilityProgressViewModifier's).
 
 #if !canImport(Darwin)
 import Foundation
@@ -53,8 +53,10 @@ struct HeadlessCircularProgressView: View {
 
     static let outer: CGFloat = 9.83
 
-    /// Each spoke's opacity, clockwise from the one pointing right (a still frame of the turn).
-    static let opacities: [Double] = [0.467, 0.164, 0.164, 0.164, 0.164, 0.21, 0.292, 0.379]
+    /// Each spoke's opacity, clockwise from the one pointing right: the indicator at rest, before any
+    /// turn (as the oracle freezes it): darkest pointing left, four lighter behind it clockwise, an
+    /// even step apart, and three at the floor.
+    static let opacities: [Double] = [0.164, 0.251, 0.338, 0.426, 0.508, 0.164, 0.164, 0.164]
 
     /// The secondary label colour, the spokes' with no tint.
     static let color = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255)
