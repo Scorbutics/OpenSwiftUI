@@ -73,12 +73,38 @@ extension _HeadlessRenderer {
             let id = out.count
             out.append((node, Self.describe(node, id: id)))
             if !visibility.value.contains(.childrenIgnored) {
-                out[id].description.children = node.children.compactMap(visit)
+                out[id].description.children = Self.readingOrder(node.children).compactMap(visit)
             }
             return id
         }
-        for node in roots { _ = visit(node) }
+        for node in Self.readingOrder(roots) { _ = visit(node) }
         return out
+    }
+
+    /// A container's elements in the order a screen reader reads them, as iOS orders a hosting
+    /// view's: row by row, top to bottom, and leading to trailing within a row. Two elements are in
+    /// one row when the shorter one's middle is inside the taller one's height; otherwise the one
+    /// whose top is higher comes first. Ties, and elements without a frame, keep their order in the
+    /// view tree. (The oracle: a scaled text reaching above its stack reads first; a smaller text
+    /// beside a taller one reads before it though its top is lower; a text below its row's middle
+    /// reads after the row.)
+    private static func readingOrder(_ nodes: [AccessibilityNode]) -> [AccessibilityNode] {
+        let framed = nodes.map { ($0, $0.globalContentPathBounds ?? $0.globalFrame) }
+        func before(_ a: CGRect?, _ b: CGRect?) -> Bool {
+            guard let a, let b else { return false }
+            let (short, tall) = a.height <= b.height ? (a, b) : (b, a)
+            if short.midY > tall.minY, short.midY < tall.maxY { return a.minX < b.minX }
+            return a.minY < b.minY
+        }
+        // An insertion sort from the tree's order: each element goes after the last one it does
+        // not read before.
+        var sorted: [(AccessibilityNode, CGRect?)] = []
+        for element in framed {
+            var index = sorted.count
+            while index > 0, before(element.1, sorted[index - 1].1) { index -= 1 }
+            sorted.insert(element, at: index)
+        }
+        return sorted.map(\.0)
     }
 
     private static func describe(_ node: AccessibilityNode, id: Int) -> _HeadlessAccessibilityNode {

@@ -177,6 +177,9 @@ struct ListBody<Content: View>: View {
         // HStack fills what its siblings leave).
         .frame(maxWidth: .infinity)
         .background(ListMetrics.groupedBackground)
+        // A container: its rows are read together, before or after what is beside the list (the
+        // oracle: a text beside a list reads after every row).
+        .accessibilityElement(children: .contain)
     }
 }
 
