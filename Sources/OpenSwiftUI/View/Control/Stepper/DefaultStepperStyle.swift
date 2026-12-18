@@ -23,8 +23,7 @@ struct DefaultStepperStyle: StepperStyle {
             .modifier(StepperStyleModifier(style: SegmentedButtonStepperStyle()))
             #endif
         #else
-        _openSwiftUIPlatformUnimplementedWarning()
-        return EmptyView()
+        HeadlessStepperStyle().makeBody(configuration: configuration)
         #endif
     }
 }
