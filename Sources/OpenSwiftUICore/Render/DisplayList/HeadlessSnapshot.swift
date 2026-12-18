@@ -431,7 +431,8 @@ private extension StyledTextContentView {
                 }
                 glyphs.append(.init(
                     x: offset + fragment.x,
-                    baseline: top + line.ascent,
+                    // A run with a baseline offset is set that much above the line's baseline.
+                    baseline: top + line.ascent - ((fragment.attributes[.kitBaselineOffset] as? CGFloat) ?? 0),
                     text: fragment.text,
                     pointSize: descriptor.pointSize,
                     weight: descriptor.weight,

@@ -102,10 +102,13 @@ package struct NonDarwinTextLayout {
             lineHasContent = false
             pendingSpace = 0
         }
-        func include(_ font: CTFont) {
+        /// A run raised by `shift` (its baseline offset) reaches that much higher; lowered, lower
+        /// (as CoreText sets it: the oracle's `baselineOffset(8)` text is 8 points taller, its glyphs
+        /// where they were from its top).
+        func include(_ font: CTFont, shift: CGFloat = 0) {
             let metrics = measure.line(font)
-            line.ascent = max(line.ascent, metrics.ascent)
-            line.descent = max(line.descent, metrics.descent)
+            line.ascent = max(line.ascent, metrics.ascent + max(0, shift))
+            line.descent = max(line.descent, metrics.descent + max(0, -shift))
             line.leading = max(line.leading, metrics.leading)
         }
 
@@ -115,18 +118,19 @@ package struct NonDarwinTextLayout {
         ) { attributes, range, _ in
             let font = (attributes[.kitFont] as? CTFont) ?? Self.defaultFont
             let tracking = (attributes[.kitTracking] as? CGFloat) ?? 0
+            let shift = (attributes[.kitBaselineOffset] as? CGFloat) ?? 0
             /// The advance of `text` with its tracking.
             func advance(_ text: Substring) -> CGFloat {
                 measure.advance(font, text) + tracking * CGFloat(text.count)
             }
             let run = text.substring(with: range)
-            include(font)
+            include(font, shift: shift)
             // Words with the whitespace that follows them; a newline ends the line.
             var rest = Substring(run)
             while !rest.isEmpty {
                 if rest.first == "\n" {
                     close()
-                    include(font)
+                    include(font, shift: shift)
                     rest = rest.dropFirst()
                     continue
                 }
@@ -141,7 +145,7 @@ package struct NonDarwinTextLayout {
                     // Up to the width offered: a wrapped line asks for no more than it was given.
                     line.trailingSpace = max(0, min(pendingSpace, maxWidth - line.width))
                     close()
-                    include(font)
+                    include(font, shift: shift)
                 }
                 let x = line.width + pendingSpace
                 if !word.isEmpty {

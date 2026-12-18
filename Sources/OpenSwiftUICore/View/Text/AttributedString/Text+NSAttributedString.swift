@@ -193,6 +193,13 @@ extension NSAttributedString {
                 range: range
             )
         }
+        // And every length set in points with it: a baseline offset, a tracking.
+        for key in [NSAttributedString.Key.kitBaselineOffset, .kitTracking] {
+            enumerateAttribute(key, in: NSRange(location: 0, length: length), options: []) { value, range, _ in
+                guard let points = value as? CGFloat else { return }
+                scaled.addAttribute(key, value: points * factor, range: range)
+            }
+        }
         return scaled
         #else
         _openSwiftUIPlatformUnimplementedWarning()
