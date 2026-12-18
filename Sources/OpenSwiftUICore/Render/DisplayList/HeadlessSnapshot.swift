@@ -264,10 +264,12 @@ private struct HeadlessSnapshotVisitor {
                 entry.outline = .path
                 entry.symbol = symbol.name
                 entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
-                // The symbol's box is the item's frame; its path is already placed in the box.
-                let box = symbol.size
-                let local = CGAffineTransform(scaleX: box.width > 0 ? item.frame.width / box.width : 1,
-                                              y: box.height > 0 ? item.frame.height / box.height : 1)
+                // The symbol's box is the item's frame; its path is already placed in the box. A
+                // resizable symbol's glyph is the frame itself (iOS stretches the glyph, not its box).
+                let source = image.resizingInfo == nil ? CGRect(origin: .zero, size: symbol.size) : symbol.drawn
+                let local = CGAffineTransform(translationX: -source.minX, y: -source.minY)
+                    .concatenating(CGAffineTransform(scaleX: source.width > 0 ? item.frame.width / source.width : 1,
+                                                     y: source.height > 0 ? item.frame.height / source.height : 1))
                     .concatenating(CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY))
                     .concatenating(transform)
                 entry.path = symbol.path.headlessSVG(transform: local)

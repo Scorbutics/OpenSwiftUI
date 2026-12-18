@@ -152,7 +152,8 @@ private struct HeadlessTextAccessibilityProvider: TextAccessibilityProvider {
 /// An image that is not decorative is an element, labelled with its label (a system symbol's, its
 /// name as the platform reads it); one with nothing to draw (no asset or symbol of that name) too, at
 /// the zero size it is laid out at, as iOS reads it. A system symbol's element is
-/// framed by its glyph, not by the box layout gives it, as iOS frames it.
+/// framed by its glyph, not by the box layout gives it, as iOS frames it; a resizable one's glyph
+/// fills its frame.
 private struct HeadlessImageAccessibilityProvider: ImageAccessibilityProvider {
     @ViewBuilder
     static func makeView(image: Image, resolved: Image.Resolved) -> some View {
@@ -175,10 +176,12 @@ private struct HeadlessImageAccessibilityProvider: ImageAccessibilityProvider {
         }
     }
 
-    /// Where a system symbol's glyph is in its box, as insets; nil for any other image.
+    /// Where a system symbol's glyph is in its box, as insets; nil for any other image, and for a
+    /// resizable symbol (its glyph is stretched over the whole frame).
     private static func glyphInsets(_ resolved: Image.Resolved) -> EdgeInsets? {
         #if !OPENSWIFTUI_LINK_COREUI
-        guard case let .vectorLayer(layer) = resolved.image.contents,
+        guard resolved.image.resizingInfo == nil,
+              case let .vectorLayer(layer) = resolved.image.contents,
               let symbol = layer.contents as? HeadlessSymbolContents
         else { return nil }
         let box = symbol.size, glyph = symbol.drawn
