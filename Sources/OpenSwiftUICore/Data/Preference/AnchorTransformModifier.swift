@@ -45,6 +45,23 @@ extension View {
     }
 }
 
+// MARK: - View + anchorPreference
+
+@available(OpenSwiftUI_v1_0, *)
+extension View {
+    /// Sets a value for the specified preference key, the value is a
+    /// function of a geometry value tied to the current coordinate
+    /// space, allowing readers of the value to convert the geometry to
+    /// their local coordinates.
+    nonisolated public func anchorPreference<A, K>(
+        key _: K.Type = K.self,
+        value: Anchor<A>.Source,
+        transform: @escaping (Anchor<A>) -> K.Value
+    ) -> some View where K: PreferenceKey {
+        modifier(_AnchorTransformModifier<A, K>(anchor: value, transform: { $0 = transform($1) }))
+    }
+}
+
 // MARK: - _AnchorTransformModifier
 
 @available(OpenSwiftUI_v1_0, *)

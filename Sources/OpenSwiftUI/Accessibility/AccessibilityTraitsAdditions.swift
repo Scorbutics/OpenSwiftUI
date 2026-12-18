@@ -175,3 +175,37 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
 protocol AccessibilityTraitResolver {
     func resolve(into traits: inout AXOpenSwiftUITraits, for storage: AccessibilityTraitStorage)
 }
+
+// MARK: - accessibilityRespondsToUserInteraction
+
+@available(OpenSwiftUI_v4_0, *)
+extension View {
+    /// Explicitly sets whether this element responds to user interaction.
+    /// Interaction is not modelled headless: the element keeps its traits.
+    nonisolated public func accessibilityRespondsToUserInteraction(
+        _ respondsToUserInteraction: Bool = true
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+        accessibilityAddTraits([])
+    }
+
+    nonisolated public func accessibilityRespondsToUserInteraction(
+        _ respondsToUserInteraction: Bool, isEnabled: Bool
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+        accessibilityAddTraits([])
+    }
+}
+
+@available(OpenSwiftUI_v4_0, *)
+extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
+    nonisolated public func accessibilityRespondsToUserInteraction(
+        _ respondsToUserInteraction: Bool = true
+    ) -> ModifiedContent<Content, Modifier> {
+        accessibilityAddTraits([])
+    }
+
+    nonisolated public func accessibilityRespondsToUserInteraction(
+        _ respondsToUserInteraction: Bool, isEnabled: Bool
+    ) -> ModifiedContent<Content, Modifier> {
+        accessibilityAddTraits([])
+    }
+}

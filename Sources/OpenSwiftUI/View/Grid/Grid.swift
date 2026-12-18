@@ -95,6 +95,19 @@ private struct GridCellKey: LayoutValueKey {
     static let defaultValue: GridCell? = nil
 }
 
+/// The point of a cell a view is placed at, set with gridCellAnchor(_:).
+private struct GridCellAnchorKey: LayoutValueKey {
+    static let defaultValue: UnitPoint? = nil
+}
+
+@available(OpenSwiftUI_v4_0, *)
+extension View {
+    /// Specifies a custom alignment anchor for a view that acts as a grid cell.
+    nonisolated public func gridCellAnchor(_ anchor: UnitPoint) -> some View {
+        layoutValue(key: GridCellAnchorKey.self, value: anchor)
+    }
+}
+
 /// The grid's layout: its subviews are its rows' cells in order (a cell in column 0 begins a row)
 /// and the views outside rows, each a row of its own across the grid.
 private struct GridLayoutView: Layout {
@@ -186,6 +199,12 @@ private struct GridLayoutView: Layout {
 
     private func place(_ subview: LayoutSubview, in cell: CGRect, horizontal: HorizontalAlignment, vertical: VerticalAlignment) {
         let size = subview.sizeThatFits(ProposedViewSize(cell.size))
+        if let anchor = subview[GridCellAnchorKey.self] {
+            let x = cell.minX + (cell.width - size.width) * anchor.x
+            let y = cell.minY + (cell.height - size.height) * anchor.y
+            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
+            return
+        }
         let x: CGFloat
         switch horizontal {
         case .leading: x = cell.minX
