@@ -89,6 +89,33 @@ package struct NonDarwinTextLayout {
         lineLimit: Int?,
         measure: Measure = .font
     ) {
+        var lines = Self.breakLines(string, width: maxWidth, measure: measure)
+        // A last line of one word is not left alone: the word before it comes down with it, as
+        // long as the lines before stay as they were (the oracle's ContentUnavailableView.search
+        // description in 261⅓ points: "Check the spelling or try a" / "new search.").
+        if lines.count >= 2, Self.isOrphan(lines[lines.count - 1]), lines[lines.count - 2].fragments.count >= 2 {
+            let narrower = Self.breakLines(string, width: lines[lines.count - 2].width - 0.01, measure: measure)
+            if narrower.count == lines.count,
+               !Self.isOrphan(narrower[narrower.count - 1]),
+               zip(lines.dropLast(2), narrower.dropLast(2)).allSatisfy({ $0.fragments.count == $1.fragments.count }) {
+                lines = narrower
+            }
+        }
+        let isTruncated = lineLimit.map { $0 > 0 && lines.count > $0 } ?? false
+        if isTruncated, let lineLimit {
+            lines.removeLast(lines.count - lineLimit)
+        }
+        self.lines = lines
+        self.isTruncated = isTruncated
+    }
+
+    /// One word, from one run, on its line.
+    private static func isOrphan(_ line: Line) -> Bool {
+        line.fragments.count == 1 && !(line.fragments[0].text.contains(" "))
+    }
+
+    /// The string's lines, each word on the first line it fits in `maxWidth`.
+    private static func breakLines(_ string: NSAttributedString, width maxWidth: CGFloat, measure: Measure) -> [Line] {
         var lines: [Line] = []
         var line = Line()
         var lineHasContent = false
@@ -206,12 +233,7 @@ package struct NonDarwinTextLayout {
             }
         }
         lines.append(line)
-        let isTruncated = lineLimit.map { $0 > 0 && lines.count > $0 } ?? false
-        if isTruncated, let lineLimit {
-            lines.removeLast(lines.count - lineLimit)
-        }
-        self.lines = lines
-        self.isTruncated = isTruncated
+        return lines
     }
 }
 #endif
