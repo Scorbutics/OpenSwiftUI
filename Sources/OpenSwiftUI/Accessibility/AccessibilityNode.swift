@@ -588,9 +588,12 @@ class AccessibilityNode: AccessibilityNodeBase {
         }
         #if canImport(UIKit)
         guard viewRendererHost is UIView else { return }
-        #endif
         // TODO: Schedule AccessibilityCore.ScreenChanged on the main queue.
         _openSwiftUIUnimplementedFailure()
+        #else
+        // No platform accessibility to tell that the screen changed: a modal element is still an
+        // element, and the view is drawn as it is.
+        #endif
     }
 
     private func scheduleNotifyForAttachmentChange(
