@@ -82,6 +82,26 @@ extension View {
     ) -> some View where V: View {
         self
     }
+
+    /// Associates a destination view with a presented data type for use within a navigation stack.
+    ///
+    /// At rest, with nothing in the stack's path, nothing is pushed.
+    nonisolated public func navigationDestination<D, C>(
+        for data: D.Type,
+        @ViewBuilder destination: @escaping (D) -> C
+    ) -> some View where D: Hashable, C: View {
+        self
+    }
+
+    /// Associates a destination view with a bound value for use within a navigation stack.
+    ///
+    /// At rest, with the value nil, nothing is pushed.
+    nonisolated public func navigationDestination<D, C>(
+        item: Binding<D?>,
+        @ViewBuilder destination: @escaping (D) -> C
+    ) -> some View where D: Hashable, C: View {
+        self
+    }
 }
 
 // MARK: - Search
