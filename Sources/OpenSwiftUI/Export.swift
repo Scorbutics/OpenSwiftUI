@@ -28,6 +28,11 @@ package typealias UniqueID = OpenSwiftUICore.UniqueID
 @_exported import DeveloperToolsSupport
 #endif
 
+// SwiftUI exports Observation: an app's @Observable model and @Bindable need no import of their own.
+#if canImport(OpenObservation)
+@_exported public import OpenObservation
+#endif
+
 #if canImport(OpenCombine)
 public import OpenCombine
 public typealias Published = OpenCombine.Published
