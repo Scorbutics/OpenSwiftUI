@@ -170,8 +170,11 @@ private struct NavigationBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// How far apart a bar's items are (the oracle: ToolbarItemGroup's two texts, 8 apart).
+    static let itemSpacing: CGFloat = 8
+
     private func row(_ views: [ViewList.View]) -> some View {
-        HStack(spacing: Self.margin) {
+        HStack(spacing: Self.itemSpacing) {
             ForEach(views.indices, id: \.self) { views[$0] }
         }
     }
