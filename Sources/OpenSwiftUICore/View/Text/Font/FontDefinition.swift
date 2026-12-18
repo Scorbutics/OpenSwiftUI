@@ -150,7 +150,15 @@ extension FontDefinition {
         }
         return CTFontDescriptorCreateWithNameAndSize(name as CFString, newSize)
         #else
-        _openSwiftUIPlatformUnimplementedFailure()
+        // No font is installed by name here: a name the system does not have falls back to the
+        // system font at the size asked, as iOS draws it (scaled with its text style).
+        let newSize: CGFloat
+        if _SemanticFeature_v2.isEnabled, let textStyle {
+            newSize = round(Font.scaleFactor(textStyle: textStyle, in: .init(context.sizeCategory)) * size)
+        } else {
+            newSize = size
+        }
+        return DefaultFontDefinition.resolveSystemFont(size: newSize, design: nil, weight: nil, in: context)
         #endif
     }
 }
