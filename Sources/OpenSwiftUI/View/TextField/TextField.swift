@@ -2,34 +2,252 @@
 //  TextField.swift
 //  OpenSwiftUI
 //
-//  Audited for 6.5.4
-//  Status: Stub
+//  Status: WIP. A field at rest, as an iPhone draws it (motu oracle, iPhone 16 Pro, iOS 18.5): as
+//  wide as it is offered, 22⅓ points tall, its text on one line at its leading edge, in the middle
+//  of its height; empty, its prompt (else its title) in the placeholder colour. One accessibility
+//  element, labelled with its title. Editing, focus and the field styles' looks are not implemented.
 
 public import Foundation
 public import OpenSwiftUICore
 
-// MARK: - TextField [TBA]
+// MARK: - TextField
 
 @available(OpenSwiftUI_v1_0, *)
 public struct TextField<Label>: View where Label: View {
+    var text: String
+    var prompt: Text?
+    var title: Text?
+    var label: Label
+
+    /// A field's height with one line of body text (the oracle: 22⅓).
+    static var lineHeight: CGFloat { 22 + 1.0 / 3 }
+
+    init(text: String, prompt: Text?, title: Text?, label: Label) {
+        self.text = text
+        self.prompt = prompt
+        self.title = title
+        self.label = label
+    }
+
     public var body: some View {
-        _openSwiftUIUnimplementedFailure()
+        ZStack(alignment: .leading) {
+            if text.isEmpty {
+                if let placeholder = prompt ?? title {
+                    placeholder.foregroundStyle(Self.placeholderColor)
+                }
+            } else {
+                Text(verbatim: text)
+            }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, minHeight: Self.lineHeight, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title ?? prompt ?? Text(verbatim: ""))
+    }
+
+    /// The colour of a prompt (the documented placeholder text colour: #3C3C43 at 30%).
+    static var placeholderColor: Color {
+        Color(.sRGB, red: 60.0 / 255, green: 60.0 / 255, blue: 67.0 / 255, opacity: 0.3)
     }
 }
 
 @available(*, unavailable)
 extension TextField: Sendable {}
 
-// MARK: - TextField + Format [TBA]
+// MARK: - Text bindings
 
+@available(OpenSwiftUI_v1_0, *)
+extension TextField where Label == Text {
+    /// Creates a text field with a text label generated from a localized title string.
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>) {
+        self.init(text: text.wrappedValue, prompt: nil, title: Text(titleKey), label: Text(titleKey))
+    }
+
+    /// Creates a text field with a text label generated from a title string.
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>) where S: StringProtocol {
+        self.init(text: text.wrappedValue, prompt: nil, title: Text(title), label: Text(title))
+    }
+
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?) {
+        self.init(text: text.wrappedValue, prompt: prompt, title: Text(titleKey), label: Text(titleKey))
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>, prompt: Text?) where S: StringProtocol {
+        self.init(text: text.wrappedValue, prompt: prompt, title: Text(title), label: Text(title))
+    }
+
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, axis: Axis) {
+        self.init(titleKey, text: text)
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>, axis: Axis) where S: StringProtocol {
+        self.init(title, text: text)
+    }
+
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?, axis: Axis) {
+        self.init(titleKey, text: text, prompt: prompt)
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>, prompt: Text?, axis: Axis) where S: StringProtocol {
+        self.init(title, text: text, prompt: prompt)
+    }
+
+    @available(*, deprecated, message: "Renamed TextField.init(_:text:onEditingChanged:). Use FocusState<T> and View.focused(_:equals:) for functionality previously provided by the onCommit parameter.")
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void) {
+        self.init(titleKey, text: text)
+    }
+
+    @available(*, deprecated)
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void) where S: StringProtocol {
+        self.init(title, text: text)
+    }
+
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) {
+        self.init(titleKey, text: text)
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) where S: StringProtocol {
+        self.init(title, text: text)
+    }
+}
+
+// MARK: - Label views
+
+@available(OpenSwiftUI_v1_0, *)
 extension TextField {
-    @available(OpenSwiftUI_v3_0, *)
+    /// Creates a text field with a prompt and a label view (which an iPhone does not show outside a
+    /// form).
+    nonisolated public init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) {
+        self.init(text: text.wrappedValue, prompt: prompt, title: nil, label: label())
+    }
+
+    nonisolated public init(text: Binding<String>, prompt: Text? = nil, axis: Axis, @ViewBuilder label: () -> Label) {
+        self.init(text: text, prompt: prompt, label: label)
+    }
+}
+
+// MARK: - Formatted values
+
+@available(OpenSwiftUI_v3_0, *)
+extension TextField {
+    /// Creates a text field that binds to a value with a format style.
     nonisolated public init<F>(
         value: Binding<F.FormatInput>,
         format: F,
         prompt: Text? = nil,
         @ViewBuilder label: () -> Label
     ) where F: ParseableFormatStyle, F.FormatOutput == String {
-        _openSwiftUIUnimplementedFailure()
+        self.init(text: format.format(value.wrappedValue), prompt: prompt, title: nil, label: label())
+    }
+
+    nonisolated public init<F>(
+        value: Binding<F.FormatInput?>,
+        format: F,
+        prompt: Text? = nil,
+        @ViewBuilder label: () -> Label
+    ) where F: ParseableFormatStyle, F.FormatOutput == String {
+        self.init(text: value.wrappedValue.map(format.format) ?? "", prompt: prompt, title: nil, label: label())
+    }
+}
+
+@available(OpenSwiftUI_v3_0, *)
+extension TextField where Label == Text {
+    nonisolated public init<F>(_ titleKey: LocalizedStringKey, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil) where F: ParseableFormatStyle, F.FormatOutput == String {
+        self.init(text: format.format(value.wrappedValue), prompt: prompt, title: Text(titleKey), label: Text(titleKey))
+    }
+
+    nonisolated public init<F>(_ titleKey: LocalizedStringKey, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil) where F: ParseableFormatStyle, F.FormatOutput == String {
+        self.init(text: value.wrappedValue.map(format.format) ?? "", prompt: prompt, title: Text(titleKey), label: Text(titleKey))
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S, F>(_ title: S, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil) where S: StringProtocol, F: ParseableFormatStyle, F.FormatOutput == String {
+        self.init(text: format.format(value.wrappedValue), prompt: prompt, title: Text(title), label: Text(title))
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S, F>(_ title: S, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil) where S: StringProtocol, F: ParseableFormatStyle, F.FormatOutput == String {
+        self.init(text: value.wrappedValue.map(format.format) ?? "", prompt: prompt, title: Text(title), label: Text(title))
+    }
+}
+
+@available(OpenSwiftUI_v1_0, *)
+extension TextField where Label == Text {
+    /// Creates a text field that applies a formatter to a bound value.
+    nonisolated public init<V>(_ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter) {
+        self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: nil, title: Text(titleKey), label: Text(titleKey))
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S, V>(_ title: S, value: Binding<V>, formatter: Formatter) where S: StringProtocol {
+        self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: nil, title: Text(title), label: Text(title))
+    }
+
+    nonisolated public init<V>(_ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter, prompt: Text?) {
+        self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: prompt, title: Text(titleKey), label: Text(titleKey))
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S, V>(_ title: S, value: Binding<V>, formatter: Formatter, prompt: Text?) where S: StringProtocol {
+        self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: prompt, title: Text(title), label: Text(title))
+    }
+}
+
+@available(OpenSwiftUI_v1_0, *)
+extension TextField {
+    nonisolated public init<V>(value: Binding<V>, formatter: Formatter, prompt: Text? = nil, @ViewBuilder label: () -> Label) {
+        self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: prompt, title: nil, label: label())
+    }
+}
+
+// MARK: - TextFieldStyle
+
+/// A specification for the appearance and interaction of a text field. WIP: every style draws as
+/// the default one.
+@available(OpenSwiftUI_v1_0, *)
+public protocol TextFieldStyle {}
+
+/// The default text field style, based on the text field's context.
+@available(OpenSwiftUI_v1_0, *)
+public struct DefaultTextFieldStyle: TextFieldStyle, Sendable {
+    public init() {}
+}
+
+/// A text field style with no decoration.
+@available(OpenSwiftUI_v1_0, *)
+public struct PlainTextFieldStyle: TextFieldStyle, Sendable {
+    public init() {}
+}
+
+/// A text field style with a system-defined rounded border.
+@available(OpenSwiftUI_v1_0, *)
+public struct RoundedBorderTextFieldStyle: TextFieldStyle, Sendable {
+    public init() {}
+}
+
+extension TextFieldStyle where Self == DefaultTextFieldStyle {
+    public static var automatic: DefaultTextFieldStyle { .init() }
+}
+
+extension TextFieldStyle where Self == PlainTextFieldStyle {
+    public static var plain: PlainTextFieldStyle { .init() }
+}
+
+extension TextFieldStyle where Self == RoundedBorderTextFieldStyle {
+    public static var roundedBorder: RoundedBorderTextFieldStyle { .init() }
+}
+
+@available(OpenSwiftUI_v1_0, *)
+extension View {
+    /// Sets the style for text fields within this view.
+    nonisolated public func textFieldStyle<S>(_ style: S) -> some View where S: TextFieldStyle {
+        self
     }
 }
