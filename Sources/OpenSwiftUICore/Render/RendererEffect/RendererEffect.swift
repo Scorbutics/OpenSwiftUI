@@ -152,7 +152,12 @@ package struct ResetPositionTransform: Rule, AsyncAttribute {
     }
 
     package var value: ViewTransform {
-        transform.withPosition(position)
+        // The children's positions start again from zero at this position: a position appended
+        // under it is relative to it, not to the parent's (with `withPosition`, a child at zero
+        // undid the group's translation, and its global frame was at the origin).
+        var transform = transform
+        transform.resetPosition(position)
+        return transform
     }
 }
 
