@@ -163,29 +163,40 @@ struct ListBody<Content: View>: View {
     @Environment(\.pixelLength) private var pixelLength
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 0) {
-                Group(sections: content) { sections in
-                    ForEach(sections) { section in
-                        ListSectionView(section: section, pixelLength: pixelLength)
+        Group(sections: content) { sections in
+            if sections.isEmpty {
+                // No rows: nothing drawn and nothing read, 21⅓ tall (the oracle, capture
+                // 50331892333: List(_:id:rowContent:) over empty data, a 351 × 21⅓ list with no
+                // background and no element).
+                Color.clear
+                    .frame(height: ListMetrics.emptyHeight)
+                    .frame(maxWidth: .infinity)
+            } else {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(sections) { section in
+                            ListSectionView(section: section, pixelLength: pixelLength)
+                        }
                     }
+                    .padding(.bottom, ListMetrics.sectionGap)
                 }
+                // A list takes the width it is offered (the oracle: a list in an HStack fills what
+                // its siblings leave).
+                .frame(maxWidth: .infinity)
+                .background(ListMetrics.groupedBackground)
+                // A container: its rows are read together, before or after what is beside the list
+                // (the oracle: a text beside a list reads after every row).
+                .accessibilityElement(children: .contain)
             }
-            .padding(.bottom, ListMetrics.sectionGap)
         }
-        // A list takes the width it is offered, rows or none (the oracle: an empty list in an
-        // HStack fills what its siblings leave).
-        .frame(maxWidth: .infinity)
-        .background(ListMetrics.groupedBackground)
-        // A container: its rows are read together, before or after what is beside the list (the
-        // oracle: a text beside a list reads after every row).
-        .accessibilityElement(children: .contain)
     }
 }
 
 enum ListMetrics {
     /// Above a section that has no header (the oracle: the first row's top at 35).
     static let sectionGap: CGFloat = 35
+    /// A list with no rows.
+    static var emptyHeight: CGFloat { 21 + 1.0 / 3 }
     /// A row's minimum height (the oracle: `defaultMinListRowHeight` is 44).
     static let minRowHeight: CGFloat = 44
     /// The card's inset from the list's edges, and a row's content inset from the card's.
@@ -223,7 +234,37 @@ struct ListSectionView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: ListMetrics.cornerRadius))
             .padding(.horizontal, ListMetrics.margin)
+            if !section.footer.isEmpty {
+                ListSectionFooter(footer: section.footer)
+            }
         }
+    }
+}
+
+/// A section's footer, under its card (the oracle, inset grouped: Section(header:footer:content:)
+/// in a List, capture 50331892333: a 34-point cell whose label, in footnote type, in the secondary
+/// colour, as written, is 16 from the row's edge and 6 from the cell's top; one element, the whole
+/// cell, read after the section's header).
+struct ListSectionFooter: View {
+    let footer: SubviewsCollection
+
+    static let top: CGFloat = 6
+    static let bottom: CGFloat = 12
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(footer) { $0 }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(.leading, ListMetrics.margin)
+        .padding(.top, Self.top)
+        .padding(.bottom, Self.bottom)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.accessibility, Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilitySortPriority(-2)
+        .padding(.horizontal, ListMetrics.margin)
     }
 }
 
