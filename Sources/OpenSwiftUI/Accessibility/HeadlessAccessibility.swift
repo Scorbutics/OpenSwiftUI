@@ -110,7 +110,12 @@ extension _HeadlessRenderer {
             while index > 0, before(element.1, sorted[index - 1].1) { index -= 1 }
             sorted.insert(element, at: index)
         }
-        return sorted.map(\.0)
+        // Then by sort priority, higher first; equal priorities keep the order they read in.
+        let priorities = sorted.map { $0.0.sortPriority ?? 0 }
+        guard priorities.contains(where: { $0 != 0 }) else { return sorted.map(\.0) }
+        return sorted.indices
+            .sorted { priorities[$0] != priorities[$1] ? priorities[$0] > priorities[$1] : $0 < $1 }
+            .map { sorted[$0].0 }
     }
 
     private static func describe(_ node: AccessibilityNode, id: Int) -> _HeadlessAccessibilityNode {

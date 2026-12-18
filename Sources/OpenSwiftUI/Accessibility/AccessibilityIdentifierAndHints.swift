@@ -136,3 +136,17 @@ extension View {
         accessibilityInputLabels(inputLabels.map { Text($0) }, isEnabled: isEnabled)
     }
 }
+
+// MARK: - Sort priority
+
+@available(OpenSwiftUI_v2_0, *)
+extension View {
+    /// Sets the sort priority order for this view's accessibility element, relative to other
+    /// elements at the same level: a higher priority reads first; equal priorities keep their
+    /// order.
+    nonisolated public func accessibilitySortPriority(
+        _ sortPriority: Double
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+        accessibility(AccessibilityProperties.SortPriorityKey.self, sortPriority)
+    }
+}
