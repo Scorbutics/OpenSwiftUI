@@ -143,6 +143,11 @@ public struct SwitchToggleStyle: ToggleStyle {
             configuration.label
         }
         .listLabeledContentPrefersHorizontalLayout()
+        #if !canImport(Darwin)
+        // iOS frames a switch toggle's element by the whole control, whatever its label draws (a
+        // label's icon with no image is in it, at its place).
+        .contentShape(.accessibility, Rectangle())
+        #endif
         .accessibilityLabeledContent()
         #if os(iOS) || os(visionOS)
         .modifier(FocusEventProxyModifier())
