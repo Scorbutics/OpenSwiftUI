@@ -1,0 +1,323 @@
+//
+//  LazyGrid.swift
+//  OpenSwiftUI
+//
+//  Status: WIP. Lazy grids laid out eagerly (every item is made): columns (or rows) sized from their
+//  `GridItem`s as the documentation describes them, items centred in their cells. Measured on the
+//  motu oracle (iPhone 16 Pro, iOS 18.5): 8 points between columns by default, none between rows;
+//  a grid takes the width it is offered, never less than its columns need, and is as wide as its
+//  columns when offered no width.
+
+public import Foundation
+
+// MARK: - GridItem
+
+/// A description of a row or a column in a lazy grid.
+@available(OpenSwiftUI_v2_0, *)
+public struct GridItem: Sendable {
+    /// The size in the minor axis of one or more rows or columns in a grid layout.
+    public enum Size: Sendable {
+        /// A single item with the specified fixed size.
+        case fixed(CGFloat)
+        /// A single flexible item.
+        case flexible(minimum: CGFloat = 10, maximum: CGFloat = .infinity)
+        /// Multiple items in the space of a single flexible item.
+        case adaptive(minimum: CGFloat, maximum: CGFloat = .infinity)
+    }
+
+    /// The size of the item, which is the width of a column item or the height of a row item.
+    public var size: GridItem.Size
+    /// The spacing to the next item.
+    public var spacing: CGFloat?
+    /// The alignment to use when placing each view.
+    public var alignment: Alignment?
+
+    /// Creates a grid item with the provided size, spacing, and alignment properties.
+    public init(_ size: GridItem.Size = .flexible(), spacing: CGFloat? = nil, alignment: Alignment? = nil) {
+        self.size = size
+        self.spacing = spacing
+        self.alignment = alignment
+    }
+}
+
+// MARK: - PinnedScrollableViews
+
+/// A set of view types that may be pinned to the bounds of a scroll view.
+@available(OpenSwiftUI_v2_0, *)
+public struct PinnedScrollableViews: OptionSet, Sendable {
+    public let rawValue: UInt32
+
+    public init(rawValue: UInt32) {
+        self.rawValue = rawValue
+    }
+
+    /// The header view of each section is pinned.
+    public static let sectionHeaders = PinnedScrollableViews(rawValue: 1 << 0)
+    /// The footer view of each section is pinned.
+    public static let sectionFooters = PinnedScrollableViews(rawValue: 1 << 1)
+}
+
+// MARK: - LazyVGrid
+
+/// A container view that arranges its child views in a grid that grows vertically.
+@available(OpenSwiftUI_v2_0, *)
+public struct LazyVGrid<Content>: View where Content: View {
+    var columns: [GridItem]
+    var alignment: HorizontalAlignment
+    var spacing: CGFloat?
+    var content: Content
+
+    /// Creates a grid that grows vertically.
+    public init(
+        columns: [GridItem],
+        alignment: HorizontalAlignment = .center,
+        spacing: CGFloat? = nil,
+        pinnedViews: PinnedScrollableViews = .init(),
+        @ViewBuilder content: () -> Content
+    ) {
+        self.columns = columns
+        self.alignment = alignment
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    public var body: some View {
+        LazyGridLayout(tracks: columns, alignment: Alignment(horizontal: alignment, vertical: .top), spacing: spacing, axis: .vertical) {
+            content
+        }
+    }
+}
+
+@available(*, unavailable)
+extension LazyVGrid: Sendable {}
+
+// MARK: - LazyHGrid
+
+/// A container view that arranges its child views in a grid that grows horizontally.
+@available(OpenSwiftUI_v2_0, *)
+public struct LazyHGrid<Content>: View where Content: View {
+    var rows: [GridItem]
+    var alignment: VerticalAlignment
+    var spacing: CGFloat?
+    var content: Content
+
+    /// Creates a grid that grows horizontally.
+    public init(
+        rows: [GridItem],
+        alignment: VerticalAlignment = .center,
+        spacing: CGFloat? = nil,
+        pinnedViews: PinnedScrollableViews = .init(),
+        @ViewBuilder content: () -> Content
+    ) {
+        self.rows = rows
+        self.alignment = alignment
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    public var body: some View {
+        LazyGridLayout(tracks: rows, alignment: Alignment(horizontal: .leading, vertical: alignment), spacing: spacing, axis: .horizontal) {
+            content
+        }
+    }
+}
+
+@available(*, unavailable)
+extension LazyHGrid: Sendable {}
+
+// MARK: - LazyGridLayout
+
+/// A grid's layout, along its fixed (minor) axis: the tracks (columns of a vertical grid, rows of a
+/// horizontal one) share that axis; the items fill them in order, line after line along the other.
+private struct LazyGridLayout: Layout {
+    var tracks: [GridItem]
+    var alignment: Alignment
+    var spacing: CGFloat?
+    var axis: Axis
+
+    /// Between two tracks, when the item says nothing (the oracle: 8).
+    static let defaultTrackSpacing: CGFloat = 8
+    /// Between two lines (the oracle: none).
+    static let defaultLineSpacing: CGFloat = 0
+
+    /// One track: where it begins on the minor axis, how wide it is, how its items align.
+    struct Track {
+        var origin: CGFloat
+        var length: CGFloat
+        var alignment: Alignment?
+    }
+
+    private func minor(_ size: CGSize) -> CGFloat { axis == .vertical ? size.width : size.height }
+    private func major(_ size: CGSize) -> CGFloat { axis == .vertical ? size.height : size.width }
+    private func minor(_ proposal: ProposedViewSize) -> CGFloat? { axis == .vertical ? proposal.width : proposal.height }
+
+    private func gap(after index: Int) -> CGFloat {
+        tracks[index].spacing ?? Self.defaultTrackSpacing
+    }
+
+    /// What the tracks need on the minor axis at least.
+    private var minimumLength: CGFloat {
+        var length: CGFloat = 0
+        for (index, item) in tracks.enumerated() {
+            switch item.size {
+            case let .fixed(size): length += size
+            case let .flexible(minimum, _): length += minimum
+            case let .adaptive(minimum, _): length += minimum
+            }
+            if index < tracks.count - 1 { length += gap(after: index) }
+        }
+        return length
+    }
+
+    /// The tracks laid out in `length`: fixed ones first, then the flexible and adaptive ones share
+    /// what is left equally, within their bounds; an adaptive one holds as many of its minimum as fit.
+    private func layoutTracks(in length: CGFloat) -> [Track] {
+        guard !tracks.isEmpty else { return [] }
+        var lengths = [CGFloat?](repeating: nil, count: tracks.count)
+        var remaining = length
+        for index in tracks.indices {
+            if index < tracks.count - 1 { remaining -= gap(after: index) }
+            if case let .fixed(size) = tracks[index].size {
+                lengths[index] = size
+                remaining -= size
+            }
+        }
+        // Share among the others, giving a track its bound when its share is outside it.
+        var open = tracks.indices.filter { lengths[$0] == nil }
+        while !open.isEmpty {
+            let share = max(0, remaining) / CGFloat(open.count)
+            var clamped = false
+            for index in open {
+                let (low, high): (CGFloat, CGFloat) = switch tracks[index].size {
+                case let .flexible(minimum, maximum): (minimum, maximum)
+                // Adaptive: any share from its minimum, made into as many items as fit below.
+                case let .adaptive(minimum, _): (minimum, .infinity)
+                case let .fixed(size): (size, size)
+                }
+                if share < low || share > high {
+                    let value = share < low ? low : high
+                    lengths[index] = value
+                    remaining -= value
+                    open.removeAll { $0 == index }
+                    clamped = true
+                    break
+                }
+            }
+            if !clamped {
+                for index in open { lengths[index] = share }
+                open = []
+            }
+        }
+        // An adaptive track is several: as many of its minimum (and the gap after it) as fit.
+        var result: [Track] = []
+        var origin: CGFloat = 0
+        for index in tracks.indices {
+            let item = tracks[index]
+            let length = lengths[index] ?? 0
+            if case let .adaptive(minimum, maximum) = item.size {
+                let gap = gap(after: index)
+                var count = max(1, Int(((length + gap) / (minimum + gap)).rounded(.down)))
+                var each = (length - gap * CGFloat(count - 1)) / CGFloat(count)
+                if each > maximum {
+                    count = max(1, Int(((length + gap) / (maximum + gap)).rounded(.up)))
+                    each = min(maximum, (length - gap * CGFloat(count - 1)) / CGFloat(count))
+                }
+                for _ in 0 ..< count {
+                    result.append(Track(origin: origin, length: each, alignment: item.alignment))
+                    origin += each + gap
+                }
+            } else {
+                result.append(Track(origin: origin, length: length, alignment: item.alignment))
+                origin += length + gap(after: index)
+            }
+        }
+        return result
+    }
+
+    /// The minor length the grid takes for `proposal`.
+    private func length(for proposal: ProposedViewSize) -> CGFloat {
+        if let offered = minor(proposal), offered.isFinite {
+            return max(offered, minimumLength)
+        }
+        return minimumLength
+    }
+
+    private func offer(minor: CGFloat) -> ProposedViewSize {
+        axis == .vertical ? ProposedViewSize(width: minor, height: nil) : ProposedViewSize(width: nil, height: minor)
+    }
+
+    /// Each line's items' sizes, and the line's major length.
+    private func lines(_ subviews: Subviews, tracks: [Track]) -> [(sizes: [CGSize], length: CGFloat)] {
+        guard !tracks.isEmpty else { return [] }
+        var lines: [(sizes: [CGSize], length: CGFloat)] = []
+        var start = 0
+        while start < subviews.count {
+            let end = min(start + tracks.count, subviews.count)
+            var sizes: [CGSize] = []
+            for index in start ..< end {
+                sizes.append(subviews[index].sizeThatFits(offer(minor: tracks[index - start].length)))
+            }
+            lines.append((sizes, sizes.map(major).max() ?? 0))
+            start = end
+        }
+        return lines
+    }
+
+    private var lineSpacing: CGFloat { spacing ?? Self.defaultLineSpacing }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let minorLength = length(for: proposal)
+        let lines = lines(subviews, tracks: layoutTracks(in: tracksLength(minorLength)))
+        let majorLength = lines.map(\.length).reduce(0, +) + lineSpacing * CGFloat(max(0, lines.count - 1))
+        return axis == .vertical ? CGSize(width: minorLength, height: majorLength) : CGSize(width: majorLength, height: minorLength)
+    }
+
+    /// What the tracks take of the grid's minor length: all of it when one of them stretches,
+    /// else their own lengths (aligned in the grid by its alignment).
+    private func tracksLength(_ minorLength: CGFloat) -> CGFloat {
+        let stretches = tracks.contains { if case .fixed = $0.size { false } else { true } }
+        return stretches ? minorLength : minimumLength
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let minorLength = minor(bounds.size)
+        let used = tracksLength(minorLength)
+        let tracks = layoutTracks(in: used)
+        let free = max(0, minorLength - used)
+        let guide = axis == .vertical ? alignmentFraction(alignment.horizontal) : alignmentFraction(alignment.vertical)
+        let minorStart = free * guide
+        var majorOrigin: CGFloat = 0
+        var index = 0
+        for line in lines(subviews, tracks: tracks) {
+            for (column, size) in line.sizes.enumerated() {
+                let track = tracks[column]
+                let cellAlignment = track.alignment ?? .center
+                let fx = alignmentFraction(cellAlignment.horizontal)
+                let fy = alignmentFraction(cellAlignment.vertical)
+                let point: CGPoint
+                if axis == .vertical {
+                    point = CGPoint(
+                        x: bounds.minX + minorStart + track.origin + (track.length - size.width) * fx,
+                        y: bounds.minY + majorOrigin + (line.length - size.height) * fy
+                    )
+                } else {
+                    point = CGPoint(
+                        x: bounds.minX + majorOrigin + (line.length - size.width) * fx,
+                        y: bounds.minY + minorStart + track.origin + (track.length - size.height) * fy
+                    )
+                }
+                subviews[index].place(at: point, anchor: .topLeading, proposal: offer(minor: track.length))
+                index += 1
+            }
+            majorOrigin += line.length + lineSpacing
+        }
+    }
+
+    private func alignmentFraction(_ alignment: HorizontalAlignment) -> CGFloat {
+        alignment == .leading ? 0 : alignment == .trailing ? 1 : 0.5
+    }
+
+    private func alignmentFraction(_ alignment: VerticalAlignment) -> CGFloat {
+        alignment == .top ? 0 : alignment == .bottom ? 1 : 0.5
+    }
+}
