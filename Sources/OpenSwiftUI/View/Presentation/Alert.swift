@@ -1,0 +1,449 @@
+//
+//  Alert.swift
+//  OpenSwiftUI
+//
+//  Written from the public interface and documentation of SwiftUI (MIT).
+//  Status: WIP, as Sheet.swift. The alert, confirmation dialog, popover and full screen cover
+//  modifiers, and the presentation modifiers that configure them, compile and leave the presenting
+//  view as it is: a presentation that is not presented draws nothing, which is right (the oracle
+//  draws such a view as it is). A presented one is not drawn yet: it needs a presentation host.
+//
+
+public import Foundation
+public import OpenSwiftUICore
+
+// MARK: - alert
+
+@available(OpenSwiftUI_v3_0, *)
+extension View {
+    /// Presents an alert when a given condition is true, using a localized string key for the title.
+    nonisolated public func alert<A>(
+        _ titleKey: LocalizedStringKey,
+        isPresented: Binding<Bool>,
+        @ViewBuilder actions: () -> A
+    ) -> some View where A: View {
+        self
+    }
+
+    /// Presents an alert when a given condition is true, using a string variable as a title.
+    nonisolated public func alert<S, A>(
+        _ title: S,
+        isPresented: Binding<Bool>,
+        @ViewBuilder actions: () -> A
+    ) -> some View where S: StringProtocol, A: View {
+        self
+    }
+
+    /// Presents an alert when a given condition is true, using a text view for the title.
+    nonisolated public func alert<A>(
+        _ title: Text,
+        isPresented: Binding<Bool>,
+        @ViewBuilder actions: () -> A
+    ) -> some View where A: View {
+        self
+    }
+
+    /// Presents an alert with a message when a given condition is true, using a localized string
+    /// key for a title.
+    nonisolated public func alert<A, M>(
+        _ titleKey: LocalizedStringKey,
+        isPresented: Binding<Bool>,
+        @ViewBuilder actions: () -> A,
+        @ViewBuilder message: () -> M
+    ) -> some View where A: View, M: View {
+        self
+    }
+
+    /// Presents an alert with a message when a given condition is true using a string variable as
+    /// a title.
+    nonisolated public func alert<S, A, M>(
+        _ title: S,
+        isPresented: Binding<Bool>,
+        @ViewBuilder actions: () -> A,
+        @ViewBuilder message: () -> M
+    ) -> some View where S: StringProtocol, A: View, M: View {
+        self
+    }
+
+    /// Presents an alert with a message when a given condition is true using a text view as a title.
+    nonisolated public func alert<A, M>(
+        _ title: Text,
+        isPresented: Binding<Bool>,
+        @ViewBuilder actions: () -> A,
+        @ViewBuilder message: () -> M
+    ) -> some View where A: View, M: View {
+        self
+    }
+
+    /// Presents an alert using the given data to produce the alert's content and a localized string
+    /// key for a title.
+    nonisolated public func alert<A, T>(
+        _ titleKey: LocalizedStringKey,
+        isPresented: Binding<Bool>,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A
+    ) -> some View where A: View {
+        self
+    }
+
+    /// Presents an alert using the given data to produce the alert's content and a string variable
+    /// as a title.
+    nonisolated public func alert<S, A, T>(
+        _ title: S,
+        isPresented: Binding<Bool>,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A
+    ) -> some View where S: StringProtocol, A: View {
+        self
+    }
+
+    /// Presents an alert using the given data to produce the alert's content and a text view as a
+    /// title.
+    nonisolated public func alert<A, T>(
+        _ title: Text,
+        isPresented: Binding<Bool>,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A
+    ) -> some View where A: View {
+        self
+    }
+
+    /// Presents an alert with a message using the given data to produce the alert's content and a
+    /// localized string key for a title.
+    nonisolated public func alert<A, M, T>(
+        _ titleKey: LocalizedStringKey,
+        isPresented: Binding<Bool>,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A,
+        @ViewBuilder message: (T) -> M
+    ) -> some View where A: View, M: View {
+        self
+    }
+
+    /// Presents an alert with a message using the given data to produce the alert's content and a
+    /// string variable as a title.
+    nonisolated public func alert<S, A, M, T>(
+        _ title: S,
+        isPresented: Binding<Bool>,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A,
+        @ViewBuilder message: (T) -> M
+    ) -> some View where S: StringProtocol, A: View, M: View {
+        self
+    }
+
+    /// Presents an alert with a message using the given data to produce the alert's content and a
+    /// text view for a title.
+    nonisolated public func alert<A, M, T>(
+        _ title: Text,
+        isPresented: Binding<Bool>,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A,
+        @ViewBuilder message: (T) -> M
+    ) -> some View where A: View, M: View {
+        self
+    }
+
+    /// Presents an alert when an error is present.
+    nonisolated public func alert<E, A>(
+        isPresented: Binding<Bool>,
+        error: E?,
+        @ViewBuilder actions: () -> A
+    ) -> some View where E: LocalizedError, A: View {
+        self
+    }
+
+    /// Presents an alert with a message when an error is present.
+    nonisolated public func alert<E, A, M>(
+        isPresented: Binding<Bool>,
+        error: E?,
+        @ViewBuilder actions: (E) -> A,
+        @ViewBuilder message: (E) -> M
+    ) -> some View where E: LocalizedError, A: View, M: View {
+        self
+    }
+}
+
+// MARK: - confirmationDialog
+
+@available(OpenSwiftUI_v3_0, *)
+extension View {
+    /// Presents a confirmation dialog when a given condition is true, using a localized string key
+    /// for the title.
+    nonisolated public func confirmationDialog<A>(
+        _ titleKey: LocalizedStringKey,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        @ViewBuilder actions: () -> A
+    ) -> some View where A: View {
+        self
+    }
+
+    /// Presents a confirmation dialog when a given condition is true, using a string variable as a
+    /// title.
+    nonisolated public func confirmationDialog<S, A>(
+        _ title: S,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        @ViewBuilder actions: () -> A
+    ) -> some View where S: StringProtocol, A: View {
+        self
+    }
+
+    /// Presents a confirmation dialog when a given condition is true, using a text view for the
+    /// title.
+    nonisolated public func confirmationDialog<A>(
+        _ title: Text,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        @ViewBuilder actions: () -> A
+    ) -> some View where A: View {
+        self
+    }
+
+    /// Presents a confirmation dialog with a message when a given condition is true, using a
+    /// localized string key for the title.
+    nonisolated public func confirmationDialog<A, M>(
+        _ titleKey: LocalizedStringKey,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        @ViewBuilder actions: () -> A,
+        @ViewBuilder message: () -> M
+    ) -> some View where A: View, M: View {
+        self
+    }
+
+    /// Presents a confirmation dialog with a message when a given condition is true, using a string
+    /// variable for the title.
+    nonisolated public func confirmationDialog<S, A, M>(
+        _ title: S,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        @ViewBuilder actions: () -> A,
+        @ViewBuilder message: () -> M
+    ) -> some View where S: StringProtocol, A: View, M: View {
+        self
+    }
+
+    /// Presents a confirmation dialog with a message when a given condition is true, using a text
+    /// view for the title.
+    nonisolated public func confirmationDialog<A, M>(
+        _ title: Text,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        @ViewBuilder actions: () -> A,
+        @ViewBuilder message: () -> M
+    ) -> some View where A: View, M: View {
+        self
+    }
+
+    /// Presents a confirmation dialog using data to produce the dialog's content and a localized
+    /// string key for the title.
+    nonisolated public func confirmationDialog<A, T>(
+        _ titleKey: LocalizedStringKey,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A
+    ) -> some View where A: View {
+        self
+    }
+
+    /// Presents a confirmation dialog using data to produce the dialog's content and a string
+    /// variable for the title.
+    nonisolated public func confirmationDialog<S, A, T>(
+        _ title: S,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A
+    ) -> some View where S: StringProtocol, A: View {
+        self
+    }
+
+    /// Presents a confirmation dialog using data to produce the dialog's content and a text view
+    /// for the title.
+    nonisolated public func confirmationDialog<A, T>(
+        _ title: Text,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A
+    ) -> some View where A: View {
+        self
+    }
+
+    /// Presents a confirmation dialog with a message using data to produce the dialog's content and
+    /// a localized string key for the title.
+    nonisolated public func confirmationDialog<A, M, T>(
+        _ titleKey: LocalizedStringKey,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A,
+        @ViewBuilder message: (T) -> M
+    ) -> some View where A: View, M: View {
+        self
+    }
+
+    /// Presents a confirmation dialog with a message using data to produce the dialog's content and
+    /// a string variable for the title.
+    nonisolated public func confirmationDialog<S, A, M, T>(
+        _ title: S,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A,
+        @ViewBuilder message: (T) -> M
+    ) -> some View where S: StringProtocol, A: View, M: View {
+        self
+    }
+
+    /// Presents a confirmation dialog with a message using data to produce the dialog's content and
+    /// a text view for the message.
+    nonisolated public func confirmationDialog<A, M, T>(
+        _ title: Text,
+        isPresented: Binding<Bool>,
+        titleVisibility: Visibility = .automatic,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A,
+        @ViewBuilder message: (T) -> M
+    ) -> some View where A: View, M: View {
+        self
+    }
+}
+
+// MARK: - popover and fullScreenCover
+
+/// An attachment anchor for a popover.
+@available(OpenSwiftUI_v1_0, *)
+public enum PopoverAttachmentAnchor {
+    /// The anchor point for the popover relative to the source's frame.
+    case rect(Anchor<CGRect>.Source)
+
+    /// The anchor point for the popover expressed as a unit point that describes possible
+    /// alignments relative to a SwiftUI view.
+    case point(UnitPoint)
+}
+
+@available(*, unavailable)
+extension PopoverAttachmentAnchor: Sendable {}
+
+@available(OpenSwiftUI_v1_0, *)
+extension View {
+    /// Presents a popover when a given condition is true.
+    nonisolated public func popover<Content>(
+        isPresented: Binding<Bool>,
+        attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
+        arrowEdge: Edge? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View where Content: View {
+        self
+    }
+
+    /// Presents a popover using the given item as a data source for the popover's content.
+    nonisolated public func popover<Item, Content>(
+        item: Binding<Item?>,
+        attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
+        arrowEdge: Edge? = nil,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View where Item: Identifiable, Content: View {
+        self
+    }
+}
+
+@available(OpenSwiftUI_v2_0, *)
+extension View {
+    /// Presents a modal view that covers as much of the screen as possible when binding to a
+    /// Boolean value you provide is true.
+    nonisolated public func fullScreenCover<Content>(
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View where Content: View {
+        self
+    }
+
+    /// Presents a modal view that covers as much of the screen as possible using the binding you
+    /// provide as a data source for the sheet's content.
+    nonisolated public func fullScreenCover<Item, Content>(
+        item: Binding<Item?>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View where Item: Identifiable, Content: View {
+        self
+    }
+}
+
+// MARK: - Presentation configuration
+
+/// Strategies for adapting a presentation to a different size class.
+@available(OpenSwiftUI_v4_0, *)
+public struct PresentationAdaptation: Sendable {
+    enum Storage: Sendable { case automatic, none, popover, sheet, fullScreenCover }
+
+    let storage: Storage
+
+    /// Use the default presentation adaptation.
+    public static var automatic: PresentationAdaptation { .init(storage: .automatic) }
+
+    /// Don't adapt for the size class, if possible.
+    public static var none: PresentationAdaptation { .init(storage: .none) }
+
+    /// Prefer a popover appearance when adapting for size classes.
+    public static var popover: PresentationAdaptation { .init(storage: .popover) }
+
+    /// Prefer a sheet appearance when adapting for size classes.
+    public static var sheet: PresentationAdaptation { .init(storage: .sheet) }
+
+    /// Prefer a full-screen-cover appearance when adapting for size classes.
+    public static var fullScreenCover: PresentationAdaptation { .init(storage: .fullScreenCover) }
+}
+
+@available(OpenSwiftUI_v3_0, *)
+extension View {
+    /// Conditionally prevents interactive dismissal of presentations like popovers, sheets, and
+    /// inspectors.
+    nonisolated public func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View {
+        self
+    }
+}
+
+@available(OpenSwiftUI_v4_0, *)
+extension View {
+    /// Sets the visibility of the drag indicator on top of a sheet.
+    nonisolated public func presentationDragIndicator(_ visibility: Visibility) -> some View {
+        self
+    }
+
+    /// Sets the presentation background of the enclosing sheet using a shape style.
+    nonisolated public func presentationBackground<S>(_ style: S) -> some View where S: ShapeStyle {
+        self
+    }
+
+    /// Sets the presentation background of the enclosing sheet to a custom view.
+    nonisolated public func presentationBackground<V>(
+        alignment: Alignment = .center,
+        @ViewBuilder content: () -> V
+    ) -> some View where V: View {
+        self
+    }
+
+    /// Requests a specific presentation corner radius, when supported.
+    nonisolated public func presentationCornerRadius(_ cornerRadius: CGFloat?) -> some View {
+        self
+    }
+
+    /// Specifies how to adapt a presentation to compact size classes.
+    nonisolated public func presentationCompactAdaptation(_ adaptation: PresentationAdaptation) -> some View {
+        self
+    }
+
+    /// Specifies how to adapt a presentation to horizontally and vertically compact size classes.
+    nonisolated public func presentationCompactAdaptation(
+        horizontal horizontalAdaptation: PresentationAdaptation,
+        vertical verticalAdaptation: PresentationAdaptation
+    ) -> some View {
+        self
+    }
+}
