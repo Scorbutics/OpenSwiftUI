@@ -173,9 +173,15 @@ private struct NavigationBar: View {
     /// How far apart a bar's items are (the oracle: ToolbarItemGroup's two texts, 8 apart).
     static let itemSpacing: CGFloat = 8
 
-    private func row(_ views: [ViewList.View]) -> some View {
+    private func row(_ items: [NavigationBarItems.Item]) -> some View {
         HStack(spacing: Self.itemSpacing) {
-            ForEach(views.indices, id: \.self) { views[$0] }
+            ForEach(items.indices, id: \.self) { index in
+                if items[index].isEmphasized {
+                    items[index].view.fontWeight(.semibold)
+                } else {
+                    items[index].view
+                }
+            }
         }
     }
 }
@@ -184,9 +190,17 @@ private struct NavigationBar: View {
 /// and cancellation items lead, the primary, confirming and destructive ones trail, a principal
 /// item is in the middle; the others are in other bars).
 struct NavigationBarItems {
-    var leading: [ViewList.View] = []
-    var trailing: [ViewList.View] = []
-    var principal: [ViewList.View] = []
+    /// An item, and whether the bar sets it in semibold: a confirming item (the oracle, capture
+    /// 50331892333: ToolbarItemPlacement.confirmationAction's "Item" 36⅓ wide, a primary action's
+    /// 35⅓).
+    struct Item {
+        var view: ViewList.View
+        var isEmphasized = false
+    }
+
+    var leading: [Item] = []
+    var trailing: [Item] = []
+    var principal: [Item] = []
 
     var isEmpty: Bool { leading.isEmpty && trailing.isEmpty && principal.isEmpty }
 
@@ -201,12 +215,14 @@ struct NavigationBarItems {
                 switch item.placement {
                 case .navigation, .cancellationAction, .navigationBarLeading, ._navigationBarLeading,
                      .defaultNavigationBarLeading, ._implicitNavigation:
-                    leading.append(item.view)
-                case .automatic, .primaryAction, .confirmationAction, .destructiveAction,
+                    leading.append(Item(view: item.view))
+                case .confirmationAction:
+                    trailing.append(Item(view: item.view, isEmphasized: true))
+                case .automatic, .primaryAction, .destructiveAction,
                      .navigationBarTrailing, ._navigationBarTrailing:
-                    trailing.append(item.view)
+                    trailing.append(Item(view: item.view))
                 case .principal:
-                    principal.append(item.view)
+                    principal.append(Item(view: item.view))
                 default:
                     break
                 }
