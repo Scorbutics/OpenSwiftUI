@@ -519,6 +519,9 @@ private struct CanvasDisplayList<Symbols>: StatefulRule, AsyncAttribute where Sy
                     environment: $environment
                 )
             }
+            #if !canImport(Darwin)
+            HeadlessCanvasRecording.begin(list)
+            #endif
             _withObservation(attribute: attribute) {
                 $view.syncMainIfReferences { view in
                     view.renderer(&context, size)
@@ -526,8 +529,31 @@ private struct CanvasDisplayList<Symbols>: StatefulRule, AsyncAttribute where Sy
             }
             #if !canImport(Darwin)
             // Off Darwin the render server's display list records nothing (OpenRenderBox draws only
-            // on Apple platforms): the canvas is laid out and draws nothing, as an empty one does.
-            value = DisplayList()
+            // on Apple platforms): what the renderer filled and stroked was recorded as display list
+            // items (GraphicsContext.swift), shown in the canvas's bounds.
+            let recorded = HeadlessCanvasRecording.end(list)
+            guard !recorded.isEmpty else {
+                value = DisplayList()
+                return
+            }
+            let clipped = DisplayList.Item(
+                .effect(.clip(Path(CGRect(origin: .zero, size: lastBounds.size)), FillStyle()), DisplayList(recorded)),
+                frame: CGRect(origin: .zero, size: lastBounds.size),
+                identity: identity,
+                version: version
+            )
+            value = DisplayList(DisplayList.Item(
+                .effect(.identity, DisplayList(clipped)),
+                frame: CGRect(
+                    origin: CGPoint(
+                        x: position.x - containerPosition.x + lastBounds.origin.x,
+                        y: position.y - containerPosition.y + lastBounds.origin.y
+                    ),
+                    size: lastBounds.size
+                ),
+                identity: identity,
+                version: version
+            ))
             return
             #endif
             if !isFlattened {

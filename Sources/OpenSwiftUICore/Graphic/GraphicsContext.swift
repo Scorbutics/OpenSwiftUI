@@ -182,6 +182,12 @@ public struct GraphicsContext {
         fileprivate var blendMode: ORBBlendMode = .normal
         fileprivate var shapeDistance: CGFloat = .nan
         private let ownsState: Bool
+        #if !canImport(Darwin)
+        /// Off Darwin the drawing state records nothing: the transform and clips drawing is under,
+        /// kept here for ``HeadlessCanvasRecording``.
+        var headlessCTM: CGAffineTransform = .identity
+        var headlessClips: [(path: Path, style: FillStyle)] = []
+        #endif
 
         fileprivate init(list: ORBDisplayList, environment: EnvironmentValues) {
             shared = Shared(list: list, environment: environment)
@@ -206,6 +212,10 @@ public struct GraphicsContext {
             }
             self.state = state
             self.ownsState = ownsState
+            #if !canImport(Darwin)
+            headlessCTM = source.headlessCTM
+            headlessClips = source.headlessClips
+            #endif
             if !resetBlending {
                 opacity = source.opacity
                 blendMode = source.blendMode
@@ -778,13 +788,22 @@ public struct GraphicsContext {
     /// draw into the context. Changes that you make don't affect
     /// existing content.
     public var transform: CGAffineTransform {
-        get { storage.state.ctm }
+        get {
+            #if !canImport(Darwin)
+            storage.headlessCTM
+            #else
+            storage.state.ctm
+            #endif
+        }
         set {
             guard transform != newValue else {
                 return
             }
             copyOnWrite()
             storage.state.ctm = newValue
+            #if !canImport(Darwin)
+            storage.headlessCTM = newValue
+            #endif
         }
     }
 
@@ -808,6 +827,9 @@ public struct GraphicsContext {
         }
         copyOnWrite()
         storage.state.scale(x: x, y: y)
+        #if !canImport(Darwin)
+        storage.headlessCTM = CGAffineTransform(scaleX: x, y: y).concatenating(storage.headlessCTM)
+        #endif
     }
 
     /// Moves subsequent drawing operations by an amount in each dimension.
@@ -826,6 +848,9 @@ public struct GraphicsContext {
         }
         copyOnWrite()
         storage.state.translate(x: x, y: y)
+        #if !canImport(Darwin)
+        storage.headlessCTM = CGAffineTransform(translationX: x, y: y).concatenating(storage.headlessCTM)
+        #endif
     }
 
     /// Rotates subsequent drawing operations by an angle.
@@ -843,6 +868,9 @@ public struct GraphicsContext {
         }
         copyOnWrite()
         storage.state.rotate(by: angle.radians)
+        #if !canImport(Darwin)
+        storage.headlessCTM = CGAffineTransform(rotationAngle: angle.radians).concatenating(storage.headlessCTM)
+        #endif
     }
 
     /// Appends the given transform to the context's existing transform.
@@ -859,6 +887,9 @@ public struct GraphicsContext {
         }
         copyOnWrite()
         storage.state.concatenate(matrix)
+        #if !canImport(Darwin)
+        storage.headlessCTM = matrix.concatenating(storage.headlessCTM)
+        #endif
     }
 
     // MARK: - GraphicsContext.ClipOptions
@@ -942,6 +973,16 @@ public struct GraphicsContext {
             // FIXME: Add a enum for mode
             mode: options.contains(.inverse) ? 1 : 0
         )
+        #if !canImport(Darwin)
+        if !options.contains(.inverse) {
+            switch style {
+            case let .fill(fill):
+                storage.headlessClips.append((path.applying(storage.headlessCTM), fill))
+            case let .stroke(stroke):
+                storage.headlessClips.append((path.strokedPath(stroke).applying(storage.headlessCTM), FillStyle()))
+            }
+        }
+        #endif
     }
 
     /// Adds a clip shape that you define in a new layer to the context's array
@@ -2268,6 +2309,11 @@ public struct GraphicsContext {
                 alpha: storage.opacity,
                 blendMode: storage.blendMode
             )
+            #if !canImport(Darwin)
+            if case let .color(color) = shading.storage {
+                recordHeadless(path, style: style, color: color.resolve(in: storage.effectiveEnvironment))
+            }
+            #endif
         }
     }
 
@@ -2922,6 +2968,11 @@ extension GraphicsContext {
                 alpha: storage.opacity,
                 blendMode: storage.blendMode
             )
+            #if !canImport(Darwin)
+            if case let .color(color) = shading {
+                recordHeadless(path, style: style, color: color)
+            }
+            #endif
         }
     }
 
@@ -4197,3 +4248,74 @@ extension ORBFill {
         }
     }
 }
+
+#if !canImport(Darwin)
+// MARK: - Headless recording
+
+/// What a canvas draws, off Darwin: OpenRenderBox's display list records nothing there, so the
+/// fills and strokes a graphics context draws into one are kept here, as display list items in the
+/// list's coordinates, for the canvas that owns the list to show (Canvas.swift).
+package enum HeadlessCanvasRecording {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var items: [ObjectIdentifier: [DisplayList.Item]] = [:]
+
+    /// Starts recording what is drawn into `list`.
+    package static func begin(_ list: ORBDisplayList) {
+        lock.withLock { items[ObjectIdentifier(list)] = [] }
+    }
+
+    /// What was drawn into `list` since `begin`, and stops recording it.
+    package static func end(_ list: ORBDisplayList) -> [DisplayList.Item] {
+        lock.withLock { items.removeValue(forKey: ObjectIdentifier(list)) ?? [] }
+    }
+
+    static func append(_ item: DisplayList.Item, to list: ORBDisplayList) {
+        lock.withLock {
+            guard items[ObjectIdentifier(list)] != nil else { return }
+            items[ObjectIdentifier(list)]!.append(item)
+        }
+    }
+}
+
+extension GraphicsContext {
+    /// A path filled or stroked in a colour, recorded where the context's transform puts it, under
+    /// its clips, at its opacity.
+    fileprivate func recordHeadless(_ path: Path, style: PathDrawingStyle, color: Color.Resolved) {
+        var shape = path
+        var fillStyle = FillStyle()
+        switch style {
+        case let .fill(fill):
+            fillStyle = fill
+        case let .stroke(stroke):
+            shape = path.strokedPath(stroke)
+        }
+        shape = shape.applying(storage.headlessCTM)
+        let bounds = shape.boundingRect
+        guard !bounds.isNull, !bounds.isInfinite else { return }
+        var color = color
+        color.opacity *= storage.opacity
+        // The shape is framed by its bounds, its path in the frame's coordinates (a rectangle or an
+        // ellipse is drawn as its frame); a clip around it is in the list's.
+        let frame = CGRect(x: 0, y: 0, width: max(0, bounds.maxX), height: max(0, bounds.maxY))
+        let version = DisplayList.Version(forUpdate: ())
+        var item = DisplayList.Item(
+            .content(DisplayList.Content(
+                .shape(shape.offsetBy(dx: -bounds.minX, dy: -bounds.minY), _AnyResolvedPaint(color), fillStyle),
+                seed: .init(version)
+            )),
+            frame: bounds,
+            identity: .init(),
+            version: version
+        )
+        for clip in storage.headlessClips.reversed() {
+            item = DisplayList.Item(
+                .effect(.clip(clip.path, clip.style), DisplayList(item)),
+                frame: frame,
+                identity: .init(),
+                version: version
+            )
+        }
+        HeadlessCanvasRecording.append(item, to: storage.shared.list)
+    }
+}
+#endif
