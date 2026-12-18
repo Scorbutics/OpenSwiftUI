@@ -136,6 +136,15 @@ extension View {
     }
 }
 
+@available(OpenSwiftUI_v1_0, *)
+extension View {
+    /// Sets whether to disable autocorrection for this view.
+    @available(*, deprecated, renamed: "autocorrectionDisabled(_:)")
+    nonisolated public func disableAutocorrection(_ disable: Bool?) -> some View {
+        environment(\.autocorrectionDisabled, disable ?? false)
+    }
+}
+
 @available(OpenSwiftUI_v3_0, *)
 extension View {
     /// Sets how often the shift key in the keyboard is automatically enabled.

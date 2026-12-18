@@ -38,6 +38,19 @@ public struct NavigationStack<Data, Root>: View where Root: View {
         self.root = root()
     }
 
+    /// Creates a navigation stack that manages its presented views with a binding to a navigation
+    /// path (WIP: the path is not pushed yet; the stack shows its root).
+    public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) where Data == NavigationPath {
+        self.root = root()
+    }
+
+    /// Creates a navigation stack with homogeneous navigation state that you can control (WIP: the
+    /// data is not pushed yet; the stack shows its root).
+    public init(path: Binding<Data>, @ViewBuilder root: () -> Root)
+        where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
+        self.root = root()
+    }
+
     public var body: some View {
         GeometryReader { proxy in
             NavigationStackLayout(

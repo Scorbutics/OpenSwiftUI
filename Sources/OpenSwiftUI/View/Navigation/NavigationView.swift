@@ -85,6 +85,13 @@ extension View {
         self
     }
 
+    /// Hides the navigation bar for this view (WIP: a bar with no title or items is not drawn
+    /// already; one with them still is).
+    @available(*, deprecated, message: "Use toolbar(.hidden)")
+    nonisolated public func navigationBarHidden(_ hidden: Bool) -> some View {
+        self
+    }
+
     /// Sets the title in the navigation bar for this view (large at the top of a stack, as
     /// `navigationTitle(_:)`).
     @available(*, deprecated, renamed: "navigationTitle(_:)")
