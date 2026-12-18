@@ -207,7 +207,11 @@ struct ListSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: ListMetrics.sectionGap)
+            if section.header.isEmpty {
+                Color.clear.frame(height: ListMetrics.sectionGap)
+            } else {
+                ListSectionHeader(header: section.header)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(section.content.enumerated(), id: \.element.id) { pair in
                     ListRow(
@@ -220,6 +224,38 @@ struct ListSectionView: View {
             .clipShape(RoundedRectangle(cornerRadius: ListMetrics.cornerRadius))
             .padding(.horizontal, ListMetrics.margin)
         }
+    }
+}
+
+/// A section's header, above its card in place of the gap (the oracle, inset grouped: a 39-point
+/// cell whose label, in footnote type, uppercased, in the secondary colour, is 16 from the row's
+/// edge and 17 from the cell's top; a heading).
+struct ListSectionHeader: View {
+    let header: SubviewsCollection
+
+    /// The label's top in the cell, and the cell's height below it (the oracle: 17, and 39 in all).
+    static let top: CGFloat = 17
+    static let bottom: CGFloat = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(header) { $0 }
+        }
+        .font(.footnote)
+        .textCase(.uppercase)
+        .foregroundStyle(.secondary)
+        .padding(.leading, ListMetrics.margin)
+        .padding(.top, Self.top)
+        .padding(.bottom, Self.bottom)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // One element, the whole cell (the oracle: the heading's frame is the header's cell).
+        .contentShape(.accessibility, Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        // Read after the section's rows, as a collection view orders its cells before their
+        // header (the oracle: Section(header:) in a List reads its row, then its header).
+        .accessibilitySortPriority(-1)
+        .padding(.horizontal, ListMetrics.margin)
     }
 }
 
