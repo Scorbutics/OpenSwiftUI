@@ -14,8 +14,14 @@ package import Foundation
 /// included ("SCORE" tracked 0.8 is 4 pt wider on iOS); a word stays shaped whole (its kerning kept),
 /// and a tracked word is set one cluster a fragment, each where tracking puts it.
 ///
+/// Text that runs out of lines (its line limit) or of height (the height offered) keeps the lines that
+/// fit, at least one, and its last line ends in "…" where the text that followed is cut, character by
+/// character, as CoreText truncates a tail (the oracle's CoreDataProbe: a memo offered 365 points and one
+/// line's height is "… 1 in its…", 364.67 wide).
+///
 /// What it does not do yet: break inside a word that is wider than a line (it overflows), kern across
-/// runs, bidirectional reordering, hyphenation, and truncation marks (a line limit drops lines).
+/// runs, bidirectional reordering, hyphenation, and truncation at the head or in the middle (cut at the
+/// tail).
 package struct NonDarwinTextLayout {
     /// A word set in its run's font and attributes, at `x` from the start of its line.
     package struct Fragment {
@@ -23,6 +29,8 @@ package struct NonDarwinTextLayout {
         package var text: String
         package var font: CTFont
         package var attributes: [NSAttributedString.Key: Any]
+        /// Where its text starts in the string, in UTF-16 units.
+        package var location: Int = 0
     }
 
     package struct Line {
@@ -87,6 +95,7 @@ package struct NonDarwinTextLayout {
         _ string: NSAttributedString,
         width maxWidth: CGFloat,
         lineLimit: Int?,
+        height maxHeight: CGFloat = .infinity,
         measure: Measure = .font
     ) {
         var lines = Self.breakLines(string, width: maxWidth, measure: measure)
@@ -101,12 +110,73 @@ package struct NonDarwinTextLayout {
                 lines = narrower
             }
         }
-        let isTruncated = lineLimit.map { $0 > 0 && lines.count > $0 } ?? false
-        if isTruncated, let lineLimit {
-            lines.removeLast(lines.count - lineLimit)
+        var kept = lines.count
+        if let lineLimit, lineLimit > 0 {
+            kept = min(kept, lineLimit)
+        }
+        // The lines whose bottom is within the height, one at least.
+        if maxHeight.isFinite {
+            var bottom: CGFloat = 0
+            var fitting = 0
+            for line in lines.prefix(kept) {
+                bottom += line.height
+                guard bottom <= maxHeight + 0.001 else { break }
+                fitting += 1
+            }
+            kept = min(kept, max(fitting, 1))
+        }
+        let isTruncated = kept < lines.count
+        if isTruncated {
+            let last = lines[kept - 1]
+            lines.removeLast(lines.count - kept + 1)
+            lines.append(Self.truncatedTail(last, in: string, width: maxWidth, measure: measure))
         }
         self.lines = lines
         self.isTruncated = isTruncated
+    }
+
+    /// `line` with the text after it run on, cut where it and an ellipsis fit in `maxWidth`, the
+    /// ellipsis in the font of the text before it.
+    private static func truncatedTail(_ line: Line, in string: NSAttributedString, width maxWidth: CGFloat, measure: Measure) -> Line {
+        guard let start = line.fragments.first?.location, start < string.length else { return line }
+        let rest = string.attributedSubstring(from: NSRange(location: start, length: string.length - start))
+        guard let runOn = breakLines(rest, width: .greatestFiniteMagnitude, measure: measure).first,
+              let first = runOn.fragments.first else { return line }
+        func advance(_ fragment: Fragment, _ text: Substring) -> CGFloat {
+            measure.advance(fragment.font, text) + ((fragment.attributes[.kitTracking] as? CGFloat) ?? 0) * CGFloat(text.count)
+        }
+        var truncated = line
+        truncated.fragments = []
+        truncated.trailingSpace = 0
+        var end: CGFloat = 0
+        var style = first
+        for fragment in runOn.fragments {
+            let ellipsis = advance(fragment, "\u{2026}")
+            let whole = Substring(fragment.text)
+            if fragment.x + advance(fragment, whole) + ellipsis <= maxWidth {
+                truncated.fragments.append(fragment)
+                end = fragment.x + advance(fragment, whole)
+                style = fragment
+                continue
+            }
+            var cut = whole.startIndex
+            while cut < whole.endIndex {
+                let next = whole.index(after: cut)
+                guard fragment.x + advance(fragment, whole[..<next]) + ellipsis <= maxWidth else { break }
+                cut = next
+            }
+            if cut > whole.startIndex {
+                var piece = fragment
+                piece.text = String(whole[..<cut])
+                truncated.fragments.append(piece)
+                end = fragment.x + advance(fragment, whole[..<cut])
+                style = fragment
+            }
+            break
+        }
+        truncated.fragments.append(Fragment(x: end, text: "\u{2026}", font: style.font, attributes: style.attributes))
+        truncated.width = end + advance(style, "\u{2026}")
+        return truncated
     }
 
     /// One word, from one run, on its line.
@@ -152,6 +222,10 @@ package struct NonDarwinTextLayout {
                 measure.advance(font, text) + tracking * CGFloat(text.count)
             }
             let run = text.substring(with: range)
+            /// Where `index` of the run is in the string, in UTF-16 units.
+            func location(_ index: String.Index) -> Int {
+                range.location + run.utf16.distance(from: run.startIndex, to: index)
+            }
             include(font, shift: shift)
             // Words with the whitespace that follows them; a newline ends the line.
             var rest = Substring(run)
@@ -189,7 +263,7 @@ package struct NonDarwinTextLayout {
                     }
                     let piece = word[word.startIndex ..< fitted]
                     let x = lineHasContent ? line.width + pendingSpace : 0
-                    line.fragments.append(Fragment(x: x, text: String(piece), font: font, attributes: attributes))
+                    line.fragments.append(Fragment(x: x, text: String(piece), font: font, attributes: attributes, location: location(piece.startIndex)))
                     line.width = x + advance(piece)
                     lineHasContent = true
                     pendingSpace = 0
@@ -208,7 +282,7 @@ package struct NonDarwinTextLayout {
                 if !word.isEmpty {
                     // One fragment per word, where it was measured: spaces are the gaps between them.
                     if tracking == 0 {
-                        line.fragments.append(Fragment(x: x, text: String(word), font: font, attributes: attributes))
+                        line.fragments.append(Fragment(x: x, text: String(word), font: font, attributes: attributes, location: location(word.startIndex)))
                     } else {
                         // Each cluster where the word, shaped whole, puts it, moved by the tracking before it.
                         var index = word.startIndex
@@ -220,7 +294,8 @@ package struct NonDarwinTextLayout {
                                 x: x + before + tracking * count,
                                 text: String(word[index ..< next]),
                                 font: font,
-                                attributes: attributes
+                                attributes: attributes,
+                                location: location(index)
                             ))
                             index = next
                             count += 1

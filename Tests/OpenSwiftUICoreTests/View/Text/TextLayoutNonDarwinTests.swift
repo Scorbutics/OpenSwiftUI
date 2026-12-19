@@ -47,8 +47,10 @@ struct TextLayoutNonDarwinTests {
         line: { _ in (12, 4, 2) }
     )
 
-    private func layout(_ string: String, width: CGFloat = .greatestFiniteMagnitude, lineLimit: Int? = nil) -> NonDarwinTextLayout {
-        NonDarwinTextLayout(NSAttributedString(string: string), width: width, lineLimit: lineLimit, measure: measure)
+    private func layout(
+        _ string: String, width: CGFloat = .greatestFiniteMagnitude, lineLimit: Int? = nil, height: CGFloat = .infinity
+    ) -> NonDarwinTextLayout {
+        NonDarwinTextLayout(NSAttributedString(string: string), width: width, lineLimit: lineLimit, height: height, measure: measure)
     }
 
     /// Tracking follows every cluster, the last included: "SCORE" tracked 0.8 is 4 pt wider on iOS.
@@ -97,11 +99,25 @@ struct TextLayoutNonDarwinTests {
     }
 
     @Test
-    func lineLimitDropsLines() {
+    func lineLimitDropsLinesAndEndsInAnEllipsis() {
         let text = layout("one two three", width: 40, lineLimit: 2)
-        #expect(text.lines.map(\.width) == [30, 30])
+        #expect(text.lines.map(\.width) == [30, 40])
+        #expect(text.lines[1].fragments.map(\.text) == ["two", "\u{2026}"])
         #expect(text.isTruncated)
         #expect(!layout("one two", width: 40, lineLimit: 2).isTruncated)
+    }
+
+    /// Lines past the height offered are cut, one line kept at least, and the text that followed is cut
+    /// by character where it and the ellipsis fit (the oracle's CoreDataProbe memo: "… 1 in its…").
+    @Test
+    func heightCutsLinesAndTheTailByCharacter() {
+        let text = layout("ab cdefgh", width: 50, height: 20)
+        #expect(text.isTruncated)
+        #expect(text.lines.count == 1)
+        #expect(text.lines[0].fragments.map(\.text) == ["ab", "c", "\u{2026}"])
+        #expect(text.size == CGSize(width: 50, height: 18))
+        #expect(layout("ab cdefgh", width: 50, height: 0).lines.count == 1)
+        #expect(!layout("ab cdefgh", width: 50, height: 36).isTruncated)
     }
 }
 #endif

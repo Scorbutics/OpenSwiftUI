@@ -531,7 +531,10 @@ private extension StyledTextContentView {
             return glyphs
         }
         let storage = scale == 1 ? unscaled : unscaled.scaled(by: scale)
-        let layout = NonDarwinTextLayout(storage, width: width + 0.5, lineLimit: nil)
+        // Cut as it was measured: to its line limit and to its box's height.
+        let layout = NonDarwinTextLayout(
+            storage, width: width + 0.5, lineLimit: text.layoutProperties.lineLimit, height: size.height + 0.5
+        )
         var glyphs: [_HeadlessSnapshot.Glyphs] = []
         var top: CGFloat = 0
         for line in layout.lines {

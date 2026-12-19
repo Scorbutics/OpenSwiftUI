@@ -255,12 +255,14 @@ extension NSAttributedString {
             )
             #else
             let lineWidth = requestedSize.width <= 0 ? .greatestFiniteMagnitude : requestedSize.width
-            var layout = NonDarwinTextLayout(self, width: lineWidth, lineLimit: lineLimit)
+            // Lines past the height offered are cut, as on iOS (a text squeezed in a stack keeps the
+            // lines that fit and ends in an ellipsis).
+            var layout = NonDarwinTextLayout(self, width: lineWidth, lineLimit: lineLimit, height: requestedSize.height)
             // A minimum scale factor shrinks text that does not fit, as NSStringDrawingContext does:
             // the largest scale, down to the minimum, at which it fits the proposal (no line dropped,
             // no word past the width, no line below the height).
             let scale = Self.nonDarwinScale(minScaleFactor: minScaleFactor) { factor in
-                let scaled = factor == 1 ? layout : NonDarwinTextLayout(self.scaled(by: factor), width: lineWidth, lineLimit: lineLimit)
+                let scaled = factor == 1 ? layout : NonDarwinTextLayout(self.scaled(by: factor), width: lineWidth, lineLimit: lineLimit, height: requestedSize.height)
                 let fits = !scaled.isTruncated
                     && scaled.size.width <= requestedSize.width + 0.001
                     && scaled.size.height <= requestedSize.height + 0.001
