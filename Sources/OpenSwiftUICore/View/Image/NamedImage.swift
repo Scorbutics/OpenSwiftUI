@@ -776,6 +776,18 @@ extension Image {
         )
     }
 
+    /// SPI for a UIKit bridge: a system symbol image labelled as UIKit labels a symbol `UIImage`.
+    public init(_uiImageSystemName systemName: String) {
+        self.init(
+            NamedImageProvider(
+                name: systemName,
+                location: .system,
+                label: .uiKitSymbol(systemName),
+                decorative: false
+            )
+        )
+    }
+
     /// SPI for internal clients to access internal system symbols.
     @available(OpenSwiftUI_v2_0, *)
     public init(_internalSystemName systemName: String) {

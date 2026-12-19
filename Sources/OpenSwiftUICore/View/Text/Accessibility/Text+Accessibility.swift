@@ -312,9 +312,12 @@ package enum AccessibilityImageLabel: Equatable {
 
     private class SystemSymbolTextStorage: AnyTextStorage, @unchecked Sendable {
         var symbolName: String
+        /// UIKit's reading of the symbol: its description in lowercase.
+        var lowercased: Bool
 
-        init(symbolName: String) {
+        init(symbolName: String, lowercased: Bool = false) {
             self.symbolName = symbolName
+            self.lowercased = lowercased
         }
 
         override func resolve<T>(
@@ -328,14 +331,14 @@ package enum AccessibilityImageLabel: Equatable {
                 result.append(symbolName, in: environment, with: options)
                 return
             }
-            result.append(description, in: environment, with: options)
+            result.append(lowercased ? description.lowercased() : description, in: environment, with: options)
         }
 
         override func isEqual(to other: AnyTextStorage) -> Bool {
             guard let other = other as? SystemSymbolTextStorage else {
                 return false
             }
-            return symbolName == other.symbolName
+            return symbolName == other.symbolName && lowercased == other.lowercased
         }
     }
 
@@ -346,6 +349,13 @@ package enum AccessibilityImageLabel: Equatable {
         case let .systemSymbol(string):
             Text(anyTextStorage: SystemSymbolTextStorage(symbolName: string))
         }
+    }
+
+    /// A system symbol as UIKit labels its `UIImage`: the symbol's description in lowercase (the
+    /// oracle: `Image(uiImage: UIImage(systemName: "star"))` reads "favorite", `Image(systemName:)`
+    /// "Favorite"; capture 50498880821, LabProbes.UIKitProbe).
+    package static func uiKitSymbol(_ name: String) -> AccessibilityImageLabel {
+        .text(Text(anyTextStorage: SystemSymbolTextStorage(symbolName: name, lowercased: true)))
     }
 }
 
