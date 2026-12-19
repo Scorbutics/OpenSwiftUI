@@ -6,7 +6,7 @@
 //  Status: Complete
 //  ID: 5BC40379787EC8BFAE898D075045DC37 (SwiftUICore)
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 @_spiOnly public import QuartzCore
 
 // MARK: - CAHostingLayer

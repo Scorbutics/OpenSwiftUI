@@ -5,7 +5,7 @@
 //  Audited for 6.5.4
 //  Status: Complte
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 
 package import CoreText
 import Foundation

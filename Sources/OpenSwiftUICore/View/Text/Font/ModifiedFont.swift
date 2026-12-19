@@ -7,7 +7,7 @@
 //  ID: 25811D44B7BE5E768C1CBA33158F398B (SwiftUICore)
 
 public import Foundation
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 package import CoreText
 #endif
 #if canImport(CoreFoundation)
@@ -264,7 +264,7 @@ extension Font {
     public struct Width: Hashable, Sendable {
         public var value: CGFloat
 
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         public static let compressed: Font.Width = .init(kCTFontWidthCompressed)
         public static let condensed: Font.Width = .init(kCTFontWidthCondensed)
         public static let standard: Font.Width = .init(kCTFontWidthStandard)
@@ -351,7 +351,7 @@ extension Font {
 
     package struct BoldModifier: StaticFontModifier {
         package static func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             descriptor = CTFontDescriptorCreateCopyWithSymbolicTraits(
                 descriptor,
                 .boldTrait,
@@ -369,7 +369,7 @@ extension Font {
 
     package struct ItalicModifier: StaticFontModifier {
         package static func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             descriptor = CTFontDescriptorCreateCopyWithSymbolicTraits(
                 descriptor,
                 .italicTrait,
@@ -383,7 +383,7 @@ extension Font {
 
     package struct MonospacedModifier: StaticFontModifier {
         package static func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             if let monospacedDescriptor = CTFontDescriptorCreateCopyWithSymbolicTraits(
                 descriptor,
                 .monoSpaceTrait,
@@ -421,7 +421,7 @@ extension Font {
 
     package struct MonospacedDigitModifier: StaticFontModifier {
         package static func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             guard !context.shouldRedactContent else {
                 return
             }
@@ -440,7 +440,7 @@ extension Font {
         package let design: Font.Design
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             var traits = CTFontDescriptorCopyAttribute(
                 descriptor,
                 kCTFontTraitsAttribute
@@ -460,7 +460,7 @@ extension Font {
         package var leading: Font.Leading
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             let value: CTFontSymbolicTraits
             let mask: CTFontSymbolicTraits
             switch leading {
@@ -490,7 +490,7 @@ extension Font {
         package var selector: Int
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             guard !context.shouldRedactContent else {
                 return
             }
@@ -509,7 +509,7 @@ extension Font {
         package var settings: [String]
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             guard !context.shouldRedactContent else {
                 return
             }
@@ -528,7 +528,7 @@ extension Font {
         package var features: [CFDictionary]
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             guard !context.shouldRedactContent else {
                 return
             }
@@ -547,7 +547,7 @@ extension Font {
         package var weight: Font.Weight
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             guard !context.shouldRedactContent else {
                 return
             }
@@ -595,7 +595,7 @@ extension Font {
         package var width: CGFloat
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             if CTFontDescriptorIsSystemUIFont(descriptor) {
                 descriptor = CTFontDescriptorCreateCopyWithAttributes(
                     descriptor,
@@ -637,7 +637,7 @@ extension Font {
         package var alternative: Font._StylisticAlternative
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             guard !context.shouldRedactContent else {
                 return
             }
@@ -657,7 +657,7 @@ extension Font {
         package var value: CGFloat
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             guard !context.shouldRedactContent else {
                 return
             }
@@ -676,7 +676,7 @@ extension Font {
         package var grade: Int
 
         package func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             guard !context.shouldRedactContent else {
                 return
             }

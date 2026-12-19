@@ -8,7 +8,7 @@
 //  they change nothing drawn (motu oracle, capture 50331892333, ApiCases View.keyboardType(_:),
 //  View.textContentType(_:), View.autocapitalization(_:): the field laid out as without them).
 
-#if !canImport(UIKit)
+#if !(canImport(UIKit) && canImport(Darwin))
 public import OpenSwiftUICore
 
 /// The type of keyboard to display for a given text-based view.

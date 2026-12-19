@@ -8,7 +8,7 @@
 
 package import Foundation
 package import UIFoundation_Private
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 import CoreText
 #endif
 
@@ -345,7 +345,7 @@ extension Text {
         var encapsulation: Text.Encapsulation?
         var speech: AccessibilitySpeechAttributes?
         package var accessibility: AccessibilityTextAttributes?
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         var glyphInfo: CTGlyphInfo?
         #endif
         var shadow: TextShadowModifier?

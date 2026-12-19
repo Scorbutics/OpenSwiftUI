@@ -5,7 +5,7 @@
 //  Audited for 6.5.4
 //  Status: Complete
 
-#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+#if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
 public import OpenSwiftUICore
 import OpenRenderBoxShims
 

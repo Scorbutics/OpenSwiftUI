@@ -13,7 +13,7 @@ import CoreGraphics
 #if OPENSWIFTUI_LINK_COREMATERIAL
 import CoreMaterial
 #endif
-#if os(visionOS) && canImport(QuartzCore)
+#if os(visionOS) && (canImport(QuartzCore) && canImport(Darwin))
 import QuartzCore_Private
 #endif
 
@@ -285,7 +285,7 @@ private struct CoreMaterialCache {
         guard !filters.isEmpty else { return [] }
         let backdrop = BackdropEffect(scale: scale, color: .clear, filters: filters)
         let layer = AnyMaterialLayer(content: .backdrop(backdrop))
-        #if os(visionOS) && canImport(QuartzCore)
+        #if os(visionOS) && (canImport(QuartzCore) && canImport(Darwin))
         if material.flags.contains(.isVisionEnabled),
            !material.flags.contains(.noTransparentBlur),
            !material.flags.contains(.noBlur) {
@@ -311,7 +311,7 @@ private struct CoreMaterialCache {
     func loadEffects(style: ContentStyle.MaterialStyle) -> [DisplayList.Effect] {
         let description = style.coreMaterialDescription
         var effects: [DisplayList.Effect] = []
-        #if os(visionOS) && canImport(QuartzCore)
+        #if os(visionOS) && (canImport(QuartzCore) && canImport(Darwin))
         if let effect = loadBlendModeEffect(description) {
             effects.append(effect)
         }
@@ -373,7 +373,7 @@ private struct CoreMaterialCache {
         return Color.Resolved(linearWhite: 1, opacity: Float(alpha))
     }
 
-    #if os(visionOS) && canImport(QuartzCore)
+    #if os(visionOS) && (canImport(QuartzCore) && canImport(Darwin))
     func loadBlendModeEffect(_ description: [String: Any]) -> DisplayList.Effect? {
         let filter = description["compositingFilter"] as? [String: Any]
         let type = description["compositingFilter"] as? String ?? filter?["type"] as? String

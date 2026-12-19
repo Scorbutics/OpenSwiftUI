@@ -82,7 +82,7 @@ extension DisplayList.ViewUpdater {
         }
 
         mutating func clearAsyncValues() {
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             for (layerID, asyncValueArray) in asyncValues {
                 // Recover CALayer from ObjectIdentifier — the layer must still be alive
                 // since ViewCache holds strong refs to views containing these layers.
@@ -138,7 +138,7 @@ extension DisplayList.ViewUpdater {
         }
 
         mutating func commitAsyncValues(targetTimestamp: Time?) {
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             guard !pendingAsyncValues.isEmpty || !pendingAsyncUpdates.isEmpty else {
                 return
             }
@@ -303,7 +303,7 @@ extension DisplayList.ViewUpdater {
                     reverseMap.removeValue(forKey: unsafeBitCast(oldView, to: OpaquePointer.self))
                     platform.removeFromSuperview(oldView)
                     reverseMap[unsafeBitCast(info.view, to: OpaquePointer.self)] = key
-                    #if canImport(QuartzCore)
+                    #if (canImport(QuartzCore) && canImport(Darwin))
                     if index.archiveIdentity == .none, item.identity != .none {
                         info.layer.displayListID = item.identity
                     }
@@ -332,7 +332,7 @@ extension DisplayList.ViewUpdater {
                     map.removeValue(forKey: oldKey)
                 }
                 reverseMap[viewPointer] = key
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 if index.archiveIdentity == .none, item.identity != .none {
                     info.layer.displayListID = item.identity
                 }
@@ -496,7 +496,7 @@ extension DisplayList.ViewUpdater {
     }
 }
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 import OpenSwiftUI_SPI
 package import QuartzCore
 

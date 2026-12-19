@@ -14,7 +14,7 @@ import UIFoundation_Private
 
 // MARK: - ColorShapeLayer
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 private final class ColorShapeLayer: CAShapeLayer {
     override init() {
         super.init()
@@ -114,7 +114,7 @@ struct ShapeLayerHelper: ResolvedPaintVisitor {
             return
         }
 
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         layer.allowsEdgeAntialiasing = style.isAntialiased
         if case let .rect(rect, radius, cornerStyle) = shapeType {
             switch paintType {
@@ -209,7 +209,7 @@ struct ShapeLayerHelper: ResolvedPaintVisitor {
         #endif
     }
 
-    #if canImport(QuartzCore)
+    #if (canImport(QuartzCore) && canImport(Darwin))
     @inline(__always)
     private func updateGradient(
         _ gradient: ResolvedGradient,
@@ -231,7 +231,7 @@ struct ShapeLayerHelper: ResolvedPaintVisitor {
         layerType: CALayer.Type,
         contentsScale: CGFloat
     ) -> CGRect {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         if layerType == ColorShapeLayer.self {
             return CGRect(origin: .zero, size: size)
         }
@@ -240,7 +240,7 @@ struct ShapeLayerHelper: ResolvedPaintVisitor {
         if bounds.isNull {
             bounds = .zero
         }
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         if layerType == PaintShapeLayer.self {
             bounds.roundCoordinatesToNearestOrUp(toMultipleOf: 1 / contentsScale)
         }
@@ -336,7 +336,7 @@ private func contentLayerType(
     _ paintType: PaintType,
     mayClip: Bool
 ) -> CALayer.Type {
-    #if canImport(QuartzCore)
+    #if (canImport(QuartzCore) && canImport(Darwin))
     switch (shapeType, paintType) {
     case (.empty, _), (.rect, .color), (.rectBorder, .color):
         return CALayer.self
@@ -354,7 +354,7 @@ private func contentLayerType(
 
 // MARK: - Content Updates
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 private func updateContent(
     layer: CALayer,
     color: Color.Resolved,
@@ -445,7 +445,7 @@ struct ShapeLayerShadowHelper: ResolvedPaintVisitor {
     var updateShape: Bool
 
     mutating func visitPaint<P>(_ paint: P) where P: ResolvedPaint {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         let shapeType = ShapeType(path)
         let paintType = PaintType(paint)
         switch (shapeType, paintType) {
@@ -518,7 +518,7 @@ struct ShapeLayerShadowHelper: ResolvedPaintVisitor {
 
 // MARK: - Shadow Updates
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 private func updateShadow(
     platform: DisplayList.ViewUpdater.Platform,
     layer: CALayer,
@@ -587,7 +587,7 @@ private struct ShapeLayerAsyncHelper: ResolvedPaintVisitor {
         guard let newPaint = new.pointee.paint.as(type: P.self) else {
             return
         }
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         let oldPaintType = PaintType(paint)
         let newPaintType = PaintType(newPaint)
         switch (ShapeType(old.pointee.path), ShapeType(new.pointee.path)) {
@@ -689,7 +689,7 @@ private struct ShapeLayerAsyncHelper: ResolvedPaintVisitor {
         #endif
     }
 
-    #if canImport(QuartzCore)
+    #if (canImport(QuartzCore) && canImport(Darwin))
     @inline(__always)
     private func updatePath(from oldPath: Path, to newPath: Path) {
         let oldOrigin = old.pointee.origin
@@ -707,7 +707,7 @@ private struct ShapeLayerAsyncHelper: ResolvedPaintVisitor {
 
 // MARK: - Gradient Content Async Update
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 private func updateContentAsync(
     layer: inout DisplayList.ViewUpdater.AsyncLayer,
     oldSize: CGSize,

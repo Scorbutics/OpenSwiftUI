@@ -14,7 +14,7 @@ import OpenSwiftUI_SPI
 
 extension DisplayList.ViewUpdater.Platform {
     package func viewLayer(_ view: AnyObject) -> CALayer {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewLayer(system: viewSystem, view: view)
         #else
         _openSwiftUIPlatformUnimplementedFailure()
@@ -23,7 +23,7 @@ extension DisplayList.ViewUpdater.Platform {
 
     @inline(__always)
     func subviews(_ view: AnyObject) -> [AnyObject] {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewSubviews(system: viewSystem, view: view) as [AnyObject]
         #else
         _openSwiftUIPlatformUnimplementedFailure()
@@ -32,7 +32,7 @@ extension DisplayList.ViewUpdater.Platform {
 
     @inline(__always)
     func removeFromSuperview(_ view: AnyObject) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewRemoveFromSuperview(system: viewSystem, view: view)
         #else
         _openSwiftUIPlatformUnimplementedFailure()
@@ -41,7 +41,7 @@ extension DisplayList.ViewUpdater.Platform {
 
     @inline(__always)
     func addSubview(_ child: AnyObject, to parent: AnyObject, at index: Int) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewAddSubview(
             system: viewSystem,
             parent: parent,
@@ -55,7 +55,7 @@ extension DisplayList.ViewUpdater.Platform {
 
     @inline(__always)
     func setFrame(_ frame: CGRect, of view: AnyObject) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewSetFrame(system: viewSystem, view: view, frame: frame)
         #else
         _openSwiftUIPlatformUnimplementedFailure()
@@ -64,7 +64,7 @@ extension DisplayList.ViewUpdater.Platform {
 
     @inline(__always)
     func frame(of view: AnyObject) -> CGRect? {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewGetFrame(system: viewSystem, view: view)
         #else
         _openSwiftUIPlatformUnimplementedFailure()
@@ -82,7 +82,7 @@ extension DisplayList.ViewUpdater.Platform {
 
     @inline(__always)
     func maskView(_ view: AnyObject) -> AnyObject? {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewMaskView(system: viewSystem, view: view) as AnyObject?
         #else
         _openSwiftUIPlatformUnimplementedFailure()
@@ -91,7 +91,7 @@ extension DisplayList.ViewUpdater.Platform {
 
     @inline(__always)
     func setClipsToBounds(_ clips: Bool, of view: AnyObject, onLayer: Bool) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewSetClipsToBounds(
             system: viewSystem,
             view: view,
@@ -113,7 +113,7 @@ extension DisplayList.ViewUpdater.Platform {
         position: CGPoint,
         bounds: CGRect
     ) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewSetGeometry(
             system: viewSystem,
             view: view,
@@ -131,7 +131,7 @@ extension DisplayList.ViewUpdater.Platform {
 
     @inline(__always)
     func setMaskGeometry(of view: AnyObject, bounds: CGRect) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         CoreViewSetMaskGeometry(system: viewSystem, view: view, bounds: bounds)
         #else
         _openSwiftUIPlatformUnimplementedWarning()
@@ -157,7 +157,7 @@ extension DisplayList.ViewUpdater.Platform {
     }
 
     func setShadow(_ shadow: ResolvedShadowStyle?, layer: CALayer) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         if let shadow {
             if viewSystem != .caLayer, let delegate = layer.delegate {
                 let view = delegate as AnyObject
@@ -212,7 +212,7 @@ extension DisplayList.GraphicsRenderer {
         size: CGSize,
         update: Bool
     ) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         if let layer = CoreViewSpeculativeLayer(view: view) {
             drawPlatformLayer(layer, in: ctx, size: size, update: update)
         } else if isAppKitBased() {
@@ -223,7 +223,7 @@ extension DisplayList.GraphicsRenderer {
         #endif
     }
 
-    #if canImport(QuartzCore)
+    #if (canImport(QuartzCore) && canImport(Darwin))
     private func drawAppKitView(
         _ view: AnyObject,
         in ctx: GraphicsContext,

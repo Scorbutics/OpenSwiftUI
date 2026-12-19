@@ -10,7 +10,7 @@ package import Foundation
 package import OpenCoreGraphicsShims
 import OpenRenderBoxShims
 import OpenSwiftUI_SPI
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 import QuartzCore_Private
 #endif
 
@@ -265,7 +265,7 @@ extension DisplayList {
                     case let .blendMode(blendMode):
                         subCtx.blendMode = blendMode
                     case let .caFilter(filter):
-                        #if canImport(QuartzCore)
+                        #if (canImport(QuartzCore) && canImport(Darwin))
                         if filter is CAFilter {
                             subCtx.blendMode = .normal
                         }

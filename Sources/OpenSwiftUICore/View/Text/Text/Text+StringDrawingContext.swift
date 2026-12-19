@@ -339,7 +339,7 @@ extension TextDrawingContext {
 @available(*, unavailable)
 extension NSAttributedString.Metrics: Sendable {}
 
-#if !canImport(CoreText)
+#if !(canImport(CoreText) && canImport(Darwin))
 extension NSAttributedString {
     /// The scale text is drawn at: 1 when it fits (or may not shrink), else the largest factor from
     /// `minScaleFactor` up at which `layout` says it fits, else `minScaleFactor`.

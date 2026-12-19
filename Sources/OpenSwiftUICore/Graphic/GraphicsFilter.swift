@@ -7,7 +7,7 @@
 
 package import OpenCoreGraphicsShims
 import OpenQuartzCoreShims
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 import QuartzCore_Private
 #endif
 
@@ -135,7 +135,7 @@ package enum GraphicsBlendMode: Equatable {
         case let .caFilter(filter):
             return filter
         case let .blendMode(mode):
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             return ORBBlendModeGetCompositingFilter(
                 ORBBlendMode(mode),
                 compositingGroup: compositingGroup

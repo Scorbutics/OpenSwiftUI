@@ -6,7 +6,7 @@
 //  Status: Complete
 //  ID: 005A2BB2D44F4D559B7E508DC5B95FFB (SwiftUI)
 
-#if canImport(UIKit)
+#if (canImport(UIKit) && canImport(Darwin))
 import COpenSwiftUI
 @_spi(_)
 @_spi(ClarityBoard)

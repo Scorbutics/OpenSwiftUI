@@ -8,7 +8,7 @@
 @_spiOnly public import OpenRenderBoxShims
 public import OpenCoreGraphicsShims
 public import OpenQuartzCoreShims
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 import QuartzCore_Private
 #endif
 import OpenSwiftUI_SPI

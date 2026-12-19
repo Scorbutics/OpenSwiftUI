@@ -7,7 +7,7 @@
 //  ID: A1A6E08ED7787270EADAD2AE750791A9 (SwiftUICore)
 
 public import Foundation
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 public import CoreText
 #endif
 

@@ -6,7 +6,7 @@
 //  Status: WIP
 
 public import Foundation
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 public import CoreText
 #endif
 @_spiOnly

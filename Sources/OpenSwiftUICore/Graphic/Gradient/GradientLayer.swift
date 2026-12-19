@@ -6,7 +6,7 @@
 //  Status: Complete
 //  ID: 8B2FB22698072A829ADC7249F8726FC8 (SwiftUICore)
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 
 import Foundation
 import OpenSwiftUI_SPI

@@ -238,7 +238,7 @@ extension AccessibilityChildBehavior {
         properties.traits[.isLabel] = nil
         properties.automationVisibility = nil
         properties.textLayoutProperties = nil
-        #if canImport(UIKit)
+        #if (canImport(UIKit) && canImport(Darwin))
         properties.uiKitBridgedInteraction = nil
         #endif
         return properties

@@ -12,7 +12,7 @@ import COpenSwiftUI
 @_spi(Private)
 public import OpenSwiftUICore
 
-#if canImport(CoreTransferable)
+#if (canImport(CoreTransferable) && canImport(Darwin))
 import CoreTransferable
 #endif
 

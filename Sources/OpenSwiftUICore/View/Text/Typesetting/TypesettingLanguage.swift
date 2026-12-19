@@ -230,7 +230,7 @@ extension TypesettingLanguage {
         case .automatic:
             return .none
         case .contentAware:
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             if let content,
                let identifier = CTFontCopyTallestTextStyleLanguageForString(
                    content() as CFString
@@ -305,7 +305,7 @@ struct LanguageFontModifier: FontModifier {
         descriptor: inout CTFontDescriptor,
         in context: Font.Context
     ) {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         guard CTFontDescriptorCopyAttribute(
             descriptor,
             kCTFontDescriptorLanguageAttribute

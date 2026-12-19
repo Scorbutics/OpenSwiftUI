@@ -5,7 +5,7 @@
 //  Audited for 6.0.87
 //  Status: Complete
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 public import QuartzCore
 #else
 public import Foundation
@@ -53,7 +53,7 @@ public struct Time: Equatable, Hashable, Comparable {
         // The implementation result of ProcessInfo().systemUptime and CACurrentMediaTime() is the same on Darwin platforms.
         // Both of them is using `mach_absolute_time` under the hood for Darwin platforms.
         // On non-Darwin platforms, `CACurrentMediaTime` is not available. But `ProcessInfo.systemUptime` is available.
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         Time(seconds: CACurrentMediaTime())
         #else
         Time(seconds: ProcessInfo.processInfo.systemUptime)

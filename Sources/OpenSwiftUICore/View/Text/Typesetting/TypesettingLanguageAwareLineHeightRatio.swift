@@ -5,7 +5,7 @@
 //  Audited for 6.5.4
 //  Status: Complete
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 import CoreText_Private
 #endif
 
@@ -116,7 +116,7 @@ struct LanguageAwareLineHeightRatioFontModifier: FontModifier {
         descriptor: inout CTFontDescriptor,
         in context: Font.Context
     ) {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         descriptor = CTFontDescriptorCreateCopyWithAttributes(
             descriptor,
             [

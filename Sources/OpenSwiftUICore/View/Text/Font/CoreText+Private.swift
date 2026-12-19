@@ -2,7 +2,7 @@
 //  CoreText+Private.swift
 //  OpenSwiftUICore
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 package import CoreText
 package import CoreText_Private
 import CoreFoundation

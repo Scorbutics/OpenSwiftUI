@@ -162,7 +162,7 @@ package struct PlatformViewTestProperties: OptionSet {
     package static let remoteEffectAuxiliaryView: PlatformViewTestProperties = .init(rawValue: 1 << 0)
 }
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 import OpenSwiftUI_SPI
 package import QuartzCore
 

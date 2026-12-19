@@ -7,7 +7,7 @@
 //  destination changes nothing that is drawn or laid out.
 
 public import Foundation
-#if canImport(UniformTypeIdentifiers)
+#if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
 public import UniformTypeIdentifiers
 #endif
 
@@ -32,7 +32,7 @@ public struct DropInfo {
     @available(*, deprecated, message: "Provide `UTType`s as the `types` instead.")
     public func hasItemsConforming(to types: [String]) -> Bool { false }
 
-    #if canImport(UniformTypeIdentifiers)
+    #if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
     public func hasItemsConforming(to contentTypes: [UTType]) -> Bool { false }
     #endif
 
@@ -114,7 +114,7 @@ extension View {
         self
     }
 
-    #if canImport(UniformTypeIdentifiers)
+    #if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
     nonisolated public func onDrop(of supportedContentTypes: [UTType], delegate: any DropDelegate) -> some View {
         self
     }

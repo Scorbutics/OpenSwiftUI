@@ -6,7 +6,7 @@
 //  Status: Complete
 //  ID: C17A136ED11B3E0D21D21D182F3B80B2 (SwiftUICore)
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 public import CoreText
 #else
 public import CoreFoundation
@@ -141,7 +141,7 @@ extension FontDefinition {
         textStyle: Font.TextStyle?,
         in context: Font.Context
     ) -> CTFontDescriptor {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         let newSize: CGFloat
         if _SemanticFeature_v2.isEnabled, let textStyle {
             newSize = round(Font.scaleFactor(textStyle: textStyle, in: .init(context.sizeCategory)) * size)
@@ -172,7 +172,7 @@ extension FontDefinition {
         weight: Font.Weight?,
         in context: Font.Context
     ) -> CTFontDescriptor {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         CTFontDescriptor.fontDescriptor(
             textStyle: textStyle,
             design: design,
@@ -193,7 +193,7 @@ extension FontDefinition {
         weight: Font.Weight?,
         in context: Font.Context
     ) -> Font.ResolvedTraits {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         Font.ResolvedTraits(
             textStyle: .init(value: textStyle),
             weight: weight,
@@ -212,7 +212,7 @@ extension FontDefinition {
         weight: Font.Weight,
         in context: Font.Context
     ) -> CTFontDescriptor {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         CTFontDescriptor.fontDescriptor(
             size: size,
             design: design,
@@ -241,7 +241,7 @@ extension FontDefinition {
     @_spi(Private)
     @available(OpenSwiftUI_v5_0, *)
     public static func resolveFont(_ font: CTFont) -> CTFontDescriptor {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         CTFontCopyFontDescriptor(font)
         #else
         _openSwiftUIPlatformUnimplementedFailure()
@@ -251,7 +251,7 @@ extension FontDefinition {
     @_spi(Private)
     @available(OpenSwiftUI_v5_0, *)
     public static func resolveFontInfo(_ font: CTFont) -> Font.ResolvedTraits {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         Font.ResolvedTraits(
             pointSize: font.pointSize,
             weight: font.weight
@@ -275,7 +275,7 @@ public enum DefaultFontDefinition: FontDefinition {
         weight: Font.Weight?,
         in context: Font.Context
     ) -> CTFontDescriptor {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         CTFontDescriptor.fontDescriptor(
             textStyle: textStyle.ctTextStyle,
             design: design?.ctFontDesign,
@@ -301,7 +301,7 @@ public enum DefaultFontDefinition: FontDefinition {
         weight: Font.Weight?,
         in context: Font.Context
     ) -> CTFontDescriptor {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         CTFontDescriptor.fontDescriptor(
             size: size,
             design: design?.ctFontDesign ?? kCTFontUIFontDesignDefault,

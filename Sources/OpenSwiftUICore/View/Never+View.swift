@@ -7,13 +7,13 @@
 
 // MARK: - Never + View
 
-#if canImport(CoreTransferable)
+#if (canImport(CoreTransferable) && canImport(Darwin))
 public import CoreTransferable
 #endif
 
 @available(OpenSwiftUI_v1_0, *)
 extension Never: View {
-    #if !canImport(CoreTransferable)
+    #if !(canImport(CoreTransferable) && canImport(Darwin))
     public typealias Body = Never
 
     public var body: Never { self }

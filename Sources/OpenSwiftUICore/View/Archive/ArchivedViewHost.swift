@@ -7,7 +7,7 @@
 
 public import Foundation
 public import OpenCoreGraphicsShims
-#if canImport(UniformTypeIdentifiers)
+#if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
 public import UniformTypeIdentifiers
 #endif
 
@@ -22,7 +22,7 @@ public protocol _ArchivedViewHostDelegate {
 
     mutating func filteredImage(_ image: CGImage) throws -> CGImage
 
-    #if canImport(UniformTypeIdentifiers)
+    #if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
     func preferredImageType(for image: CGImage) -> UTType?
     #endif
 }
@@ -76,7 +76,7 @@ extension _ArchivedViewHostDelegate {
         image
     }
 
-    #if canImport(UniformTypeIdentifiers)
+    #if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
     public func preferredImageType(for image: CGImage) -> UTType? {
         nil
     }
@@ -90,7 +90,7 @@ package protocol AnyArchivedViewHost {
 
     func filteredImage(_ image: CGImage) throws -> CGImage
 
-    #if canImport(UniformTypeIdentifiers)
+    #if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
     var allowedImageTypes: Set<UTType> { get }
 
     func imageType(for image: CGImage) -> UTType?

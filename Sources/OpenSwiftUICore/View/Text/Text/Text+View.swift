@@ -12,7 +12,7 @@ public import OpenCoreGraphicsShims
 package import OpenRenderBoxShims
 import OpenSwiftUI_SPI
 import UIFoundation_Private
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 package import CoreText
 #endif
 
@@ -535,7 +535,7 @@ extension TextLayoutProperties: ProtobufMessage {
     }
 }
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 extension NSAttributedString {
     static let oversizedScalars: CharacterSet = {
         guard let characterSet = CTFontCopySystemUIFontExcessiveLineHeightCharacterSet() else {

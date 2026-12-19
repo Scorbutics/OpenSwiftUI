@@ -6,7 +6,7 @@
 //  Status: Complete
 //  ID: 7137BB7EE57FAC34F81DC437C151F7AB (SwiftUI)
 
-#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+#if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
 
 public import OpenSwiftUICore
 import COpenSwiftUI

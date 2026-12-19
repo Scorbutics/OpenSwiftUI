@@ -100,7 +100,7 @@ extension Text.Sizing {
                 margins = .zero
             }
         case .adjustsForOversizedCharacters:
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             margins = attributedString.oversizedDrawingMargin(from: NSAttributedString.oversizedScalarsWithoutEmoji)
             margins.round(.up, toMultipleOf: layoutProperties.pixelLength)
             #else

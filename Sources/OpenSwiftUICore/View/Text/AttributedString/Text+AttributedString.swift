@@ -7,7 +7,7 @@
 //  ID: 9E031884FB9C9CDFD774AD0758E0F537 (SwiftUICore)
 
 public import Foundation
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 public import CoreText
 #endif
 #if canImport(Accessibility)
@@ -244,7 +244,7 @@ extension AttributeScopes {
         /// A property for accessing a baseline offset attribute.
         public let baselineOffset: BaselineOffsetAttribute
 
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         @_spi(Private)
         @available(OpenSwiftUI_v4_0, *)
         public let glyphInfo: GlyphInfoAttribute
@@ -262,7 +262,7 @@ extension AttributeScopes {
 
         package let fontModifiers: FontModifiersAttribute
 
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         @_spi(Private)
         @available(OpenSwiftUI_v6_0, *)
         public let adaptiveImageGlyph: AdaptiveImageGlyphAttribute
@@ -374,7 +374,7 @@ extension AttributeScopes.OpenSwiftUIAttributes {
         public static let name: String = "OpenSwiftUI.BaselineOffset"
     }
 
-    #if canImport(CoreText)
+    #if (canImport(CoreText) && canImport(Darwin))
     @_spi(Private)
     @available(OpenSwiftUI_v4_0, *)
     public enum GlyphInfoAttribute: AttributedStringKey {
@@ -411,7 +411,7 @@ extension AttributeScopes.OpenSwiftUIAttributes {
         package static let name: String = "OpenSwiftUI.FontModifiers"
     }
 
-    #if canImport(CoreText)
+    #if (canImport(CoreText) && canImport(Darwin))
     @_spi(Private)
     @available(OpenSwiftUI_v6_0, *)
     @frozen
@@ -495,7 +495,7 @@ extension AttributeScopes.OpenSwiftUIAttributes {
     }
 }
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 @_spi(Private)
 @available(*, unavailable)
 extension AttributeScopes.OpenSwiftUIAttributes.GlyphInfoAttribute: Sendable {}
@@ -535,7 +535,7 @@ extension AttributedString {
 extension AttributedString {
     package var isStyled: Bool {
         runs.contains { run in
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             let hasAdaptiveImageGlyph = run.adaptiveImageGlyph != nil
             #endif
             if run.font != nil {
@@ -586,7 +586,7 @@ extension AttributedString {
             if run.link != nil {
                 return true
             }
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             if hasAdaptiveImageGlyph {
                 return true
             }
@@ -757,7 +757,7 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any {
             self[baselineOffsetKey] = nil
         }
 
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         let glyphInfoKey = NSAttributedString.Key(AttributeScopes.OpenSwiftUIAttributes.GlyphInfoAttribute.name)
         if let glyphInfo = self[glyphInfoKey],
            CFGetTypeID(glyphInfo as AnyObject) == CTGlyphInfoGetTypeID() {
@@ -816,7 +816,7 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any {
             }
         }
 
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         let adaptiveImageGlyphKey = NSAttributedString.Key(AttributeScopes.OpenSwiftUIAttributes.AdaptiveImageGlyphAttribute.name)
         if let adaptiveImageGlyph = self[adaptiveImageGlyphKey] as? AttributedString.AdaptiveImageGlyph {
             style.adaptiveImageGlyph = adaptiveImageGlyph

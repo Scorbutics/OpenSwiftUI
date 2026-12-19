@@ -7,14 +7,14 @@
 
 import OpenSwiftUICore
 
-#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+#if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
 extension OpenSwiftUI.View {
     @available(*, deprecated, message: "Use the OpenSwiftUI #Preview macro or PreviewProvider instead.")
     public func _previewVC() -> NSViewController {
         OpenSwiftUI.NSHostingController(rootView: self)
     }
 }
-#elseif canImport(UIKit)
+#elseif (canImport(UIKit) && canImport(Darwin))
 extension OpenSwiftUI.View {
     @available(*, deprecated, message: "Use the OpenSwiftUI #Preview macro or PreviewProvider instead.")
     public func _previewVC() -> UIViewController {

@@ -7,7 +7,7 @@
 //  ID: 5BCCF82F8606CD0B3127FDEEA7C13601 (SwiftUICore)
 
 public import Foundation
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 import QuartzCore
 #endif
 import OpenAttributeGraphShims

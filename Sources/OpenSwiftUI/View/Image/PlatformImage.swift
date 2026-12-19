@@ -2,9 +2,9 @@
 //  PlatformImage.swift
 //  OpenSwiftUI
 
-#if canImport(UIKit)
+#if (canImport(UIKit) && canImport(Darwin))
 typealias PlatformImage = UIImage
-#elseif canImport(AppKit)
+#elseif (canImport(AppKit) && canImport(Darwin))
 typealias PlatformImage = NSImage
 #else
 import Foundation

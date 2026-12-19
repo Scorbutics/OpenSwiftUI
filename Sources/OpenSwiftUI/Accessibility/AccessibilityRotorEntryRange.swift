@@ -12,7 +12,7 @@ import Foundation
 enum AccessibilityRotorEntryRange {
     case nsRange(NSRange)
     case stringRange(Range<String.Index>)
-    #if canImport(UIKit)
+    #if (canImport(UIKit) && canImport(Darwin))
     case uiTextRange(UITextRange)
     #endif
 }

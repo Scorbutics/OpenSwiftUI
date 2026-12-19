@@ -8,7 +8,7 @@
 package import Foundation
 import OpenSwiftUI_SPI
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 package import CoreText
 package import CoreText_Private
 #endif
@@ -20,7 +20,7 @@ extension NSAttributedString {
     }
 
     package func limitedFontHeight(by lineLimit: Int) -> CGFloat? {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         guard let font = kitFont() else {
             return nil
         }
@@ -37,7 +37,7 @@ extension NSAttributedString {
 
 extension CTFont {
     package static func make(platformFont: AnyObject) -> Self? {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         guard CFGetTypeID(platformFont) == CTFontGetTypeID() else {
             return nil
         }

@@ -2,7 +2,7 @@
 //  FontNonDarwinShims.swift
 //  OpenSwiftUICore
 
-#if !canImport(CoreText)
+#if !(canImport(CoreText) && canImport(Darwin))
 public import Foundation
 
 // MARK: - CTFontDescriptor

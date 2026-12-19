@@ -79,7 +79,7 @@ package enum NamedImage {
                 traits = env.effectiveSymbolFont.resolveTraits(in: env)
             }
             var weight = traits.weight
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             if env.legibilityWeight == .bold {
                 weight = CTFontGetAccessibilityBoldWeightOfWeight(weight)
             }

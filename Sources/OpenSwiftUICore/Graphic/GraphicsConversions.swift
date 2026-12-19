@@ -10,7 +10,7 @@ import Foundation
 import OpenAttributeGraphShims
 package import OpenCoreGraphicsShims
 import OpenRenderBoxShims
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 import QuartzCore_Private
 #endif
 
@@ -286,7 +286,7 @@ extension GraphicsContext.BlendMode {
 extension [GraphicsFilter] {
     @inline(__always)
     package func caFilters() -> [Any]? {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         let caFilters = CAFilterArrayCreate()
         // Display-list state stores filters in reverse application order.
         // Core Animation applies them in array order.
@@ -303,7 +303,7 @@ extension [GraphicsFilter] {
     }
 }
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 extension GraphicsFilter {
     fileprivate func makeCAFilter() -> CAFilter? {
         switch self {
@@ -419,7 +419,7 @@ extension GraphicsFilter {
         oldFilters: [GraphicsFilter],
         newFilters: [GraphicsFilter]
     ) -> Bool {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         guard oldFilters.count == newFilters.count else {
             return false
         }
@@ -521,7 +521,7 @@ extension GraphicsFilter {
 
 // MARK: - CAFrameRateRange + interval
 
-#if (os(iOS) || os(visionOS)) && canImport(QuartzCore)
+#if (os(iOS) || os(visionOS)) && (canImport(QuartzCore) && canImport(Darwin))
 extension CAFrameRateRange {
     package init(interval: Double) {
         guard interval != 0 else {

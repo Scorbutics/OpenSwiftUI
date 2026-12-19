@@ -6,7 +6,7 @@
 //  Status: Complete
 //  ID: 6C3CB9FA926D33389A872165D2448E11 (SwiftUICore)
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 import CoreText
 package import CoreFoundation
 #else
@@ -148,7 +148,7 @@ extension Font {
         )
     }
 
-    #if canImport(CoreText)
+    #if (canImport(CoreText) && canImport(Darwin))
     @_spi(Private)
     @available(OpenSwiftUI_v4_0, *)
     public static func system(
@@ -294,7 +294,7 @@ extension Font {
     @_spi(Private)
     @available(OpenSwiftUI_v3_0, *)
     public struct PrivateTextStyle: Hashable {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         var value: CFString
 
         public static let footnote2: Font.PrivateTextStyle = .init(
@@ -320,7 +320,7 @@ extension Font {
 @available(*, unavailable)
 extension Font.PrivateTextStyle: Sendable {}
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 extension Font.TextStyle {
     package var ctTextStyle: CFString {
         switch self {
@@ -407,7 +407,7 @@ extension Font {
         }
     }
 
-    #if canImport(CoreText)
+    #if (canImport(CoreText) && canImport(Darwin))
     private struct PrivateTextStyleProvider: FontProvider {
         var style: CFString
         var design: CFString?

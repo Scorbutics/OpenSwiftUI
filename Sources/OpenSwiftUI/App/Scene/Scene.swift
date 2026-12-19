@@ -6,7 +6,7 @@
 //  Status: Complete
 //  ID: 0097A5536FDAF33A03BB54B9D6A80407 (SwiftUI)
 
-#if canImport(CoreTransferable)
+#if (canImport(CoreTransferable) && canImport(Darwin))
 import CoreTransferable
 #endif
 import COpenSwiftUI

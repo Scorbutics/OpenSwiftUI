@@ -2,7 +2,7 @@
 //  QuartzCoreNonDarwinShims.swift
 //  OpenSwiftUICore
 
-#if !canImport(QuartzCore)
+#if !(canImport(QuartzCore) && canImport(Darwin))
 package import OpenQuartzCoreShims
 
 extension CALayerContentsFormat {

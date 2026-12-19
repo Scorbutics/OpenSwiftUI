@@ -10,7 +10,7 @@ import Foundation
 import OpenQuartzCoreShims
 import OpenSwiftUI_SPI
 
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 
 // MARK: - MaskLayer
 

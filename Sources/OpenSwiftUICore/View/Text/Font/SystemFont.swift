@@ -7,7 +7,7 @@
 //  ID: 5603E46EFD6E0B67542F06407CC6DAD5 (SwiftUICore)
 
 public import Foundation
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 import CoreText
 #else
 import CoreFoundation
@@ -115,7 +115,7 @@ extension Font {
         )
     }
 
-    #if canImport(CoreText)
+    #if (canImport(CoreText) && canImport(Darwin))
     @_spi(Private)
     @available(OpenSwiftUI_v3_0, *)
     public static func system(
@@ -145,7 +145,7 @@ extension Font {
         @available(watchOS 7.0, *)
         case monospaced
 
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         var ctFontDesign: CFString {
             switch self {
             case .default: kCTFontUIFontDesignDefault
@@ -160,7 +160,7 @@ extension Font {
     @_spi(Private)
     @available(OpenSwiftUI_v3_0, *)
     public struct PrivateDesign: Hashable {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         var value: CFString
 
         public static let compact: Font.PrivateDesign = .init(
@@ -225,7 +225,7 @@ extension Font {
         }
     }
 
-    #if canImport(CoreText)
+    #if (canImport(CoreText) && canImport(Darwin))
     private struct PrivateSystemDesignProvider: FontProvider {
         var size: CGFloat
         var weight: Font.Weight

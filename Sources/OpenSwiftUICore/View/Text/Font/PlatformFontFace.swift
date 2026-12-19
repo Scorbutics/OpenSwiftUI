@@ -4,7 +4,7 @@
 //
 //  Status: Non-Darwin only. CoreText answers these questions on Apple platforms.
 
-#if !canImport(CoreText)
+#if !(canImport(CoreText) && canImport(Darwin))
 package import Foundation
 #if canImport(CHarfBuzz)
 import CHarfBuzz

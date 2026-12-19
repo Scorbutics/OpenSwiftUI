@@ -68,7 +68,7 @@ extension NSAttributedString.Key {
     static let kitStrikethroughColor: NSAttributedString.Key = .init("NSStrikethroughColor")
 }
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 import CoreText
 
 extension NSAttributedString {

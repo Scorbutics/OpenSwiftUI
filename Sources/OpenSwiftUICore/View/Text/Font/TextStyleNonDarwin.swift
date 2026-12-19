@@ -5,7 +5,7 @@
 //  Status: Non-Darwin only. CoreText answers this on Apple platforms
 //  (`CTFontDescriptorGetTextStyleSize`).
 
-#if !canImport(CoreText)
+#if !(canImport(CoreText) && canImport(Darwin))
 package import Foundation
 
 extension Font.TextStyle {

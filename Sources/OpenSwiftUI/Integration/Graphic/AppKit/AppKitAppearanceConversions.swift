@@ -5,7 +5,7 @@
 //  Status: WIP
 //  ID: FE0226775232C57AACFCDAD271FF7831 (SwiftUI)
 
-#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+#if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
 
 import COpenSwiftUI
 

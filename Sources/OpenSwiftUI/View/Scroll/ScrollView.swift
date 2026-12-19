@@ -41,7 +41,7 @@ public struct ScrollView<Content>: View where Content: View {
     }
 
     public var body: some View {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         ScrollViewLayout(axes: axes) {
             content
         }
@@ -55,7 +55,7 @@ public struct ScrollView<Content>: View where Content: View {
     }
 }
 
-#if !canImport(CoreText)
+#if !(canImport(CoreText) && canImport(Darwin))
 /// What SwiftUI puts a scroll view's content in on iOS: a platform group, its UIScrollView, which
 /// clips to the scroll view's bounds (SWIFTUI_PRINT_TREE prints `(item … #:required true (effect
 /// #:platform-group …))` where a clip would be: SettleKit's YouPicker, oracle run 49976586837).

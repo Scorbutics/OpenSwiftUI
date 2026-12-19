@@ -9,7 +9,7 @@
 public import OpenQuartzCoreShims
 import Foundation
 import OpenSwiftUI_SPI
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 import QuartzCore_Private
 #endif
 
@@ -226,7 +226,7 @@ extension DisplayList.ViewUpdater.Platform {
                 if viewInfo.state.kind != .backdrop {
                     viewInfo = _makeItemView(item: item, state: state)
                 }
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 let layer = viewInfo.layer as! CABackdropLayer
                 let hasZeroScale = effect.scale == 0
                 layer.scale = hasZeroScale ? 1.0 : CGFloat(effect.scale)
@@ -244,7 +244,7 @@ extension DisplayList.ViewUpdater.Platform {
                 if viewInfo.state.kind != .color {
                     viewInfo = _makeItemView(item: item, state: state)
                 }
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 viewInfo.layer.backgroundColor = color.cgColor
                 #else
                 _openSwiftUIPlatformUnimplementedWarning()
@@ -257,7 +257,7 @@ extension DisplayList.ViewUpdater.Platform {
                 if viewInfo.state.kind != .image {
                     viewInfo = _makeItemView(item: item, state: state)
                 }
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 let layer = viewInfo.layer as! ImageLayer
                 layer.update(image: image, size: size)
                 #else
@@ -308,7 +308,7 @@ extension DisplayList.ViewUpdater.Platform {
                     viewInfo = _makeItemView(item: item, state: state)
                 }
                 let layer = viewInfo.layer
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 layer.contentsScale = state.pointee.globals.pointee.environment.contentsScale
                 #endif
                 factory.updatePlatformLayer(layer)
@@ -550,7 +550,7 @@ extension DisplayList.ViewUpdater.Platform {
                     to: newColor
                 )
             case let (.image(oldImage), .image(newImage)):
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 guard ImageLayer.updateAsync(
                     layer: &layer,
                     oldImage: oldImage,
@@ -855,7 +855,7 @@ extension DisplayList.ViewUpdater.Platform {
         size: CGSize,
         state: UnsafePointer<DisplayList.ViewUpdater.Model.State>
     ) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         if viewInfo.seeds.opacity != state.pointee.versions.opacity.seed {
             CoreViewSetOpacity(
                 system: viewSystem,
@@ -1008,7 +1008,7 @@ extension DisplayList.ViewUpdater.Platform {
         case let .content(content):
             switch content.value {
             case .backdrop:
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 let view = definition.makeLayerView(type: CABackdropLayer.self, kind: .backdrop)
                 #else
                 let view = definition.makeLayerView(type: CALayer.self, kind: .backdrop)
@@ -1031,7 +1031,7 @@ extension DisplayList.ViewUpdater.Platform {
                     kind: .chameleonColor
                 )
             case .image:
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 let view = definition.makeLayerView(type: ImageLayer.self, kind: .image)
                 #else
                 let view = definition.makeLayerView(type: CALayer.self, kind: .image)
@@ -1104,7 +1104,7 @@ extension DisplayList.ViewUpdater.Platform {
                 return DisplayList.ViewUpdater.ViewInfo(platform: self, kind: .geometry)
             case .compositingGroup:
                 let info = DisplayList.ViewUpdater.ViewInfo(platform: self, kind: .compositing)
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 let layer = info.layer
                 layer.allowsGroupOpacity = true
                 layer.allowsGroupBlending = true
@@ -1238,7 +1238,7 @@ extension DisplayList.ViewUpdater.Platform {
         shadow: ResolvedShadowStyle,
         size: CGSize
     ) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         let layer = viewInfo.layer
         if path.boundingRect == CGRect(origin: .zero, size: size) {
             var helper = ShapeLayerShadowHelper(
@@ -1394,7 +1394,7 @@ extension DisplayList.ViewUpdater.Platform {
         _ viewInfo: inout DisplayList.ViewUpdater.ViewInfo,
         state: UnsafePointer<DisplayList.ViewUpdater.Model.State>
     ) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         if let clipRect = state.pointee.clipRect() {
             setClipsToBounds(true, of: viewInfo.view, onLayer: false)
             let layer = viewInfo.layer
@@ -1453,7 +1453,7 @@ extension DisplayList.ViewUpdater.Platform {
         state: UnsafePointer<DisplayList.ViewUpdater.Model.State>,
         clipRectChanged: Bool
     ) -> Bool {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         let sizeChanged = viewInfo.state.size != size
         let transformSeed = DisplayList.Seed(state.pointee.versions.transform)
         let transformChanged = viewInfo.seeds.transform != transformSeed
@@ -1565,7 +1565,7 @@ extension DisplayList.ViewUpdater.Platform {
         state: UnsafePointer<DisplayList.ViewUpdater.Model.State>,
         item: DisplayList.Item
     ) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         guard let shadow = state.pointee.shadow?.value else {
             let shadowSeed = DisplayList.Seed(state.pointee.versions.shadow)
             guard viewInfo.seeds.shadow != shadowSeed else {
@@ -1643,7 +1643,7 @@ extension DisplayList.ViewUpdater.Platform {
             properties.contains(.ignoresEvents),
             of: viewInfo.view
         )
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         let screenCaptureMask: CADisableUpdateMask = [.snapshot, .cloned]
         viewLayer(viewInfo.view).disableUpdateMask = properties.contains(.screencaptureProhibited) ? screenCaptureMask : []
         #else
@@ -1656,7 +1656,7 @@ extension DisplayList.ViewUpdater.Platform {
         oldState: UnsafePointer<DisplayList.ViewUpdater.Model.State>,
         newState: UnsafePointer<DisplayList.ViewUpdater.Model.State>
     ) -> Bool {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         guard !oldState.pointee.clips.isEmpty || !newState.pointee.clips.isEmpty else {
             return true
         }
@@ -1709,7 +1709,7 @@ extension DisplayList.ViewUpdater.Platform {
         newSize: CGSize,
         newState: UnsafePointer<DisplayList.ViewUpdater.Model.State>
     ) -> Bool? {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         var oldBounds = CGRect(origin: .zero, size: oldSize)
         var newBounds = CGRect(origin: .zero, size: newSize)
         var oldPosition = CGPoint(
@@ -1793,7 +1793,7 @@ extension DisplayList.ViewUpdater.Platform {
         newItem: DisplayList.Item,
         boundsChanged: Bool
     ) -> Bool {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         let oldShadow = oldState.pointee.shadow?.value
         let newShadow = newState.pointee.shadow?.value
         switch (oldShadow, newShadow) {
@@ -1902,7 +1902,7 @@ extension DisplayList.GraphicsRenderer {
         size: CGSize,
         update: Bool
     ) {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         if update {
             layer.bounds = CGRect(origin: .zero, size: size)
             layer.layoutIfNeeded()

@@ -20,7 +20,7 @@ package typealias UniqueID = OpenSwiftUICore.UniqueID
 @_exported import OpenCoreGraphicsShims
 #endif
 
-#if canImport(CoreTransferable)
+#if (canImport(CoreTransferable) && canImport(Darwin))
 @_exported import CoreTransferable
 #endif
 

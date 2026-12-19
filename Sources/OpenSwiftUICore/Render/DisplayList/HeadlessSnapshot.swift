@@ -260,7 +260,7 @@ private struct HeadlessSnapshotVisitor {
         case let .text(text, _):
             entry.kind = .text
             entry.text = text.text.storage?.string
-            #if !canImport(CoreText)
+            #if !(canImport(CoreText) && canImport(Darwin))
             let glyphs = text.headlessGlyphs(size: item.frame.size)
             if glyphs.contains(where: { RedactionGlyph.isRedacted($0.text) }) {
                 // Placeholder text: each run of the redaction glyph is a bar, drawn after the text.
@@ -475,7 +475,7 @@ private extension Path {
     }
 }
 
-#if !canImport(CoreText)
+#if !(canImport(CoreText) && canImport(Darwin))
 extension HeadlessSnapshotVisitor {
     /// The bars text redacted as a placeholder is drawn as: one per run of the redaction glyph, on
     /// its baseline, as wide as the run; a line that is not the paragraph's last is justified to the

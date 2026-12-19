@@ -7,7 +7,7 @@
 //  ID: 3D5D82E35921924EBCD40D1BFB222CC3 (SwiftUICore)
 
 public import Foundation
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 public import CoreText
 #endif
 
@@ -56,7 +56,7 @@ public struct Font: Hashable, Sendable {
         }
 
         public init(_ descriptor: CTFontDescriptor) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             if let sizeValue = CTFontDescriptorCopyAttribute(descriptor, kCTFontSizeAttribute),
                let size = sizeValue as? CGFloat {
                 self.pointSize = size
@@ -78,7 +78,7 @@ public struct Font: Hashable, Sendable {
             weight: Font.Weight?,
             dynamicTypeSize: DynamicTypeSize
         ) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             var w: CGFloat = 0.0
             let size = CTFontDescriptorGetTextStyleSize(
                 textStyle.ctTextStyle,
@@ -115,7 +115,7 @@ public struct Font: Hashable, Sendable {
             weight: Font.Weight?,
             dynamicTypeSize: DynamicTypeSize
         ) {
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             var w: CGFloat = 0.0
             let size = CTFontDescriptorGetTextStyleSize(
                 textStyle.value,
@@ -283,7 +283,7 @@ extension Font {
         textStyle: Font.TextStyle,
         in category: DynamicTypeSize
     ) -> CGFloat {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         let key = RatioKey(textStyle: textStyle, category: category)
         if let value = Self.ratioCache[key] {
             return value
@@ -377,7 +377,7 @@ extension Font {
 
     private static var fontCache: ObjectCache<Resolved, CTFont> = {
         let cache: ObjectCache<Resolved, CTFont> = ObjectCache { resolved in
-            #if canImport(CoreText)
+            #if (canImport(CoreText) && canImport(Darwin))
             let context = resolved.context
             var descriptor = resolved.font.resolve(in: context)
             for modifier in resolved.modifiers {

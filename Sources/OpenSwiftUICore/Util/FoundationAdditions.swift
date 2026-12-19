@@ -7,11 +7,11 @@
 //  ID: D384102E74FAC80F1E8F43DFDDE75487 (SwiftUICore)
 
 package import Foundation
-#if canImport(UniformTypeIdentifiers)
+#if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
 package import UniformTypeIdentifiers
 #endif
 
-#if canImport(UniformTypeIdentifiers)
+#if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
 extension URL {
     package var openSwiftUI_contentType: UTType? {
         try? resourceValues(forKeys: [.contentTypeKey]).contentType

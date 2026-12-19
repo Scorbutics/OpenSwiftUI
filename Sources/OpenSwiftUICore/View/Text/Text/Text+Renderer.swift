@@ -6,7 +6,7 @@
 //  Status: WIP
 //  ID: 7F70C8A76EE0356881289646072938C0 (SwiftUICore)
 
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 import CoreText
 #endif
 import OpenAttributeGraphShims
@@ -276,7 +276,7 @@ extension Text {
         /// placed glyphs.
         public struct Line: RandomAccessCollection, Equatable {
             private enum Line {
-                #if canImport(CoreText)
+                #if (canImport(CoreText) && canImport(Darwin))
                 case ctLine(CTLine, AnyTextLayoutRenderer?)
                 #endif
                 case nsLine(NSTextLineFragment)
@@ -338,7 +338,7 @@ extension Text {
             public static func == (lhs: Text.Layout.Line, rhs: Text.Layout.Line) -> Bool {
                 guard lhs.origin == rhs.origin else { return false }
                 return switch (lhs._line, rhs._line) {
-                #if canImport(CoreText)
+                #if (canImport(CoreText) && canImport(Darwin))
                 case let (.ctLine(lhsLine, _), .ctLine(rhsLine, _)): lhsLine === rhsLine
                 #endif
                 case let (.nsLine(lhsLine), .nsLine(rhsLine)): lhsLine === rhsLine
@@ -478,7 +478,7 @@ extension Text.Layout.RunSlice: Sendable {}
 // MARK: - AnyTextLayoutRenderer [TBA]
 
 class AnyTextLayoutRenderer {
-    #if canImport(CoreText)
+    #if (canImport(CoreText) && canImport(Darwin))
     func draw(
         attachment: NSTextAttachment,
         rect: CGRect,

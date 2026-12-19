@@ -2,7 +2,7 @@
 //  QuartzCoreShims.swift
 //  OpenSwiftUICore
 
-#if !canImport(QuartzCore)
+#if !(canImport(QuartzCore) && canImport(Darwin))
 public import Foundation
 
 // MARK: - CAPresentationModifierGroup

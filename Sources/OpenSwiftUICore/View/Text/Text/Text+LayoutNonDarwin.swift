@@ -4,7 +4,7 @@
 //
 //  Status: Non-Darwin only. On Apple platforms `boundingRect(with:options:context:)` lays text out.
 
-#if !canImport(CoreText)
+#if !(canImport(CoreText) && canImport(Darwin))
 package import Foundation
 
 /// Text laid out into lines without CoreText: each run is shaped in its own font (``CTFont`` /

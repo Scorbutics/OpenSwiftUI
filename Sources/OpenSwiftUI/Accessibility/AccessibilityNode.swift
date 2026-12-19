@@ -12,7 +12,7 @@ import OpenAttributeGraphShims
 import OpenSwiftUICore
 import struct OpenSwiftUICore.UniqueID
 
-#if canImport(UIKit)
+#if (canImport(UIKit) && canImport(Darwin))
 typealias AccessibilityNodeBase = UIResponder
 #else
 typealias AccessibilityNodeBase = NSObject
@@ -47,7 +47,7 @@ class AccessibilityNode: AccessibilityNodeBase {
 
     var platformElementPropertiesDirty = true
 
-    #if canImport(UIKit)
+    #if (canImport(UIKit) && canImport(Darwin))
     var platformRotorStorage: [String: UIAccessibilityCustomRotor] = [:]
     #elseif os(macOS)
     var platformRotorStorage: [String: CustomRotorStorage] = [:]
@@ -575,7 +575,7 @@ class AccessibilityNode: AccessibilityNodeBase {
         _openSwiftUIUnimplementedFailure()
     }
 
-    #if canImport(UIKit)
+    #if (canImport(UIKit) && canImport(Darwin))
     override var next: UIResponder? {
         parent ?? viewRendererHost as? UIView
     }
@@ -586,7 +586,7 @@ class AccessibilityNode: AccessibilityNodeBase {
               impliedVisibility(consideringParent: true, with: nil) != .hidden else {
             return
         }
-        #if canImport(UIKit)
+        #if (canImport(UIKit) && canImport(Darwin))
         guard viewRendererHost is UIView else { return }
         // TODO: Schedule AccessibilityCore.ScreenChanged on the main queue.
         _openSwiftUIUnimplementedFailure()

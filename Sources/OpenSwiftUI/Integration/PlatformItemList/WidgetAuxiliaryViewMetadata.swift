@@ -68,17 +68,17 @@ public struct WidgetAuxiliaryViewMetadata {
                 } else {
                     kind = .string(text.attributedSubstring(from: range).string)
                 }
-                #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+                #if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
                 let color = (attributes[.foregroundColor] as? NSColor).map(Color.init)
-                #elseif canImport(UIKit)
+                #elseif (canImport(UIKit) && canImport(Darwin))
                 let color = (attributes[.foregroundColor] as? UIColor).map(Color.init)
                 #else
                 let color: Color? = nil
                 #endif
-                #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+                #if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
                 let font = attributes[.font] as? NSFont
                 let features = font?.fontDescriptor.object(forKey: .featureSettings) as? [NSDictionary]
-                #elseif canImport(UIKit)
+                #elseif (canImport(UIKit) && canImport(Darwin))
                 let font = attributes[.font] as? UIFont
                 let features = font?.fontDescriptor.object(forKey: .featureSettings) as? [NSDictionary]
                 #else
@@ -101,7 +101,7 @@ public struct WidgetAuxiliaryViewMetadata {
         fileprivate static func extractSpecialMetadata(
             from attributes: [NSAttributedString.Key: Any]
         ) -> Metadata.Kind? {
-            #if canImport(AppKit) || canImport(UIKit)
+            #if (canImport(AppKit) && canImport(Darwin)) || (canImport(UIKit) && canImport(Darwin))
             if let attachment = attributes[.attachment] as? NSTextAttachment {
                 return metadataKind(from: attachment)
             }
@@ -136,7 +136,7 @@ public struct WidgetAuxiliaryViewMetadata {
             return nil
         }
 
-        #if canImport(AppKit) || canImport(UIKit)
+        #if (canImport(AppKit) && canImport(Darwin)) || (canImport(UIKit) && canImport(Darwin))
         private static func metadataKind(
             from attachment: NSTextAttachment
         ) -> Metadata.Kind? {
@@ -167,9 +167,9 @@ public struct WidgetAuxiliaryViewMetadata {
     public enum Graphic {
         case named(Named)
 
-        #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+        #if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
         case image(NSImage)
-        #elseif canImport(UIKit)
+        #elseif (canImport(UIKit) && canImport(Darwin))
         case image(UIImage)
         #else
         case image(NSObject)
@@ -472,9 +472,9 @@ public struct WidgetAuxiliaryViewMetadata {
         if let namedResolvedImage = item?.namedResolvedImage {
             self.graphic = .named(.init(namedResolvedImage, item?.resolvedImage))
         } else {
-            #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+            #if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
             self.graphic = (item?.resolvedImage?.basePlatformItemImage as? NSImage).map(Graphic.image)
-            #elseif canImport(UIKit)
+            #elseif (canImport(UIKit) && canImport(Darwin))
             self.graphic = (item?.resolvedImage?.basePlatformItemImage as? UIImage).map(Graphic.image)
             #else
             self.graphic = (item?.resolvedImage?.basePlatformItemImage as? NSObject).map(Graphic.image)
@@ -626,7 +626,7 @@ extension WidgetAuxiliaryViewMetadata {
         metadataText?.text
     }
 
-    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+    #if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
     @available(*, deprecated, message: "Use graphic instead")
     public var image: NSImage? {
         guard let graphic,
@@ -635,7 +635,7 @@ extension WidgetAuxiliaryViewMetadata {
         }
         return image
     }
-    #elseif canImport(UIKit)
+    #elseif (canImport(UIKit) && canImport(Darwin))
     @available(*, deprecated, message: "Use graphic instead")
     public var image: UIImage? {
         guard let graphic,

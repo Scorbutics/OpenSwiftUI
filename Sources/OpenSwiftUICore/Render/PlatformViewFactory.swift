@@ -220,7 +220,7 @@ package struct EmptyViewFactory: AnyViewFactory {
 
 extension EmptyViewFactory: PlatformLayerFactory {
     private class MissingLayer: CALayer {
-        #if canImport(QuartzCore)
+        #if (canImport(QuartzCore) && canImport(Darwin))
         required init?(coder: NSCoder) {
             super.init(coder: coder)
         }

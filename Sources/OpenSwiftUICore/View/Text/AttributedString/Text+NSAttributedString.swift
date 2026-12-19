@@ -7,7 +7,7 @@
 
 package import Foundation
 package import UIFoundation_Private
-#if canImport(CoreText)
+#if (canImport(CoreText) && canImport(Darwin))
 package import CoreText
 package import CoreText_Private
 #endif
@@ -63,7 +63,7 @@ extension NSAttributedString.Key {
 
     package static let _textScale: NSAttributedString.Key = .init(_kCTTextScaleAttributeName)
 
-    #if canImport(CoreText)
+    #if (canImport(CoreText) && canImport(Darwin))
     package static let _textScaleRatio: NSAttributedString.Key = .init(kCTTextScaleRatioAttributeName as String)
     #endif
 
@@ -182,7 +182,7 @@ extension NSAttributedString {
             from: NSRange(location: 0, length: length),
             scaledBy: factor
         )
-        #elseif !canImport(CoreText)
+        #elseif !(canImport(CoreText) && canImport(Darwin))
         // Every run's font at `factor` times its size, as UIKit scales a string to fit.
         let scaled = NSMutableAttributedString(attributedString: self)
         enumerateAttribute(.kitFont, in: NSRange(location: 0, length: length), options: []) { value, range, _ in
@@ -229,7 +229,7 @@ extension NSAttributedString {
     }
 
     package var maxFontMetrics: EncodedFontMetrics {
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         var capHeight: CGFloat = 0
         var ascender: CGFloat = 0
         var descender: CGFloat = 0
@@ -437,7 +437,7 @@ extension Text.Style {
         if !customAttributes.isEmpty {
             attributes[.customAttributes] = Text.CustomAttributes(attributes: customAttributes)
         }
-        #if canImport(CoreText)
+        #if (canImport(CoreText) && canImport(Darwin))
         if superscript != nil, let font = attributes[.kitFont] as! CTFont? {
             let baselineOffset = attributes[.kitBaselineOffset] as? CGFloat ?? .zero
             let newFont = font.scaled(by: 0.65, toMultipleOf: 0.25, maintainVisualWeight: true)

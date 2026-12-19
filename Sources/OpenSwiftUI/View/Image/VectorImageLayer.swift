@@ -6,7 +6,7 @@
 //  Status: Complete
 //  ID: 53095E34581C439FFBDB89F0B27FB221 (SwiftUI)
 
-#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+#if (canImport(AppKit) && canImport(Darwin)) && !targetEnvironment(macCatalyst)
 @_spi(ForOpenSwiftUIOnly)
 public import OpenSwiftUICore
 import OpenRenderBoxShims

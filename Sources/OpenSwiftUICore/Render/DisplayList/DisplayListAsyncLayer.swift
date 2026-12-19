@@ -102,7 +102,7 @@ extension DisplayList.ViewUpdater {
         static let keyPath = "position"
 
         static func boxValue(_ value: CGPoint) -> NSObject {
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             NSValue(cgPoint: value)
             #else
             _openSwiftUIPlatformUnimplementedFailure()
@@ -114,7 +114,7 @@ extension DisplayList.ViewUpdater {
         static let keyPath = "bounds"
 
         static func boxValue(_ value: CGRect) -> NSObject {
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             NSValue(cgRect: value)
             #else
             _openSwiftUIPlatformUnimplementedFailure()
@@ -126,7 +126,7 @@ extension DisplayList.ViewUpdater {
         static let keyPath = "contentsCenter"
 
         static func boxValue(_ value: CGRect) -> NSObject {
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             NSValue(cgRect: value)
             #else
             _openSwiftUIPlatformUnimplementedFailure()
@@ -138,7 +138,7 @@ extension DisplayList.ViewUpdater {
         static let keyPath = "transform"
 
         static func boxValue(_ value: CGAffineTransform) -> NSObject {
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             NSValue(caTransform3D: CATransform3DMakeAffineTransform(value))
             #else
             _openSwiftUIPlatformUnimplementedFailure()
@@ -150,7 +150,7 @@ extension DisplayList.ViewUpdater {
         static let keyPath = "transform"
 
         static func boxValue(_ value: ProjectionTransform) -> NSObject {
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             NSValue(caTransform3D: CATransform3D(value))
             #else
             _openSwiftUIPlatformUnimplementedFailure()
@@ -219,7 +219,7 @@ extension DisplayList.ViewUpdater {
         static let supportsPresentationModifier = false
 
         static func boxValue(_ value: Path) -> NSObject {
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             unsafeDowncast(value.cgPath, to: NSObject.self)
             #else
             _openSwiftUIPlatformUnimplementedFailure()
@@ -307,7 +307,7 @@ extension DisplayList.ViewUpdater {
         }
     }
 
-    #if canImport(QuartzCore)
+    #if (canImport(QuartzCore) && canImport(Darwin))
     struct GradientInterpolations: AsyncLayer.Property {
         static let keyPath = "interpolations"
         static let supportsPresentationModifier = false

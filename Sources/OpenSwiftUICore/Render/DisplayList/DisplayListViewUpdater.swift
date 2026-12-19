@@ -9,7 +9,7 @@
 import Foundation
 import OpenSwiftUI_SPI
 import OpenQuartzCoreShims
-#if canImport(QuartzCore)
+#if (canImport(QuartzCore) && canImport(Darwin))
 import QuartzCore_Private
 #endif
 
@@ -68,7 +68,7 @@ extension DisplayList {
             if isValid, DisplayList.Seed(version) == seed, nextUpdate >= time {
                 return nextUpdate
             }
-            #if canImport(QuartzCore)
+            #if (canImport(QuartzCore) && canImport(Darwin))
             if lastTime == .zero {
                 let layer = platform.viewLayer(rootView)
                 layer.allowsGroupOpacity = false
@@ -99,7 +99,7 @@ extension DisplayList {
                 viewCache.index = .init()
                 viewCache.currentList = list
                 viewCache.clearAsyncValues()
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 let layer = platform.viewLayer(rootView)
                 let needsLayoutOnGeometryChange = layer.needsLayoutOnGeometryChange
                 layer.needsLayoutOnGeometryChange = false
@@ -123,7 +123,7 @@ extension DisplayList {
                 }
                 let nextTime = container.nextTime
                 nextUpdate = nextTime
-                #if canImport(QuartzCore)
+                #if (canImport(QuartzCore) && canImport(Darwin))
                 layer.needsLayoutOnGeometryChange = needsLayoutOnGeometryChange
                 #endif
                 return nextTime
