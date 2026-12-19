@@ -2310,8 +2310,18 @@ public struct GraphicsContext {
                 blendMode: storage.blendMode
             )
             #if !canImport(Darwin)
-            if case let .color(color) = shading.storage {
+            switch shading.storage {
+            case let .color(color):
                 recordHeadless(path, style: style, color: color.resolve(in: storage.effectiveEnvironment))
+            case let .gradient(gradient, geometry, _):
+                recordHeadless(
+                    path,
+                    style: style,
+                    gradient: gradient.resolve(in: storage.effectiveEnvironment),
+                    geometry: geometry
+                )
+            default:
+                break
             }
             #endif
         }
@@ -2969,8 +2979,13 @@ extension GraphicsContext {
                 blendMode: storage.blendMode
             )
             #if !canImport(Darwin)
-            if case let .color(color) = shading {
+            switch shading {
+            case let .color(color):
                 recordHeadless(path, style: style, color: color)
+            case let .gradient(gradient, geometry, _):
+                recordHeadless(path, style: style, gradient: gradient, geometry: geometry)
+            default:
+                break
             }
             #endif
         }
@@ -4281,6 +4296,104 @@ extension GraphicsContext {
     /// A path filled or stroked in a colour, recorded where the context's transform puts it, under
     /// its clips, at its opacity.
     fileprivate func recordHeadless(_ path: Path, style: PathDrawingStyle, color: Color.Resolved) {
+        var color = color
+        color.opacity *= storage.opacity
+        recordHeadless(path, style: style) { _ in _AnyResolvedPaint(color) }
+    }
+
+    /// A path filled or stroked with a gradient, the gradient's geometry taken through the
+    /// context's transform as the path is: its points, its radii by the transform's scale, its
+    /// angles by its rotation. Its options (repeating, mirroring, linear colour) are not kept, and
+    /// a radial gradient between two centres is drawn from its second.
+    fileprivate func recordHeadless(
+        _ path: Path,
+        style: PathDrawingStyle,
+        gradient: ResolvedGradient,
+        geometry: GradientGeometry
+    ) {
+        var gradient = gradient
+        for index in gradient.stops.indices {
+            gradient.stops[index].color.opacity *= storage.opacity
+        }
+        let ctm = storage.headlessCTM
+        let scale = abs(ctm.a * ctm.d - ctm.b * ctm.c).squareRoot()
+        let rotation = Angle(radians: atan2(ctm.b, ctm.a))
+        recordHeadless(path, style: style) { bounds in
+            // Unit points of a 1×1 anchor at the frame's origin are the frame's own coordinates.
+            let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+            func point(_ p: CGPoint) -> UnitPoint {
+                let mapped = p.applying(ctm)
+                return UnitPoint(x: mapped.x - bounds.minX, y: mapped.y - bounds.minY)
+            }
+            switch geometry {
+            case let .axial(start, end):
+                let paint = LinearGradient._Paint(gradient: gradient, startPoint: point(start), endPoint: point(end))
+                return _AnyResolvedPaint(AnchoredResolvedPaint(paint, bounds: unit))
+            case let .radial(center, startRadius, endRadius),
+                 let .radial2(_, startRadius, center, endRadius):
+                // Stretched along its axes, the circles become ellipses: the gradient's end circle,
+                // taken through the transform, is the ellipse its stops reach.
+                if ctm.b == 0, ctm.c == 0, abs(ctm.a) != abs(ctm.d), endRadius > 0 {
+                    let mapped = center.applying(ctm)
+                    let width = 2 * endRadius * abs(ctm.a)
+                    let height = 2 * endRadius * abs(ctm.d)
+                    let anchor = CGRect(
+                        x: mapped.x - width / 2 - bounds.minX,
+                        y: mapped.y - height / 2 - bounds.minY,
+                        width: width,
+                        height: height
+                    )
+                    let paint = EllipticalGradient._Paint(
+                        gradient: gradient,
+                        center: .center,
+                        startRadiusFraction: 0.5 * startRadius / endRadius,
+                        endRadiusFraction: 0.5
+                    )
+                    return _AnyResolvedPaint(AnchoredResolvedPaint(paint, bounds: anchor))
+                }
+                let paint = RadialGradient._Paint(
+                    gradient: gradient,
+                    center: point(center),
+                    startRadius: startRadius * scale,
+                    endRadius: endRadius * scale
+                )
+                return _AnyResolvedPaint(AnchoredResolvedPaint(paint, bounds: unit))
+            case let .elliptical(rect, startFraction, endFraction):
+                let paint = EllipticalGradient._Paint(
+                    gradient: gradient,
+                    center: .center,
+                    startRadiusFraction: startFraction,
+                    endRadiusFraction: endFraction
+                )
+                let anchor = rect.applying(ctm).offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+                return _AnyResolvedPaint(AnchoredResolvedPaint(paint, bounds: anchor))
+            case let .conic(center, angle):
+                let paint = AngularGradient._Paint(
+                    gradient: gradient,
+                    center: point(center),
+                    startAngle: angle + rotation,
+                    endAngle: angle + rotation + .degrees(360)
+                )
+                return _AnyResolvedPaint(AnchoredResolvedPaint(paint, bounds: unit))
+            case let .angular(center, startAngle, endAngle):
+                let paint = AngularGradient._Paint(
+                    gradient: gradient,
+                    center: point(center),
+                    startAngle: startAngle + rotation,
+                    endAngle: endAngle + rotation
+                )
+                return _AnyResolvedPaint(AnchoredResolvedPaint(paint, bounds: unit))
+            }
+        }
+    }
+
+    /// A path filled or stroked in `paint`, which is given the shape's bounds in the list's
+    /// coordinates, recorded where the context's transform puts it, under its clips.
+    private func recordHeadless(
+        _ path: Path,
+        style: PathDrawingStyle,
+        paint: (CGRect) -> AnyResolvedPaint
+    ) {
         var shape = path
         var fillStyle = FillStyle()
         switch style {
@@ -4292,15 +4405,13 @@ extension GraphicsContext {
         shape = shape.applying(storage.headlessCTM)
         let bounds = shape.boundingRect
         guard !bounds.isNull, !bounds.isInfinite else { return }
-        var color = color
-        color.opacity *= storage.opacity
         // The shape is framed by its bounds, its path in the frame's coordinates (a rectangle or an
         // ellipse is drawn as its frame); a clip around it is in the list's.
         let frame = CGRect(x: 0, y: 0, width: max(0, bounds.maxX), height: max(0, bounds.maxY))
         let version = DisplayList.Version(forUpdate: ())
         var item = DisplayList.Item(
             .content(DisplayList.Content(
-                .shape(shape.offsetBy(dx: -bounds.minX, dy: -bounds.minY), _AnyResolvedPaint(color), fillStyle),
+                .shape(shape.offsetBy(dx: -bounds.minX, dy: -bounds.minY), paint(bounds), fillStyle),
                 seed: .init(version)
             )),
             frame: bounds,
