@@ -393,8 +393,35 @@ private struct HeadlessPaintVisitor: ResolvedPaintVisitor {
         }
         // Radii scale with the transform's area.
         let scale = abs(transform.a * transform.d - transform.b * transform.c).squareRoot()
+        // The snapshot's stops are interpolated in device (sRGB) colour: a gradient interpolated in
+        // another space (perceptual, the default, or linear) gets stops between its own, sampled in
+        // that space, so the device interpolation between them follows it (the oracle's
+        // LabProbes.CanvasGradientProbe: a LinearGradient style matches Oklab within one level).
         func stops(_ gradient: ResolvedGradient) -> [_HeadlessSnapshot.Gradient.Stop] {
-            gradient.stops.map { .init(location: $0.location, color: .init($0.color)) }
+            let space = gradient.colorSpace
+            guard space != .device, gradient.stops.count >= 2 else {
+                return gradient.stops.map { .init(location: $0.location, color: .init($0.color)) }
+            }
+            let samples = 16
+            var result: [_HeadlessSnapshot.Gradient.Stop] = []
+            for (a, b) in zip(gradient.stops, gradient.stops.dropFirst()) {
+                let from = space.convertIn(a.color)
+                let to = space.convertIn(b.color)
+                for step in 0 ..< samples {
+                    let t = Float(step) / Float(samples)
+                    var mixed = from
+                    mixed.r += (to.r - from.r) * t
+                    mixed.g += (to.g - from.g) * t
+                    mixed.b += (to.b - from.b) * t
+                    mixed.a += (to.a - from.a) * t
+                    let location = a.location + (b.location - a.location) * CGFloat(t)
+                    result.append(.init(location: location, color: .init(space.convertOut(mixed))))
+                }
+            }
+            if let last = gradient.stops.last {
+                result.append(.init(location: last.location, color: .init(last.color)))
+            }
+            return result
         }
         switch paint {
         case let linear as LinearGradient._Paint:

@@ -2314,12 +2314,13 @@ public struct GraphicsContext {
             case let .color(color):
                 recordHeadless(path, style: style, color: color.resolve(in: storage.effectiveEnvironment))
             case let .gradient(gradient, geometry, _):
-                recordHeadless(
-                    path,
-                    style: style,
-                    gradient: gradient.resolve(in: storage.effectiveEnvironment),
-                    geometry: geometry
-                )
+                var resolved = gradient.resolve(in: storage.effectiveEnvironment)
+                // A Gradient given to a shading is interpolated in device colour, as RenderBox is
+                // given it without a colour space (the oracle's LabProbes.CanvasGradientProbe).
+                if case .gradient = gradient {
+                    resolved.colorSpace = .device
+                }
+                recordHeadless(path, style: style, gradient: resolved, geometry: geometry)
             default:
                 break
             }
