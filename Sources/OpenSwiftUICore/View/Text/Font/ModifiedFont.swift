@@ -358,12 +358,25 @@ extension Font {
                 .boldTrait,
             ) ?? descriptor
             #else
-            descriptor = descriptor.copy(weight: Font.Weight.bold.value)
+            descriptor = descriptor.copy(weight: boldTraitWeight(from: descriptor.weight, system: descriptor.familyName == nil))
             #endif
         }
 
         package static func modify(traits: inout Font.ResolvedTraits) {
+            #if (canImport(CoreText) && canImport(Darwin))
             traits.weight = Font.Weight.bold.value
+            #else
+            traits.weight = boldTraitWeight(from: traits.weight, system: true)
+            #endif
+        }
+
+        /// The weight the bold trait gives. On the system font iOS gives a face lighter than
+        /// `Font.Weight.bold` to text lighter than semibold: the oracle's `.bold()` lines measure as the
+        /// lab font at the semibold point of its weight axis, `.system(weight: .bold)` at the bold point
+        /// (LabProbes CoreDataProbe, SwiftDataProbe, DeviceProbe; WeightProbe). A heavier system font, or
+        /// a named one, takes `bold`, as before.
+        package static func boldTraitWeight(from weight: CGFloat, system: Bool) -> CGFloat {
+            system && weight < Font.Weight.semibold.value ? Font.Weight.semibold.value : Font.Weight.bold.value
         }
     }
 

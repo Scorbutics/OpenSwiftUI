@@ -170,7 +170,7 @@ private struct NavigationBar: View {
             Color.clear.frame(height: Self.barHeight + (isLarge ? Self.largeTitleHeight : 0))
             if let title, isLarge {
                 title
-                    .font(.largeTitle.bold())
+                    .font(.largeTitle.weight(.bold))
                     .lineLimit(1)
                     .padding(.leading, Self.margin)
                     .padding(.top, Self.barHeight + Self.largeTitleTop)
