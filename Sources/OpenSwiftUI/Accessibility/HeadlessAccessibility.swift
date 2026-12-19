@@ -97,10 +97,13 @@ extension _HeadlessRenderer {
                 ? node.globalContentPathBounds ?? node.globalFrame
                 : node.globalFrame ?? node.globalContentPathBounds)
         }
+        // Leading to trailing: right to left where the container is laid out right to left (the
+        // oracle, capture 50436965169: under `layoutDirection` rightToLeft a row reads from its right).
+        let rightToLeft = nodes.first?.environment.layoutDirection == .rightToLeft
         func before(_ a: CGRect?, _ b: CGRect?) -> Bool {
             guard let a, let b else { return false }
             let (short, tall) = a.height <= b.height ? (a, b) : (b, a)
-            if short.midY > tall.minY, short.midY < tall.maxY { return a.minX < b.minX }
+            if short.midY > tall.minY, short.midY < tall.maxY { return rightToLeft ? a.maxX > b.maxX : a.minX < b.minX }
             return a.minY < b.minY
         }
         // An insertion sort from the tree's order: each element goes after the last one it does
