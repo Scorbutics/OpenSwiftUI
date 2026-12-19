@@ -1,13 +1,13 @@
 {
-  "originHash" : "fda983564f5a700fb75a7e9935d7e6d999334332a70b320b0de612cf3b553553",
+  "originHash" : "76421480425e594101e01aa347258fec437cac3952aba7f88f1d1ad944eb5cac",
   "pins" : [
     {
-      "identity" : "darwinprivateframeworks",
+      "identity" : "compute",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/OpenSwiftUIProject/DarwinPrivateFrameworks.git",
+      "location" : "https://github.com/OpenSwiftUIProject/Compute",
       "state" : {
-        "branch" : "main",
-        "revision" : "4a3b571626a0e937e14df868cd029ada3b70bb1e"
+        "revision" : "dc04ac3df3dfdabc397c0c9c1439b2e197b63ae9",
+        "version" : "0.6.4-bugfix.2"
       }
     },
     {
@@ -17,6 +17,15 @@
       "state" : {
         "branch" : "main",
         "revision" : "d4d237676e48356b292eb5b15936d4d7de4198c2"
+      }
+    },
+    {
+      "identity" : "opencombine",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/OpenSwiftUIProject/OpenCombine.git",
+      "state" : {
+        "revision" : "fa6ba53f863bba054a1ef9a6088615d0d34528ab",
+        "version" : "0.17.0"
       }
     },
     {
@@ -47,6 +56,33 @@
       }
     },
     {
+      "identity" : "swift-asn1",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-asn1.git",
+      "state" : {
+        "revision" : "811e7af3a1829600a9bc34e03ff70d2e849c28c7",
+        "version" : "1.7.6"
+      }
+    },
+    {
+      "identity" : "swift-crypto",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-crypto.git",
+      "state" : {
+        "revision" : "95ba0316a9b733e92bb6b071255ff46263bbe7dc",
+        "version" : "3.15.1"
+      }
+    },
+    {
+      "identity" : "swift-log",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-log",
+      "state" : {
+        "revision" : "a8e21d20ba39cdcbd148faf0ea78c7c28206449c",
+        "version" : "1.18.0"
+      }
+    },
+    {
       "identity" : "swift-numerics",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-numerics",
@@ -62,15 +98,6 @@
       "state" : {
         "revision" : "79e4b74a295b6eb74a8b585e3a39d29e70c1dbd1",
         "version" : "603.0.2"
-      }
-    },
-    {
-      "identity" : "symbollocator",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/OpenSwiftUIProject/SymbolLocator.git",
-      "state" : {
-        "revision" : "546053c03f282df1a8270853da6692e1b078be09",
-        "version" : "0.2.1"
       }
     }
   ],
