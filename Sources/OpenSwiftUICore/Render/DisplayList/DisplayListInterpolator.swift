@@ -343,6 +343,7 @@ extension DisplayList {
                         remove(prefix: 0)
                     }
                 }
+                #if canImport(Darwin)
                 let rbTransition = transition.rbTransition
                 let rbAnimation = ORBAnimation()
                 animation.function.apply(to: rbAnimation)
@@ -355,6 +356,9 @@ extension DisplayList {
                         listener: listener
                     )
                 )
+                #else
+                removed.append(Removed(contents: contents, animation: animation, listener: listener))
+                #endif
                 listener?.animationWasAdded()
                 needsUpdate = true
             }
@@ -367,7 +371,9 @@ extension DisplayList {
             contents.rbList = nil
             for index in removed.indices {
                 removed[index].contents.rbList = nil
+                #if canImport(Darwin)
                 removed[index].interpolator = nil
+                #endif
             }
             needsUpdate = true
         }
@@ -385,11 +391,81 @@ extension DisplayList {
                 numericValue: numericValue
             )
             needsUpdate = true
+            #if canImport(Darwin)
             if !removed.isEmpty {
                 removed[removed.count - 1].interpolator = nil
             }
+            #endif
         }
 
+        #if !canImport(Darwin)
+        /// OpenRenderBox has no interpolator off Apple's platforms: whatever the transition, each
+        /// removed content fades into the next, as far as the animation has got.
+        mutating func updateInterpolators(contentsScale _: Float, maxDuration: Double) {
+            guard needsUpdate else {
+                return
+            }
+            needsUpdate = false
+            var index = 0
+            while index < removed.count {
+                removed[index].advance(to: time)
+                let elapsed = time - removed[index].begin
+                guard elapsed < maxDuration, let progress = removed[index].animation.animate(
+                    value: 1.0,
+                    time: elapsed,
+                    context: &removed[index].context
+                ) else {
+                    remove(prefix: index)
+                    index = 0
+                    continue
+                }
+                removed[index].progress = Float(progress.clamp(min: 0, max: 1))
+                index += 1
+            }
+        }
+
+        func updateOutput(
+            list: inout DisplayList,
+            frame: CGRect,
+            contentOffset: CGSize,
+            version: Version,
+            rasterizationOptions _: RasterizationOptions
+        ) -> Bool {
+            guard !removed.isEmpty else {
+                return false
+            }
+            func item(_ shown: Contents, opacity: Float) -> Item {
+                Item(
+                    .effect(.opacity(opacity), shown.list),
+                    frame: CGRect(
+                        origin: CGPoint(
+                            x: (shown.origin.x - contents.origin.x) + contentOffset.width,
+                            y: (shown.origin.y - contents.origin.y) + contentOffset.height
+                        ),
+                        size: frame.size
+                    ),
+                    identity: .none,
+                    version: version
+                )
+            }
+            var items = [item(removed[0].contents, opacity: 1 - removed[0].progress)]
+            for index in removed.indices {
+                // A fade under way when the next begins goes on inside it.
+                if index > 0 {
+                    items = [Item(
+                        .effect(.opacity(1 - removed[index].progress), DisplayList(items)),
+                        frame: CGRect(origin: .zero, size: frame.size),
+                        identity: .none,
+                        version: version
+                    )]
+                }
+                let next = index + 1 < removed.count ? removed[index + 1].contents : contents
+                items.append(item(next, opacity: removed[index].progress))
+            }
+            list = DisplayList(items)
+            return true
+        }
+        #else
         mutating func updateInterpolators(contentsScale: Float, maxDuration: Double) {
             guard needsUpdate else {
                 return
@@ -400,23 +476,7 @@ extension DisplayList {
             var invalidated = false
             var index = 0
             while index < removed.count {
-                switch removed[index].phase {
-                case .pending:
-                    removed[index].phase = .first
-                    removed[index].begin = time
-                case .first:
-                    removed[index].phase = .second
-                    if !CoreTesting.isRunning {
-                        removed[index].begin = time
-                    }
-                case .second:
-                    removed[index].phase = .running
-                    if time - removed[index].begin > 1.0 / 30.0, !CoreTesting.isRunning {
-                        removed[index].begin = time
-                    }
-                case .running:
-                    break
-                }
+                removed[index].advance(to: time)
                 if removed[index].duration >= 0,
                    time - removed[index].begin >= removed[index].duration {
                     remove(prefix: index)
@@ -560,27 +620,57 @@ extension DisplayList {
             }
             return true
         }
+        #endif
 
         private mutating func remove(prefix: Int) {
             for index in 0 ... prefix {
                 removed[index].listener?.animationWasRemoved()
             }
             removed.removeSubrange(0 ... prefix)
+            #if canImport(Darwin)
             for index in removed.indices {
                 removed[index].interpolator = nil
             }
+            #endif
             needsUpdate = true
         }
 
         private struct Removed {
             var contents: Contents
+            #if canImport(Darwin)
             var interpolator: ORBDisplayListInterpolator?
             var transition: ORBTransition?
             var animation: ORBAnimation
+            #else
+            var animation: Animation
+            var context = AnimationContext<Double>(environment: nil as WeakAttribute<EnvironmentValues>?)
+            var progress: Float = 0
+            #endif
             var listener: AnimationListener?
             var begin: Time = .zero
             var duration: Double = -.infinity
             var phase: Phase = .pending
+
+            /// The clock starts with the first frames that show the transition.
+            mutating func advance(to time: Time) {
+                switch phase {
+                case .pending:
+                    phase = .first
+                    begin = time
+                case .first:
+                    phase = .second
+                    if !CoreTesting.isRunning {
+                        begin = time
+                    }
+                case .second:
+                    phase = .running
+                    if time - begin > 1.0 / 30.0, !CoreTesting.isRunning {
+                        begin = time
+                    }
+                case .running:
+                    break
+                }
+            }
         }
 
         private struct Contents {
