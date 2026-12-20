@@ -5,8 +5,9 @@
 //  Status: OpenSwiftUI's own, from the public interface and documentation.
 //
 //  Not reproduced: on iOS (motu's lab, iPhone and iPad simulators) an animator triggered as its view
-//  appears, with a curve other than a spring, stays at its second phase until triggered again. Why is
-//  not known; the lab turns UIKit's animations off, which may be the cause.
+//  appears, with a linear or ease curve, can stay at its second phase until triggered again. It is a race
+//  and no rule: in one capture (50570961671) animators put in later stayed there on the iPad and went
+//  through on the iPhone. UIKit's animations, which the lab turns off, are not the cause.
 
 // MARK: - PhaseAnimator
 
