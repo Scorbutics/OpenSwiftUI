@@ -82,8 +82,13 @@ package struct KeyframeCurve<Data> where Data: VectorArithmetic {
         var time: TimeInterval = 0
         // The velocity the last keyframe leaves the value with.
         var velocity = initialVelocity ?? .zero
+        // The value the last keyframe names, which a spring cut short does not reach.
+        var target = initialValue
         // Where two cubics join and the later names no start velocity, the spline's velocity there:
-        // the later starts with it even where the earlier names another to end with.
+        // the later starts with it even where the earlier names another to end with. It is the
+        // spline's through the values the keyframes name: after a spring cut short, the earlier ends
+        // with the velocity from where the spring got to, and the later starts with the one from its
+        // target (iOS: -3.33 a second between 10 and 8, the spring at 7.154).
         var splineVelocity: Data?
         for (index, keyframe) in keyframes.enumerated() {
             let segment: Segment
@@ -105,8 +110,8 @@ package struct KeyframeCurve<Data> where Data: VectorArithmetic {
             case let .cubic(to, duration, startVelocity, endVelocity):
                 /// The velocity of a Catmull-Rom spline at the join: from the value before it to the
                 /// value after it.
-                func spline(_ end: Data, _ length: TimeInterval) -> Data {
-                    (end - value).scaled(by: 1 / (duration + length))
+                func spline(from start: Data, to end: Data, _ length: TimeInterval) -> Data {
+                    (end - start).scaled(by: 1 / (duration + length))
                 }
                 let end: Data
                 switch index + 1 < keyframes.count ? keyframes[index + 1] : nil {
@@ -114,12 +119,12 @@ package struct KeyframeCurve<Data> where Data: VectorArithmetic {
                     end = .zero
                 case let .linear(next, length, curve):
                     end = (next - to).scaled(by: curve.velocity(at: 0) / length)
-                case let .spring(next, length, spring, startVelocity):
-                    end = startVelocity
-                        ?? spline(next, length ?? Self.settlingDuration(spring, target: next - to, initialVelocity: .zero))
+                case let .spring(next, length, _, startVelocity):
+                    // A spring that names no duration counts as long as this keyframe.
+                    end = startVelocity ?? spline(from: value, to: next, length ?? duration)
                 case let .cubic(next, length, startVelocity, _):
-                    nextSplineVelocity = spline(next, length)
-                    end = startVelocity ?? spline(next, length)
+                    nextSplineVelocity = spline(from: target, to: next, length)
+                    end = startVelocity ?? spline(from: value, to: next, length)
                 }
                 segment = Segment(
                     start: time,
@@ -137,6 +142,7 @@ package struct KeyframeCurve<Data> where Data: VectorArithmetic {
             velocity = segment.velocity(segment.duration)
             // Where a spring got to; every other keyframe ends at its value.
             if case .spring = segment.shape { value = segment.value(segment.duration) } else { value = segment.to }
+            target = segment.to
             time += segment.duration
         }
     }

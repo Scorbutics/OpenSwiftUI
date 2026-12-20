@@ -124,7 +124,7 @@ extension View {
         @ViewBuilder content: @escaping @Sendable (PlaceholderContentView<Self>, Value) -> some View,
         @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>
     ) -> some View {
-        modifier(KeyframeAnimatorModifier(base: Self.self, animator: KeyframeAnimator(
+        modifier(AnimatorModifier(base: Self.self, animator: KeyframeAnimator(
             initialValue: initialValue,
             trigger: trigger,
             content: { content(PlaceholderContentView<Self>(), $0) },
@@ -151,7 +151,7 @@ extension View {
         @ViewBuilder content: @escaping @Sendable (PlaceholderContentView<Self>, Value) -> some View,
         @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>
     ) -> some View {
-        modifier(KeyframeAnimatorModifier(base: Self.self, animator: KeyframeAnimator(
+        modifier(AnimatorModifier(base: Self.self, animator: KeyframeAnimator(
             initialValue: initialValue,
             repeating: repeating,
             content: { content(PlaceholderContentView<Self>(), $0) },
@@ -160,10 +160,10 @@ extension View {
     }
 }
 
-// MARK: - KeyframeAnimatorModifier
+// MARK: - AnimatorModifier
 
-/// An animator whose content holds a placeholder for the view it modifies.
-private struct KeyframeAnimatorModifier<Base, Animator>: PrimitiveViewModifier, MultiViewModifier where Animator: View {
+/// An animator, of keyframes or of phases, whose content holds a placeholder for the view it modifies.
+struct AnimatorModifier<Base, Animator>: PrimitiveViewModifier, MultiViewModifier where Animator: View {
     var animator: Animator
 
     nonisolated init(base _: Base.Type, animator: Animator) {
@@ -239,7 +239,8 @@ private struct KeyframeAnimatorContent<Animated, KeyframePath, Content>: Statefu
         if let playing = run {
             let now = time
             let elapsed = now - playing.begin
-            value = playing.timeline.value(time: elapsed)
+            // It rests at its end, where a move in last place does not show yet (iOS).
+            value = playing.timeline.value(time: min(elapsed, playing.timeline.duration))
             changed = true
             if elapsed < playing.timeline.duration {
                 ViewGraph.current.nextUpdate.views.at(now)
