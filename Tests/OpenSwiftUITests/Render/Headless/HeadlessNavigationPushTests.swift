@@ -196,6 +196,10 @@ struct HeadlessNavigationPushTests {
         }
         for (time, progress) in Self.oraclePush {
             _ = r.renderFrame(after: began + time - r.currentTime)
+            // The level it covers dims as much: black at 10 % times the progress.
+            let dim = r.renderFrame(after: 0).items.first { $0.color.map { $0.red == 0 && $0.green == 0 && $0.blue == 0 } ?? false && $0.frame[2] >= 389 }
+            let dimmed = dim.map { CGFloat($0.opacity) * CGFloat($0.color?.alpha ?? 1) } ?? 0
+            #expect(abs(dimmed - 0.1 * progress) < 0.004, "dimmed at \(time) s: \(dimmed), the oracle's \(0.1 * progress)")
             let pushed = try #require(x("Details"))
             let root = try #require(x("Root"))
             let shown = (start - pushed) / start
@@ -204,6 +208,8 @@ struct HeadlessNavigationPushTests {
             #expect(abs(shifted - progress) < 0.03, "covered at \(time) s: \(shifted), the oracle's \(progress)")
         }
         for _ in 0 ..< 60 { _ = r.renderFrame(after: 0.016) }
+        // At rest nothing dims.
+        #expect(!r.renderFrame(after: 0).items.contains { $0.color.map { $0.red == 0 && $0.green == 0 && $0.blue == 0 && $0.alpha < 0.5 } ?? false })
         #expect(x("Details") == 0)
         #expect(abs((try #require(x("Root"))) - (rootRest - 0.3 * 390)) < 0.5)
         #expect(start >= 389)

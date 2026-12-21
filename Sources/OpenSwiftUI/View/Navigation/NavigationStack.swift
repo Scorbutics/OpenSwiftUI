@@ -370,6 +370,7 @@ private struct NavigationLevel<Content: View>: View {
         // (NavigationMotionProbe, capture 50736231446: the root's marker moves 121 points on a
         // 402-point screen, on the pushed level's spring), and back once it is uncovered.
         .modifier(NavigationCoveredShift(amount: cover))
+        .modifier(NavigationDimming(cover: cover))
         .opacity(isShown ? 1 : 0)
         .allowsHitTesting(isTop)
         .accessibilityHidden(!isTop)
@@ -698,6 +699,30 @@ extension View {
     @_disfavoredOverload
     nonisolated public func navigationTitle<S>(_ title: S) -> some View where S: StringProtocol {
         navigationTitle(Text(title))
+    }
+}
+
+/// A level being covered or uncovered dims, as the oracle's navigation controller dims it: a black
+/// layer at 10 % over it (`rgba(0, 0, 0, 0.10)`), its opacity from 0 to 1 as a push covers the level and
+/// back as a pop uncovers it, on the slide's spring (NavigationMotionProbe, capture 50748798611). Only
+/// while it moves: at rest the oracle's covered view, and its dimming, are out of the window.
+struct NavigationDimming: AnimatableModifier {
+    var cover: CGFloat
+
+    var animatableData: CGFloat {
+        get { cover }
+        set { cover = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if cover > 0.001, cover < 0.999 {
+                Color.black.opacity(0.1 * cover)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 
