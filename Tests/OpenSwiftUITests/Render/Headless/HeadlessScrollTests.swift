@@ -140,6 +140,57 @@ struct HeadlessScrollTests {
         #expect(top(of: 0, in: r) == first)
     }
 
+    /// The oracle's finger pulling a 600-point-high scroll view down past its top edge, and how far the
+    /// content went past it (motu's ScrollMotionProbe, capture 50755749498, drag 1).
+    static let oracleBand: [(finger: CGFloat, past: CGFloat)] = [
+        // (Its first sample, finger 10 and 5.33 past, is not here: the oracle's scroll view follows a finger
+        // from its first 5 points, the fork's drag from its first 10.)
+        (50, 26.33), (90, 45.67), (150, 72.67), (210, 97), (290, 126),
+    ]
+
+    @Test
+    func aFingerPastAnEdgeMovesTheContentAsTheOraclesBands() throws {
+        // The band is in the viewport's lengths: the oracle's 600 points are this one's 500.
+        let scale: CGFloat = 500.0 / 600.0
+        for (finger, past) in Self.oracleBand {
+            let r = renderer()
+            let first = try #require(top(of: 0, in: r))
+            var t = r.currentTime
+            r.touch(.began, id: 1, at: CGPoint(x: 150, y: 100), time: t)
+            for i in 1 ... 10 {
+                t += 0.05
+                _ = r.renderFrame(after: 0.05)
+                r.touch(.moved, id: 1, at: CGPoint(x: 150, y: 100 + finger * scale * CGFloat(i) / 10), time: t)
+            }
+            _ = r.renderFrame(after: 0.05)
+            let lifted = try #require(top(of: 0, in: r)) - first
+            #expect(abs(lifted - past * scale) < 1, "finger \(finger * scale): past the edge by \(lifted), the oracle's \(past * scale)")
+            r.touch(.ended, id: 1, at: CGPoint(x: 150, y: 100 + finger * scale), time: t + 0.05)
+        }
+    }
+
+    /// A fling's content slows as the oracle's does: its travel shrinks by e^(−k·0.1) each 0.1 s, k the
+    /// oracle's 2.008 per second (an exponential fitted to capture 50755749498's drag 4 after the finger
+    /// lifted, within 1.5 points; UIScrollView reports its deceleration rate as 0.998 a millisecond).
+    @Test
+    func aFlingSlowsAsTheOraclesDoes() throws {
+        let r = renderer()
+        drag(r, from: 450, by: -100, step: 0.01, hold: false)
+        // The fling begins on the frame after the lift's (as an animation does): one frame, then later.
+        _ = r.renderFrame(after: 0.016)
+        _ = r.renderFrame(after: 0.2)
+        var tops: [CGFloat] = []
+        for _ in 0 ..< 6 {
+            tops.append(try #require(top(of: 0, in: r)))
+            _ = r.renderFrame(after: 0.1)
+        }
+        let expected = exp(-2.008 * 0.1)
+        for i in 0 ..< 4 {
+            let ratio = (tops[i + 1] - tops[i + 2]) / (tops[i] - tops[i + 1])
+            #expect(abs(ratio - expected) < 0.01, "slowed by \(ratio) in 0.1 s, the oracle's \(expected); tops \(tops)")
+        }
+    }
+
     @Test
     func aFlingIntoAnEdgeBouncesBackAndTheRowsAreTappedAgain() throws {
         Pressed.rows = []
