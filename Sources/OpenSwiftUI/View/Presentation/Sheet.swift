@@ -2,9 +2,8 @@
 //  Sheet.swift
 //  OpenSwiftUI
 //
-//  Status: WIP. The modifiers compile and leave the presenting view as it is: a sheet that is not
-//  presented draws nothing, which is right. A presented sheet is not drawn yet (it needs a
-//  presentation host), nor are detents applied.
+//  Status: WIP. A presented sheet is drawn over the window as an iPhone's page sheet, and slides in
+//  and out as the oracle's does (PresentationLayers.swift); detents are not applied.
 
 public import Foundation
 public import OpenSwiftUICore
@@ -19,7 +18,9 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View where Content: View {
-        self
+        presenting(.sheet, isPresented: isPresented, onDismiss: onDismiss) { dismiss in
+            AnyView(SheetLayer(content: content(), dismiss: dismiss))
+        }
     }
 
     /// Presents a sheet using the given item as a data source for the sheet's content.
@@ -28,7 +29,9 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View where Item: Identifiable, Content: View {
-        self
+        presenting(.sheet, isPresented: presentedBinding(item), onDismiss: onDismiss) { dismiss in
+            item.wrappedValue.map { AnyView(SheetLayer(content: content($0), dismiss: dismiss)) }
+        }
     }
 }
 

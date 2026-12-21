@@ -78,8 +78,24 @@ extension _HeadlessRenderer {
             }
             return id
         }
+        // A modal element (`accessibilityAddTraits(.isModal)`: a presented sheet or alert) is all a
+        // screen reader reaches, as UIKit's accessibilityViewIsModal hides its siblings: the last one
+        // in the tree, the one presented over the others.
+        if let modal = Self.lastModal(in: roots) {
+            _ = visit(modal)
+            return out
+        }
         for node in Self.readingOrder(roots) { _ = visit(node) }
         return out
+    }
+
+    private static func lastModal(in nodes: [AccessibilityNode]) -> AccessibilityNode? {
+        for node in nodes.reversed() {
+            guard !node.visibility.resolvesToHidden else { continue }
+            if let inner = lastModal(in: node.children) { return inner }
+            if node.traits[AccessibilityTraitSet(trait: .isModal), default: false] { return node }
+        }
+        return nil
     }
 
     /// A container's elements in the order a screen reader reads them, as iOS orders a hosting

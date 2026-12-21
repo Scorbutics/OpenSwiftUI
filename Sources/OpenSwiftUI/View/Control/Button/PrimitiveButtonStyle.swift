@@ -153,6 +153,7 @@ extension View {
 struct ResolvedButtonStyle: StyleableView {
     var configuration: PrimitiveButtonStyleConfiguration
 
+
     static var defaultStyleModifier: ButtonStyleModifier<DefaultButtonStyle> {
         ButtonStyleModifier(style: DefaultButtonStyle())
     }
@@ -165,7 +166,7 @@ struct ResolvedButtonStyle: StyleableView {
             // is its children's, a button, which acts as the button does.
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { configuration.trigger() }
+            .modifier(ButtonAccessibilityAction(trigger: configuration.trigger))
             .accessibilityShowsLargeContentViewer(.placeholder) {
                 configuration.label
             }
@@ -179,6 +180,22 @@ struct ResolvedButtonStyle: StyleableView {
             // TODO: Apply DefinesSearchCompletionModifier in .textInputSuggestions.
             .input(TextSelectionForbidden.self)
             // TODO: Apply ButtonStyleDebugOverlayModifier when VisualizeViewsEnabled.
+    }
+}
+
+/// A button's action as a screen reader performs it, followed by what the environment says follows
+/// a button's action (an alert's buttons dismiss it).
+private struct ButtonAccessibilityAction: ViewModifier {
+    var trigger: () -> Void
+
+    @Environment(\.afterButtonAction)
+    private var afterAction
+
+    func body(content: Content) -> some View {
+        content.accessibilityAction {
+            trigger()
+            afterAction?()
+        }
     }
 }
 

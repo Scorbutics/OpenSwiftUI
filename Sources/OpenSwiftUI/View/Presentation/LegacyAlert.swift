@@ -105,7 +105,8 @@ extension ActionSheet: Sendable {}
 extension View {
     /// Presents an alert to the user.
     nonisolated public func alert(isPresented: Binding<Bool>, content: () -> Alert) -> some View {
-        self
+        let alert = content()
+        return presenting(.alert, isPresented: isPresented) { alert.layer(dismiss: $0) }
     }
 
     /// Presents an alert to the user, using the item as its data source.
@@ -113,7 +114,8 @@ extension View {
         item: Binding<Item?>,
         content: (Item) -> Alert
     ) -> some View where Item: Identifiable {
-        self
+        let alert = item.wrappedValue.map(content)
+        return presenting(.alert, isPresented: presentedBinding(item)) { dismiss in alert?.layer(dismiss: dismiss) }
     }
 
     /// Presents an action sheet when a given condition is true.

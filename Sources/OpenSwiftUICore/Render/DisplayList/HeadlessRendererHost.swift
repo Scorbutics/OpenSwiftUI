@@ -189,7 +189,14 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     // MARK: ViewRendererHost
 
     package func updateRootView() {
-        viewGraph.setRootView(rootView.modifier(HitTestBindingModifier()))
+        // A window (a height given) is what a sheet or an alert is presented over; a view sized to
+        // fit has none, and draws what it presents no more than the oracle's snapshot of a view does.
+        let root = height == nil ? rootView : AnyView(HeadlessPresentationRoot(
+            content: rootView,
+            window: CGSize(width: width, height: height ?? 0),
+            topInset: safeArea.top
+        ))
+        viewGraph.setRootView(root.modifier(HitTestBindingModifier()))
     }
 
     package func updateEnvironment() {

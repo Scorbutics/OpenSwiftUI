@@ -3,10 +3,10 @@
 //  OpenSwiftUI
 //
 //  Written from the public interface and documentation of SwiftUI (MIT).
-//  Status: WIP, as Sheet.swift. The alert, confirmation dialog, popover and full screen cover
-//  modifiers, and the presentation modifiers that configure them, compile and leave the presenting
-//  view as it is: a presentation that is not presented draws nothing, which is right (the oracle
-//  draws such a view as it is). A presented one is not drawn yet: it needs a presentation host.
+//  Status: WIP. A presented alert is drawn over the window as an iPhone's alert, and fades in and
+//  out as the oracle's does (PresentationLayers.swift). The confirmation dialog, popover and full
+//  screen cover modifiers, and the presentation modifiers that configure them, compile and leave
+//  the presenting view as it is: a presented one is not drawn yet.
 //
 
 public import Foundation
@@ -22,7 +22,12 @@ extension View {
         isPresented: Binding<Bool>,
         @ViewBuilder actions: () -> A
     ) -> some View where A: View {
-        self
+        let actions = AnyView(actions())
+        let message: AnyView? = nil
+        let title = Text(titleKey)
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            AnyView(AlertLayer(title: title, message: message, actions: actions, dismiss: dismiss))
+        }
     }
 
     /// Presents an alert when a given condition is true, using a string variable as a title.
@@ -31,7 +36,12 @@ extension View {
         isPresented: Binding<Bool>,
         @ViewBuilder actions: () -> A
     ) -> some View where S: StringProtocol, A: View {
-        self
+        let actions = AnyView(actions())
+        let message: AnyView? = nil
+        let title = Text(title)
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            AnyView(AlertLayer(title: title, message: message, actions: actions, dismiss: dismiss))
+        }
     }
 
     /// Presents an alert when a given condition is true, using a text view for the title.
@@ -40,7 +50,12 @@ extension View {
         isPresented: Binding<Bool>,
         @ViewBuilder actions: () -> A
     ) -> some View where A: View {
-        self
+        let actions = AnyView(actions())
+        let message: AnyView? = nil
+        let title = title
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            AnyView(AlertLayer(title: title, message: message, actions: actions, dismiss: dismiss))
+        }
     }
 
     /// Presents an alert with a message when a given condition is true, using a localized string
@@ -51,7 +66,12 @@ extension View {
         @ViewBuilder actions: () -> A,
         @ViewBuilder message: () -> M
     ) -> some View where A: View, M: View {
-        self
+        let actions = AnyView(actions())
+        let message: AnyView? = AnyView(message())
+        let title = Text(titleKey)
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            AnyView(AlertLayer(title: title, message: message, actions: actions, dismiss: dismiss))
+        }
     }
 
     /// Presents an alert with a message when a given condition is true using a string variable as
@@ -62,7 +82,12 @@ extension View {
         @ViewBuilder actions: () -> A,
         @ViewBuilder message: () -> M
     ) -> some View where S: StringProtocol, A: View, M: View {
-        self
+        let actions = AnyView(actions())
+        let message: AnyView? = AnyView(message())
+        let title = Text(title)
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            AnyView(AlertLayer(title: title, message: message, actions: actions, dismiss: dismiss))
+        }
     }
 
     /// Presents an alert with a message when a given condition is true using a text view as a title.
@@ -72,7 +97,12 @@ extension View {
         @ViewBuilder actions: () -> A,
         @ViewBuilder message: () -> M
     ) -> some View where A: View, M: View {
-        self
+        let actions = AnyView(actions())
+        let message: AnyView? = AnyView(message())
+        let title = title
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            AnyView(AlertLayer(title: title, message: message, actions: actions, dismiss: dismiss))
+        }
     }
 
     /// Presents an alert using the given data to produce the alert's content and a localized string
@@ -83,7 +113,12 @@ extension View {
         presenting data: T?,
         @ViewBuilder actions: (T) -> A
     ) -> some View where A: View {
-        self
+        let actions = data.map { AnyView(actions($0)) }
+        let message: AnyView? = nil
+        let title = Text(titleKey)
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            actions.map { AlertLayer(title: title, message: message, actions: $0, dismiss: dismiss) }.map { AnyView($0) }
+        }
     }
 
     /// Presents an alert using the given data to produce the alert's content and a string variable
@@ -94,7 +129,12 @@ extension View {
         presenting data: T?,
         @ViewBuilder actions: (T) -> A
     ) -> some View where S: StringProtocol, A: View {
-        self
+        let actions = data.map { AnyView(actions($0)) }
+        let message: AnyView? = nil
+        let title = Text(title)
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            actions.map { AlertLayer(title: title, message: message, actions: $0, dismiss: dismiss) }.map { AnyView($0) }
+        }
     }
 
     /// Presents an alert using the given data to produce the alert's content and a text view as a
@@ -105,7 +145,12 @@ extension View {
         presenting data: T?,
         @ViewBuilder actions: (T) -> A
     ) -> some View where A: View {
-        self
+        let actions = data.map { AnyView(actions($0)) }
+        let message: AnyView? = nil
+        let title = title
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            actions.map { AlertLayer(title: title, message: message, actions: $0, dismiss: dismiss) }.map { AnyView($0) }
+        }
     }
 
     /// Presents an alert with a message using the given data to produce the alert's content and a
@@ -117,7 +162,12 @@ extension View {
         @ViewBuilder actions: (T) -> A,
         @ViewBuilder message: (T) -> M
     ) -> some View where A: View, M: View {
-        self
+        let actions = data.map { AnyView(actions($0)) }
+        let message: AnyView? = data.map { AnyView(message($0)) }
+        let title = Text(titleKey)
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            actions.map { AlertLayer(title: title, message: message, actions: $0, dismiss: dismiss) }.map { AnyView($0) }
+        }
     }
 
     /// Presents an alert with a message using the given data to produce the alert's content and a
@@ -129,7 +179,12 @@ extension View {
         @ViewBuilder actions: (T) -> A,
         @ViewBuilder message: (T) -> M
     ) -> some View where S: StringProtocol, A: View, M: View {
-        self
+        let actions = data.map { AnyView(actions($0)) }
+        let message: AnyView? = data.map { AnyView(message($0)) }
+        let title = Text(title)
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            actions.map { AlertLayer(title: title, message: message, actions: $0, dismiss: dismiss) }.map { AnyView($0) }
+        }
     }
 
     /// Presents an alert with a message using the given data to produce the alert's content and a
@@ -141,7 +196,12 @@ extension View {
         @ViewBuilder actions: (T) -> A,
         @ViewBuilder message: (T) -> M
     ) -> some View where A: View, M: View {
-        self
+        let actions = data.map { AnyView(actions($0)) }
+        let message: AnyView? = data.map { AnyView(message($0)) }
+        let title = title
+        return presenting(.alert, isPresented: isPresented) { dismiss in
+            actions.map { AlertLayer(title: title, message: message, actions: $0, dismiss: dismiss) }.map { AnyView($0) }
+        }
     }
 
     /// Presents an alert when an error is present.
