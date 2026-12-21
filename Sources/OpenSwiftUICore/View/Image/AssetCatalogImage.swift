@@ -1,0 +1,170 @@
+//
+//  AssetCatalogImage.swift
+//  OpenSwiftUICore
+//
+//  Image(_:bundle:) where CoreUI is not linked (Linux): the image set read from the asset catalog's
+//  source, as Apple's Asset Catalog Format Reference documents it (`<name>.imageset/Contents.json`).
+//  Its bitmap is not decoded here: the image's size comes from the file's header, and whoever paints
+//  the snapshot draws the file (``_HeadlessSnapshot/Item/image``).
+//  New code, MIT.
+
+#if !OPENSWIFTUI_LINK_COREUI
+package import Foundation
+@_spiOnly package import OpenRenderBoxShims
+package import OpenCoreGraphicsShims
+
+// MARK: - HeadlessBitmapContents
+
+/// A catalog bitmap's file and its size in points, drawn by the snapshot's painter.
+package final class HeadlessBitmapContents: VectorImageContents {
+    package let name: String
+    package let file: URL
+    private let box: CGSize
+
+    init(name: String, file: URL, size: CGSize) {
+        self.name = name
+        self.file = file
+        self.box = size
+        super.init()
+    }
+
+    override package var size: CGSize { box }
+
+    override package var displayList: any ORBDisplayListContents {
+        _openSwiftUIPlatformUnimplementedFailure()
+    }
+
+    override package func image(size: CGSize, imageScale: CGFloat, prefersMask: Bool) -> CGImage? {
+        nil
+    }
+}
+
+// MARK: - AssetImageSet
+
+/// An image set's `Contents.json`: its files, each for an idiom, a scale and an appearance.
+struct AssetImageSet {
+    struct Entry {
+        var file: URL
+        var idiom: String
+        /// 1, 2, 3; nil for a single-scale (vector) entry.
+        var scale: CGFloat?
+        var dark: Bool
+        var other: Bool
+    }
+
+    var entries: [Entry]
+    /// `template-rendering-intent`: `template` or `original`; nil when the set leaves it to the image.
+    var renderingMode: Image.TemplateRenderingMode?
+
+    init?(directory: URL) {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("Contents.json")),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let images = json["images"] as? [[String: Any]]
+        else { return nil }
+        entries = images.compactMap { image in
+            guard let name = image["filename"] as? String,
+                  ["png", "jpg", "jpeg"].contains((name as NSString).pathExtension.lowercased())
+            else { return nil }
+            let luminosity = (image["appearances"] as? [[String: Any]] ?? [])
+                .first { $0["appearance"] as? String == "luminosity" }?["value"] as? String
+            return Entry(
+                file: directory.appendingPathComponent(name),
+                idiom: image["idiom"] as? String ?? "universal",
+                scale: (image["scale"] as? String).flatMap { Double($0.dropLast()) }.map { CGFloat($0) },
+                dark: luminosity == "dark",
+                other: luminosity != nil && luminosity != "dark" && luminosity != "light"
+            )
+        }
+        switch (json["properties"] as? [String: Any])?["template-rendering-intent"] as? String {
+        case "template": renderingMode = .template
+        case "original": renderingMode = .original
+        default: renderingMode = nil
+        }
+        guard !entries.isEmpty else { return nil }
+    }
+
+    /// The entry the screen draws: the phone's idiom (or the universal one), the appearance's (the
+    /// one without an appearance otherwise), and the display's scale, else the nearest larger, else
+    /// the largest.
+    func entry(scale: CGFloat, dark: Bool) -> Entry? {
+        let phone = entries.filter { $0.idiom == "iphone" }
+        let universal = entries.filter { $0.idiom == "universal" }
+        let candidates = !phone.isEmpty ? phone : !universal.isEmpty ? universal : entries
+        let appearance = candidates.filter { !$0.other && $0.dark == dark }
+        let pool = appearance.isEmpty ? candidates.filter { !$0.other && !$0.dark } : appearance
+        let sorted = pool.sorted { ($0.scale ?? 1) < ($1.scale ?? 1) }
+        return sorted.first { ($0.scale ?? 1) == scale }
+            ?? sorted.first { ($0.scale ?? 1) > scale }
+            ?? sorted.last
+    }
+}
+
+// MARK: - AssetCatalogImages
+
+enum AssetCatalogImages {
+    private static let cache = AtomicBox<[String: AssetImageSet?]>(wrappedValue: [:])
+
+    static func imageSet(named name: String, bundle: Bundle?) -> AssetImageSet? {
+        let key = "\(bundle?.bundlePath ?? "<main>")|\(name)"
+        if let cached = cache.wrappedValue[key] { return cached }
+        let result = AssetCatalogs.setDirectory(named: name, kind: "imageset", bundle: bundle) { AssetImageSet(directory: $0) }
+        cache.access { $0[key] = result }
+        return result
+    }
+
+    /// The named image of `bundle`'s catalogs, nil when it has none (or none this platform can draw).
+    static func resolve(
+        name: String,
+        bundle: Bundle,
+        label: AccessibilityImageLabel?,
+        decorative: Bool,
+        in context: ImageResolutionContext
+    ) -> Image.Resolved? {
+        let environment = context.environment
+        guard let set = imageSet(named: name, bundle: bundle),
+              let entry = set.entry(scale: environment.displayScale, dark: environment.colorScheme == .dark),
+              let pixels = pixelSize(of: entry.file)
+        else { return nil }
+        let scale = entry.scale ?? 1
+        let contents = HeadlessBitmapContents(name: name, file: entry.file, size: pixels * (1 / scale))
+        return Image.Resolved(
+            image: GraphicsImage(
+                contents: .vectorLayer(VectorImageLayer(contents)),
+                scale: scale,
+                unrotatedPixelSize: pixels,
+                orientation: .up,
+                isTemplate: environment.imageIsTemplate(renderingMode: set.renderingMode)
+            ),
+            decorative: decorative,
+            label: label
+        )
+    }
+
+    /// A PNG's or a JPEG's width and height in pixels, from its header.
+    static func pixelSize(of file: URL) -> CGSize? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: 64 * 1024) else { return nil }
+        let b = [UInt8](head)
+        func be(_ i: Int, _ n: Int) -> Int { (0 ..< n).reduce(0) { $0 << 8 | Int(b[i + $1]) } }
+        // PNG: the signature, then IHDR's width and height.
+        if b.count >= 24, b[0 ..< 8].elementsEqual([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+            return CGSize(width: be(16, 4), height: be(20, 4))
+        }
+        // JPEG: the segments up to a start of frame (SOF0…SOF15 but DHT, JPG and DAC).
+        guard b.count >= 4, b[0] == 0xFF, b[1] == 0xD8 else { return nil }
+        var i = 2
+        while i + 9 < b.count {
+            guard b[i] == 0xFF else { return nil }
+            let marker = b[i + 1]
+            if marker == 0xFF { i += 1; continue }
+            let length = be(i + 2, 2)
+            if (0xC0 ... 0xCF).contains(marker), ![0xC4, 0xC8, 0xCC].contains(marker) {
+                return CGSize(width: be(i + 7, 2), height: be(i + 5, 2))
+            }
+            i += 2 + length
+        }
+        return nil
+    }
+}
+#endif

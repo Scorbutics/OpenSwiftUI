@@ -129,6 +129,9 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         /// name. The fill's frame is the symbol's box, as the system lays it out; its path is an
         /// open-licence drawing, not the symbol's own.
         public var symbol: String?
+        /// Set on an image drawn from an asset catalog's image set: its file (PNG or JPEG), drawn
+        /// stretched to the item's frame, as the template's colour (``color``) when it is one.
+        public var image: String?
     }
 
     package init(_ list: DisplayList, size: CGSize, scale: CGFloat) {
@@ -293,6 +296,10 @@ private struct HeadlessSnapshotVisitor {
                 // Framed by its glyph, inside the box layout gave the image.
                 let glyph = symbol.drawn.applying(local)
                 entry.frame = [glyph.minX, glyph.minY, glyph.width, glyph.height]
+            } else if case let .vectorLayer(layer) = image.contents,
+                      let bitmap = layer.contents as? HeadlessBitmapContents {
+                entry.image = bitmap.file.path
+                entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
             }
             #endif
         case let .flattened(list, offset, _):

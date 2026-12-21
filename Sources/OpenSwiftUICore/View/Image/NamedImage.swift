@@ -857,6 +857,10 @@ extension Image {
                 }
             }
             #else
+            if let bundle = location.bundle,
+               let resolved = AssetCatalogImages.resolve(name: name, bundle: bundle, label: label, decorative: decorative, in: context) {
+                return resolved
+            }
             for candidate in [location, backupLocation].compactMap({ $0 }) where candidate.bundle == nil {
                 if let resolved = HeadlessSymbols.resolve(
                     name: name,

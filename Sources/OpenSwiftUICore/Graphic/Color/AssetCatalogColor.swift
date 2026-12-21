@@ -157,18 +157,26 @@ enum AssetCatalogs {
     static func colorSet(named name: String, bundle: Bundle?) -> AssetColorSet? {
         let key = "\(bundle?.bundlePath ?? "<main>")|\(name)"
         if let cached = cache.wrappedValue[key] { return cached }
-        var result: AssetColorSet?
-        let parts = name.split(separator: "/").map(String.init)
-        search: for catalog in catalogs(for: bundle) {
-            guard let e = FileManager.default.enumerator(at: catalog, includingPropertiesForKeys: nil) else { continue }
-            for case let url as URL in e where url.lastPathComponent == "\(parts.last ?? name).colorset" {
-                let folders = url.deletingLastPathComponent().pathComponents.suffix(parts.count - 1)
-                if parts.count > 1, Array(folders) != Array(parts.dropLast()) { continue }
-                if let set = AssetColorSet(contentsOf: url.appendingPathComponent("Contents.json")) { result = set; break search }
-            }
+        let result = setDirectory(named: name, kind: "colorset", bundle: bundle) {
+            AssetColorSet(contentsOf: $0.appendingPathComponent("Contents.json"))
         }
         cache.access { $0[key] = result }
         return result
+    }
+
+    /// The first `<name>.<kind>` directory of the bundle's catalogs that `read` accepts: `Folder/Name`
+    /// when its folders provide a namespace, else found in any folder.
+    static func setDirectory<T>(named name: String, kind: String, bundle: Bundle?, read: (URL) -> T?) -> T? {
+        let parts = name.split(separator: "/").map(String.init)
+        for catalog in catalogs(for: bundle) {
+            guard let e = FileManager.default.enumerator(at: catalog, includingPropertiesForKeys: nil) else { continue }
+            for case let url as URL in e where url.lastPathComponent == "\(parts.last ?? name).\(kind)" {
+                let folders = url.deletingLastPathComponent().pathComponents.suffix(parts.count - 1)
+                if parts.count > 1, Array(folders) != Array(parts.dropLast()) { continue }
+                if let found = read(url) { return found }
+            }
+        }
+        return nil
     }
 }
 #endif
