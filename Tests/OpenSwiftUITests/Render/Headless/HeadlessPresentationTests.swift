@@ -157,6 +157,13 @@ struct HeadlessPresentationTests {
         let presenter = try #require(item("Root", in: r)?.frame)
         #expect(abs(presenter[0] - receded.x) < 0.5)
         #expect(abs(presenter[1] - receded.y) < 0.5)
+        // The receded presenter is dimmed by black at 12 %, over the whole window.
+        let dims = r.renderFrame(after: 0).items.filter { item in
+            guard item.frame == [0, 0, 402, 874], let color = item.color, color.red == 0 else { return false }
+            let alpha = Double(color.alpha) * Double(item.opacity)
+            return abs(alpha - 0.12) < 0.001
+        }
+        #expect(dims.count == 1)
         // The presenter is not read or touched under the sheet.
         #expect(!r.accessibilityNodes().contains { $0.label == "Present" })
     }

@@ -149,7 +149,8 @@ struct AlertLayer: View {
                 ))
             }
             .frame(width: 270)
-            .background(Color(white: 0.95, opacity: 0.94), in: RoundedRectangle(cornerRadius: 14))
+            // The oracle's alert view: corner 13, continuous.
+            .background(Color(white: 0.95, opacity: 0.94), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .accessibilityElement(children: .contain)
         }
         .environment(\.isPresented, true)

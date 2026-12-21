@@ -112,7 +112,16 @@ package struct HeadlessPresentationRoot: View {
             }
             // Each layer takes every touch in the window and is modal to a screen reader, so the
             // presenter under it is neither touched nor read (PresentationLayers.swift).
+            // Receded, its corners are rounded to 10 points (the oracle's presenter layer: corner 10),
+            // and it is dimmed by black at 12 % (the dimming view over it: rgba(0, 0, 0, 0.12)).
             content
+                .overlay {
+                    if isReceded {
+                        PresenterCorners(radius: 10 * window.width / (window.width - 32))
+                            .fill(Color.black, style: FillStyle(eoFill: true))
+                            .transition(.opacity)
+                    }
+                }
                 .modifier(PresenterRecede(
                     amount: isReceded ? 1 : 0,
                     origin: presenterFrame.origin,
@@ -122,6 +131,11 @@ package struct HeadlessPresentationRoot: View {
                 .background(GeometryReader { proxy in
                     Color.clear.preference(key: PresenterFrameKey.self, value: proxy.frame(in: .global))
                 })
+            if isReceded {
+                Color.black.opacity(0.12)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+            }
             ForEach(layers) { layer in
                 layer.view
                     .transition(transition(layer.kind))
@@ -156,6 +170,17 @@ package struct HeadlessPresentationRoot: View {
         case .alert:
             return .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.2)), removal: .opacity)
         }
+    }
+}
+
+/// What is outside a rounded rectangle as large as the view: its four corners.
+private struct PresenterCorners: Shape {
+    var radius: CGFloat
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        path.addRoundedRect(in: rect, cornerSize: CGSize(width: radius, height: radius), style: .continuous)
+        return path
     }
 }
 
