@@ -133,5 +133,18 @@ struct HeadlessScrollTests {
         _ = r.renderFrame(after: 0.05)
         #expect(Pressed.rows == [row])
     }
+
+    @Test
+    func aRowIsReadByItsOwnFrameNotTheScrollViews() throws {
+        let r = _HeadlessRenderer(rootView: AnyView(
+            ScrollView { Text("Lab").frame(height: 30) }.frame(width: 240, height: 100)
+        ), width: 300, height: 300, scale: 1, touches: true)
+        r.enableAccessibility()
+        _ = r.render()
+        let lab = try #require(r.accessibilityNodes().first { $0.label == "Lab" })
+        let frame = try #require(lab.frame)
+        #expect(frame[3] < 40, "\(frame)")
+        #expect(frame[2] < 100, "\(frame)")
+    }
 }
 #endif

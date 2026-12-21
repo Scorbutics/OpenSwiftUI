@@ -79,7 +79,6 @@ private struct ScrollingContent<Content: View>: View {
             content.offset(x: -offset.width, y: -offset.height)
         }
         .modifier(ScrollViewPlatformGroup())
-        .contentShape(Rectangle())
         .highPriorityGesture(
             DragGesture(minimumDistance: 10)
                 .onChanged { value in
