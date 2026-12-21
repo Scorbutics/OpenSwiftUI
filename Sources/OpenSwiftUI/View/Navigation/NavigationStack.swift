@@ -102,7 +102,15 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                     }
                 }
                 .modifier(BackSwipeShift(fraction: isTop ? swipe : 0))
-                .transition(.move(edge: .trailing))
+                // Popped, it slides out what is left of the width: a level the back swipe has moved
+                // keeps that shift as it goes, so it slides from where the finger left it.
+                .transition(.asymmetric(
+                    insertion: .move(edge: .trailing),
+                    removal: .modifier(
+                        active: BackSwipeShift(fraction: isTop ? 1 - swipe : 1),
+                        identity: BackSwipeShift(fraction: 0)
+                    )
+                ))
             }
         }
         .background(GeometryReader { proxy in
@@ -203,6 +211,13 @@ struct NavigationPushed: Identifiable {
     /// 50736231446: response 0.341 to 0.340, damping 1.000, push and pop alike).
     static let slide = Animation.spring(response: 2 * .pi * (3.0 / 1000).squareRoot(), dampingFraction: 1)
 
+    /// How a back swipe lifted past the middle finishes: from where the finger left the level to the
+    /// trailing edge, the level under it following, on a critically damped spring much quicker than the
+    /// push's. The oracle's levels, sampled each frame after an edge swipe released at 0.81 of the width
+    /// (motu's BackSwipeProbe, XCTest's finger, capture 50898057112), fit a response of 0.127 s and damping 1
+    /// within 0.17 pt, whatever velocity it starts with; the push's 0.344 s spring misses by 16 pt.
+    static let release = Animation.spring(response: 0.127, dampingFraction: 1)
+
     /// What to call when each pushed view is popped (a bound link's `isActive` set back to false).
     @MainActor
     private static var onPop: [Int: @MainActor () -> Void] = [:]
@@ -224,13 +239,13 @@ struct NavigationPushed: Identifiable {
     }
 
     /// Pops `id` and what was pushed over it. A back swipe's pop goes on from where the finger left
-    /// the level: its shift goes back to nothing as its slide out goes on, so the two together move it
-    /// from there to the trailing edge.
+    /// the level: it keeps that shift and slides out the rest of the width, on `release`'s spring, as
+    /// the level under it is uncovered.
     @MainActor
     static func pop(_ id: Int, from stack: Binding<[NavigationPushed]>, swiped: Binding<CGFloat>? = nil) {
         guard let index = stack.wrappedValue.firstIndex(where: { $0.id == id }) else { return }
         let gone = stack.wrappedValue[index...].map(\.id)
-        withAnimation(slide) {
+        withAnimation(swiped == nil ? slide : release) {
             stack.wrappedValue.removeSubrange(index...)
             swiped?.wrappedValue = 0
         }
