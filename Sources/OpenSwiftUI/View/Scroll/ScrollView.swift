@@ -74,6 +74,9 @@ private struct ScrollingContent<Content: View>: View {
 
     @State private var offsetX: CGFloat = 0
     @State private var offsetY: CGFloat = 0
+    /// Where a fling or a bounce shows the content now, along each axis, while one runs.
+    @State private var shownX = ScrollMotion.Shown()
+    @State private var shownY = ScrollMotion.Shown()
     /// The offset when the drag began.
     @State private var start: CGSize?
     @State private var extent = ScrollExtent()
@@ -86,6 +89,15 @@ private struct ScrollingContent<Content: View>: View {
         .highPriorityGesture(
             DragGesture(minimumDistance: 10)
                 .onChanged { value in
+                    if start == nil {
+                        // A finger stops a fling or a bounce where it shows the content.
+                        var stop = Transaction(animation: nil)
+                        stop.disablesAnimations = true
+                        withTransaction(stop) {
+                            if let x = shownX.take() { offsetX = x }
+                            if let y = shownY.take() { offsetY = y }
+                        }
+                    }
                     let from = start ?? CGSize(width: offsetX, height: offsetY)
                     start = from
                     if axes.contains(.horizontal) {
@@ -100,11 +112,11 @@ private struct ScrollingContent<Content: View>: View {
                     start = nil
                     if axes.contains(.horizontal) {
                         let raw = from.width - value.translation.width
-                        release($offsetX, raw: raw, velocity: -value.velocity.width, bounds: bounds(.horizontal))
+                        release($offsetX, raw: raw, velocity: -value.velocity.width, bounds: bounds(.horizontal), shown: shownX)
                     }
                     if axes.contains(.vertical) {
                         let raw = from.height - value.translation.height
-                        release($offsetY, raw: raw, velocity: -value.velocity.height, bounds: bounds(.vertical))
+                        release($offsetY, raw: raw, velocity: -value.velocity.height, bounds: bounds(.vertical), shown: shownY)
                     }
                 }
         )
@@ -119,10 +131,16 @@ private struct ScrollingContent<Content: View>: View {
 
     /// The finger lifted: the offset where the finger left it, then on as UIScrollView moves it.
     /// `velocity` is the content's (the finger's, reversed), in points a second.
-    private func release(_ offset: Binding<CGFloat>, raw: CGFloat, velocity: CGFloat, bounds: ScrollMotion.Bounds) {
+    private func release(
+        _ offset: Binding<CGFloat>,
+        raw: CGFloat,
+        velocity: CGFloat,
+        bounds: ScrollMotion.Bounds,
+        shown: ScrollMotion.Shown
+    ) {
         let here = ScrollMotion.banded(raw, in: bounds)
         offset.wrappedValue = here
-        guard let motion = ScrollMotion(from: here, velocity: velocity, bounds: bounds) else { return }
+        guard let motion = ScrollMotion(from: here, velocity: velocity, bounds: bounds, shown: shown) else { return }
         withAnimation(Animation(motion)) { offset.wrappedValue = motion.rest }
     }
 }
@@ -152,18 +170,42 @@ struct ScrollMotion: CustomAnimation {
     static let bounceFrequency: Double = 10.07
     static let bounceFingerShare: Double = 0.637
 
+    /// Where a running motion last showed the content (nil once it is done), for a finger that stops
+    /// it there; not part of the motion's identity.
+    final class Shown: @unchecked Sendable {
+        var offset: CGFloat?
+
+        /// The offset shown, and the motion forgotten.
+        func take() -> CGFloat? {
+            defer { offset = nil }
+            return offset
+        }
+    }
+
     var from: CGFloat
     var velocity: CGFloat
     var bounds: Bounds
     /// Where it comes to rest.
     var rest: CGFloat
+    var shown: Shown
+
+    static func == (lhs: ScrollMotion, rhs: ScrollMotion) -> Bool {
+        lhs.from == rhs.from && lhs.velocity == rhs.velocity && lhs.bounds == rhs.bounds && lhs.shown === rhs.shown
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(from)
+        hasher.combine(velocity)
+        hasher.combine(bounds)
+    }
 
     /// The motion from `from` at `velocity`, nil when there is none (at rest inside its bounds, or too
     /// slow to move half a point).
-    init?(from: CGFloat, velocity: CGFloat, bounds: Bounds) {
+    init?(from: CGFloat, velocity: CGFloat, bounds: Bounds, shown: Shown = Shown()) {
         self.from = from
         self.velocity = velocity
         self.bounds = bounds
+        self.shown = shown
         if from < 0 || from > bounds.upper {
             rest = from < 0 ? 0 : bounds.upper
         } else {
@@ -230,7 +272,11 @@ struct ScrollMotion: CustomAnimation {
         let total = Double(rest - from)
         guard total != 0 else { return nil }
         let (offset, done) = offset(at: time)
-        if done { return nil }
+        if done {
+            shown.offset = nil
+            return nil
+        }
+        shown.offset = offset
         return value.scaled(by: Double(offset - from) / total)
     }
 }

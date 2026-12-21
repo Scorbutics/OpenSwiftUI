@@ -141,6 +141,36 @@ struct HeadlessScrollTests {
     }
 
     @Test
+    func aFlingIntoAnEdgeBouncesBackAndTheRowsAreTappedAgain() throws {
+        Pressed.rows = []
+        let r = renderer()
+        let first = try #require(top(of: 0, in: r))
+        // Hard flings toward the end, each caught by the next finger where it shows the content: the
+        // content goes past its bottom edge and comes back to it.
+        var furthest = CGFloat.infinity
+        for _ in 0 ..< 3 {
+            drag(r, from: 450, by: -300, step: 0.005, hold: false)
+            for _ in 0 ..< 30 {
+                _ = r.renderFrame(after: 0.016)
+                furthest = min(furthest, top(of: 29, in: r) ?? .infinity)
+            }
+        }
+        for _ in 0 ..< 400 { _ = r.renderFrame(after: 0.016) }
+        // 30 rows of 50 in 500: at its end the last row's top is 1000 above where it started.
+        let end = first + 29 * 50 - 1000
+        #expect(furthest < end - 20, "past the edge by \(end - furthest) at most")
+        let last = try #require(top(of: 29, in: r))
+        #expect(abs(last - end) < 1, "the last row at \(last)")
+        _ = r.renderFrame(after: 1)
+        #expect(top(of: 29, in: r) == last)
+        r.touch(.began, id: 3, at: CGPoint(x: 150, y: 475))
+        _ = r.renderFrame(after: 0.05)
+        r.touch(.ended, id: 3, at: CGPoint(x: 150, y: 475))
+        _ = r.renderFrame(after: 0.05)
+        #expect(Pressed.rows == [29])
+    }
+
+    @Test
     func aRowIsStillTapped() throws {
         Pressed.rows = []
         let r = renderer()
