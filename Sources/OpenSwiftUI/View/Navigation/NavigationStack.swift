@@ -38,6 +38,14 @@ public struct NavigationStack<Data, Root>: View where Root: View {
     @State
     private var titles: [Int: Text] = [:]
 
+    /// How far the back swipe has moved the top level, as a fraction of the stack's width (0: none).
+    @State
+    private var swipe: CGFloat = 0
+
+    /// The stack's width, which the back swipe is measured against.
+    @State
+    private var width: CGFloat = 0
+
     public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
         self.root = root()
     }
@@ -60,14 +68,23 @@ public struct NavigationStack<Data, Root>: View where Root: View {
         // Every level stays in the graph (its state kept, as the navigation controller keeps the
         // views under the top one); only the top one is seen, touched and read.
         ZStack {
-            NavigationLevel(content: root, depth: 0, isTop: pushed.isEmpty, isShown: pushed.count <= 1, back: nil)
+            NavigationLevel(
+                content: root,
+                depth: 0,
+                isTop: pushed.isEmpty,
+                isShown: pushed.count <= 1,
+                cover: cover(depth: 0),
+                back: nil
+            )
             ForEach(pushed) { entry in
                 let depth = (pushed.firstIndex { $0.id == entry.id } ?? 0) + 1
+                let isTop = depth == pushed.count
                 NavigationLevel(
                     content: entry.view,
                     depth: depth,
-                    isTop: depth == pushed.count,
+                    isTop: isTop,
                     isShown: depth >= pushed.count - 1,
+                    cover: cover(depth: depth),
                     back: NavigationBack(title: titles[depth - 1]) {
                         NavigationPushed.pop(entry.id, from: stack)
                     }
@@ -75,9 +92,24 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 // A pushed view covers the one under it, as a view controller's view does, and slides
                 // in over it from the trailing edge; popped, it slides back out.
                 .background(.background)
+                // Its leading edge pops it, followed by the finger (the navigation controller's
+                // interactive pop gesture).
+                .overlay(alignment: .leading) {
+                    if isTop {
+                        BackSwipeEdge(swipe: $swipe, width: width) {
+                            NavigationPushed.pop(entry.id, from: stack, swiped: $swipe)
+                        }
+                    }
+                }
+                .modifier(BackSwipeShift(fraction: isTop ? swipe : 0))
                 .transition(.move(edge: .trailing))
             }
         }
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: NavigationStackWidthKey.self, value: proxy.size.width)
+        })
+        .onPreferenceChange(NavigationStackWidthKey.self) { width = $0 }
+        .transformPreference(NavigationStackWidthKey.self) { $0 = 0 }
         .onPreferenceChange(NavigationLevelTitlesKey.self) { titles = $0 }
         .transformPreference(NavigationLevelTitlesKey.self) { $0 = [:] }
         .environment(\.navigationPush, NavigationPushAction(
@@ -87,6 +119,72 @@ public struct NavigationStack<Data, Root>: View where Root: View {
         // A container: what it shows is read together, its content before its bar (the order of
         // the navigation controller's views).
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension NavigationStack {
+    /// How far a level is covered by the one over it (1 covered, 0 on top): the level under the top
+    /// one is uncovered as the back swipe moves the top one away.
+    fileprivate func cover(depth: Int) -> CGFloat {
+        if depth == pushed.count { return 0 }
+        if depth == pushed.count - 1 { return 1 - swipe }
+        return 1
+    }
+}
+
+private struct NavigationStackWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// The top level moved toward the trailing edge by the back swipe, by a fraction of its width.
+private struct BackSwipeShift: GeometryEffect {
+    var fraction: CGFloat
+
+    var animatableData: CGFloat {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    nonisolated func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: fraction * size.width, y: 0))
+    }
+}
+
+/// The leading edge of the top pushed level, where a finger starts the back swipe: the level follows
+/// it, and lifted past the middle (or flicked toward the trailing edge) it pops; otherwise it goes
+/// back.
+private struct BackSwipeEdge: View {
+    @Binding var swipe: CGFloat
+    var width: CGFloat
+    var pop: @MainActor () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 20)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                    .onChanged { value in
+                        guard width > 0 else { return }
+                        swipe = min(max(value.translation.width / width, 0), 1)
+                    }
+                    .onEnded { value in
+                        guard width > 0 else { return }
+                        let fraction = min(max(value.translation.width / width, 0), 1)
+                        let velocity = value.velocity.width
+                        if fraction > 0.5 || velocity > 500 {
+                            pop()
+                        } else {
+                            withAnimation(NavigationPushed.slide) { swipe = 0 }
+                        }
+                    }
+            )
+            .accessibilityHidden(true)
     }
 }
 
@@ -125,12 +223,17 @@ struct NavigationPushed: Identifiable {
         return id
     }
 
-    /// Pops `id` and what was pushed over it.
+    /// Pops `id` and what was pushed over it. A back swipe's pop goes on from where the finger left
+    /// the level: its shift goes back to nothing as its slide out goes on, so the two together move it
+    /// from there to the trailing edge.
     @MainActor
-    static func pop(_ id: Int, from stack: Binding<[NavigationPushed]>) {
+    static func pop(_ id: Int, from stack: Binding<[NavigationPushed]>, swiped: Binding<CGFloat>? = nil) {
         guard let index = stack.wrappedValue.firstIndex(where: { $0.id == id }) else { return }
         let gone = stack.wrappedValue[index...].map(\.id)
-        withAnimation(slide) { stack.wrappedValue.removeSubrange(index...) }
+        withAnimation(slide) {
+            stack.wrappedValue.removeSubrange(index...)
+            swiped?.wrappedValue = 0
+        }
         _HeadlessNavigation.pops.removeAll { gone.contains($0.id) }
         for id in gone.reversed() { onPop.removeValue(forKey: id)?() }
     }
@@ -208,6 +311,8 @@ private struct NavigationLevel<Content: View>: View {
     var isTop: Bool
     /// Drawn: the top level, and the one under it, which the top one slides over.
     var isShown: Bool
+    /// How far it is covered (1 under another level, 0 on top; between, while a back swipe uncovers it).
+    var cover: CGFloat
     var back: NavigationBack?
 
     @State
@@ -264,7 +369,7 @@ private struct NavigationLevel<Content: View>: View {
         // Covered, a level moves toward the leading edge by 30 % of its width, as the oracle's does
         // (NavigationMotionProbe, capture 50736231446: the root's marker moves 121 points on a
         // 402-point screen, on the pushed level's spring), and back once it is uncovered.
-        .modifier(NavigationCoveredShift(amount: isTop ? 0 : 1))
+        .modifier(NavigationCoveredShift(amount: cover))
         .opacity(isShown ? 1 : 0)
         .allowsHitTesting(isTop)
         .accessibilityHidden(!isTop)

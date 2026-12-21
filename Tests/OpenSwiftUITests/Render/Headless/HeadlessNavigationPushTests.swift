@@ -209,6 +209,70 @@ struct HeadlessNavigationPushTests {
         #expect(start >= 389)
     }
 
+    /// A finger from the screen's leading edge to `to`, slowly (no fling), lifted or not.
+    private func edgeSwipe(_ r: _HeadlessRenderer, to: CGFloat, lift: Bool = true) {
+        r.touch(.began, id: 7, at: CGPoint(x: 2, y: 420))
+        for step in 1 ... 20 {
+            _ = r.renderFrame(after: 0.05)
+            r.touch(.moved, id: 7, at: CGPoint(x: 2 + (to - 2) * CGFloat(step) / 20, y: 420))
+        }
+        _ = r.renderFrame(after: 0.05)
+        if lift {
+            r.touch(.ended, id: 7, at: CGPoint(x: to, y: 420))
+            _ = r.renderFrame(after: 0.016)
+        }
+    }
+
+    private func pushedStack() throws -> (_HeadlessRenderer, (String) -> CGFloat?, CGFloat) {
+        _HeadlessNavigation.reset()
+        let r = _HeadlessRenderer(
+            rootView: AnyView(NavigationStack {
+                VStack(alignment: .leading) {
+                    Text("Root").frame(maxWidth: .infinity, alignment: .leading)
+                    NavigationLink("Open") { Text("Details").frame(maxWidth: .infinity, alignment: .leading) }
+                }
+            }),
+            width: 390, height: 844, scale: 1, touches: true
+        )
+        r.enableAccessibility()
+        _ = r.render()
+        func x(_ text: String) -> CGFloat? { r.renderFrame(after: 0).items.first { $0.text == text }?.frame[0] }
+        let rootRest = try #require(x("Root"))
+        let id = try #require(r.accessibilityNodes().first { $0.label == "Open" && $0.actionable }?.id)
+        #expect(r.performAccessibilityAction(on: id))
+        for _ in 0 ..< 90 { _ = r.renderFrame(after: 0.016) }
+        return (r, x, rootRest)
+    }
+
+    @Test
+    func aSwipeFromTheLeadingEdgeMovesTheLevelWithTheFingerAndPopsItPastTheMiddle() throws {
+        let (r, x, rootRest) = try pushedStack()
+        #expect(x("Details") == 0)
+        edgeSwipe(r, to: 120, lift: false)
+        // The level under the finger, and the one under it uncovered as much.
+        let moved = try #require(x("Details"))
+        #expect(abs(moved - 118) < 1, "the level at \(moved)")
+        let root = try #require(x("Root"))
+        #expect(abs(root - (rootRest - 0.3 * 390 * (1 - moved / 390))) < 1, "the level under at \(root)")
+        r.touch(.moved, id: 7, at: CGPoint(x: 260, y: 420))
+        _ = r.renderFrame(after: 0.3)
+        r.touch(.ended, id: 7, at: CGPoint(x: 260, y: 420))
+        for _ in 0 ..< 90 { _ = r.renderFrame(after: 0.016) }
+        #expect(x("Details") == nil)
+        #expect(x("Root") == rootRest)
+        #expect(!_HeadlessNavigation.back())
+    }
+
+    @Test
+    func aSwipeLiftedBeforeTheMiddleGoesBack() throws {
+        let (r, x, rootRest) = try pushedStack()
+        edgeSwipe(r, to: 120)
+        for _ in 0 ..< 90 { _ = r.renderFrame(after: 0.016) }
+        #expect(x("Details") == 0)
+        #expect(abs((try #require(x("Root"))) - (rootRest - 0.3 * 390)) < 0.5)
+        #expect(_HeadlessNavigation.back())
+    }
+
     @Test
     func aLinkActiveWhenItAppearsShowsItsDestinationPushed() throws {
         let r = renderer(Bound())
