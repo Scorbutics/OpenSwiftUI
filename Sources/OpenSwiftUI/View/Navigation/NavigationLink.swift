@@ -20,10 +20,13 @@ public import OpenSwiftUICore
 public struct NavigationLink<Label, Destination>: View where Label: View, Destination: View {
     let label: Label
     let destination: Destination?
+    /// A bound link's: true while its destination is pushed.
+    let isActive: Binding<Bool>?
 
-    init(label: Label, destination: Destination?) {
+    init(label: Label, destination: Destination?, isActive: Binding<Bool>? = nil) {
         self.label = label
         self.destination = destination
+        self.isActive = isActive
     }
 
     /// Creates a navigation link that presents the destination view.
@@ -31,11 +34,12 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
         self.init(label: label(), destination: destination)
     }
 
-    /// Creates a navigation link that presents the destination view when active (WIP: drawn at
-    /// rest, as its label).
+    /// Creates a navigation link that presents the destination view when active: setting
+    /// `isActive` pushes or pops it, activating the link sets it, and popping the destination clears
+    /// it. Active when it appears, its destination is shown pushed, without a slide.
     @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
     public init(destination: Destination, isActive: Binding<Bool>, @ViewBuilder label: () -> Label) {
-        self.init(label: label(), destination: destination)
+        self.init(label: label(), destination: destination, isActive: isActive)
     }
 
     /// Creates a navigation link that presents the destination view when a bound selection
@@ -54,13 +58,40 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     @Environment(\.navigationPush)
     private var push
 
+    /// The id of the destination this link pushed and is still pushed.
+    @State private var pushed: Int?
+
     public var body: some View {
         Button(action: {
-            // A value-based link pushes what a navigationDestination maps its value to: not yet.
-            guard let destination, let push else { return }
-            push.push(AnyView(destination))
+            if let isActive {
+                isActive.wrappedValue = true
+                // A constant binding stays false, and the link still pushes (as the oracle's does).
+                if pushed == nil { show(animated: true) }
+            } else {
+                show(animated: true)
+            }
         }) {
             label
+        }
+        .onAppear { if isActive?.wrappedValue == true, pushed == nil { show(animated: false) } }
+        .onChange(of: isActive?.wrappedValue ?? false) { _, active in
+            if active, pushed == nil {
+                show(animated: true)
+            } else if !active, let id = pushed {
+                pushed = nil
+                push?.pop(id)
+            }
+        }
+    }
+
+    private func show(animated: Bool) {
+        // A value-based link pushes what a navigationDestination maps its value to: not yet.
+        guard let destination, let push else { return }
+        let isActive = isActive
+        let state = $pushed
+        pushed = push.push(AnyView(destination), animated) {
+            state.wrappedValue = nil
+            if isActive?.wrappedValue == true { isActive?.wrappedValue = false }
         }
     }
 }

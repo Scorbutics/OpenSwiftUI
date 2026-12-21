@@ -6,8 +6,8 @@
 //  in its window (motu oracle): the bar under the window's status bar, with the title the root asks
 //  for (large, or inline), and the root centred in what the bar and the window's safe area leave.
 //  A link pushes its destination (each level under its own bar, a pushed one's led by a back
-//  button); dismissing a pushed view pops it. The path, the push's slide and collapsing titles are
-//  not implemented.
+//  button); dismissing a pushed view pops it. A push slides in from the trailing edge (a
+//  spring not yet measured against the oracle). The path and collapsing titles are not implemented.
 
 public import Foundation
 @_spi(Headless) public import OpenSwiftUICore
@@ -60,24 +60,30 @@ public struct NavigationStack<Data, Root>: View where Root: View {
         // Every level stays in the graph (its state kept, as the navigation controller keeps the
         // views under the top one); only the top one is seen, touched and read.
         ZStack {
-            NavigationLevel(content: root, depth: 0, isTop: pushed.isEmpty, back: nil)
+            NavigationLevel(content: root, depth: 0, isTop: pushed.isEmpty, isShown: pushed.count <= 1, back: nil)
             ForEach(pushed) { entry in
                 let depth = (pushed.firstIndex { $0.id == entry.id } ?? 0) + 1
                 NavigationLevel(
                     content: entry.view,
                     depth: depth,
-                    isTop: entry.id == pushed.last?.id,
+                    isTop: depth == pushed.count,
+                    isShown: depth >= pushed.count - 1,
                     back: NavigationBack(title: titles[depth - 1]) {
                         NavigationPushed.pop(entry.id, from: stack)
                     }
                 )
+                // A pushed view covers the one under it, as a view controller's view does, and slides
+                // in over it from the trailing edge; popped, it slides back out.
+                .background(.background)
+                .transition(.move(edge: .trailing))
             }
         }
         .onPreferenceChange(NavigationLevelTitlesKey.self) { titles = $0 }
         .transformPreference(NavigationLevelTitlesKey.self) { $0 = [:] }
-        .environment(\.navigationPush, NavigationPushAction { view in
-            NavigationPushed.push(view, on: stack)
-        })
+        .environment(\.navigationPush, NavigationPushAction(
+            push: { view, animated, onPop in NavigationPushed.push(view, on: stack, animated: animated, onPop: onPop) },
+            pop: { id in NavigationPushed.pop(id, from: stack) }
+        ))
         // A container: what it shows is read together, its content before its bar (the order of
         // the navigation controller's views).
         .accessibilityElement(children: .contain)
@@ -92,30 +98,54 @@ struct NavigationPushed: Identifiable {
     @MainActor
     private static var nextID = 0
 
+    /// How a push and a pop slide (WIP: a critically damped spring of half a second, not measured
+    /// against the oracle).
+    static let slide = Animation.spring(response: 0.5, dampingFraction: 1)
+
+    /// What to call when each pushed view is popped (a bound link's `isActive` set back to false).
     @MainActor
-    static func push(_ view: AnyView, on stack: Binding<[NavigationPushed]>) {
+    private static var onPop: [Int: @MainActor () -> Void] = [:]
+
+    @MainActor
+    @discardableResult
+    static func push(
+        _ view: AnyView,
+        on stack: Binding<[NavigationPushed]>,
+        animated: Bool = true,
+        onPop popped: (@MainActor () -> Void)? = nil
+    ) -> Int {
         nextID += 1
         let id = nextID
-        stack.wrappedValue.append(NavigationPushed(id: id, view: view))
+        withAnimation(animated ? slide : nil) { stack.wrappedValue.append(NavigationPushed(id: id, view: view)) }
         _HeadlessNavigation.pops.append((id, { pop(id, from: stack) }))
+        onPop[id] = popped
+        return id
     }
 
     /// Pops `id` and what was pushed over it.
     @MainActor
     static func pop(_ id: Int, from stack: Binding<[NavigationPushed]>) {
         guard let index = stack.wrappedValue.firstIndex(where: { $0.id == id }) else { return }
-        let gone = Set(stack.wrappedValue[index...].map(\.id))
-        stack.wrappedValue.removeSubrange(index...)
+        let gone = stack.wrappedValue[index...].map(\.id)
+        withAnimation(slide) { stack.wrappedValue.removeSubrange(index...) }
         _HeadlessNavigation.pops.removeAll { gone.contains($0.id) }
+        for id in gone.reversed() { onPop.removeValue(forKey: id)?() }
     }
 }
 
 /// How a link pushes its destination on the stack it is in.
 struct NavigationPushAction {
-    var push: @MainActor (AnyView) -> Void
+    /// Pushes a view (sliding it in, or not) and returns its id; the closure is called when it is popped.
+    var push: @MainActor (AnyView, _ animated: Bool, _ onPop: (@MainActor () -> Void)?) -> Int
+    /// Pops a pushed view by its id, and what was pushed over it.
+    var pop: @MainActor (Int) -> Void
 
-    init(_ push: @escaping @MainActor (AnyView) -> Void) {
+    init(
+        push: @escaping @MainActor (AnyView, Bool, (@MainActor () -> Void)?) -> Int,
+        pop: @escaping @MainActor (Int) -> Void
+    ) {
         self.push = push
+        self.pop = pop
     }
 }
 
@@ -173,6 +203,8 @@ private struct NavigationLevel<Content: View>: View {
     var content: Content
     var depth: Int
     var isTop: Bool
+    /// Drawn: the top level, and the one under it, which the top one slides over.
+    var isShown: Bool
     var back: NavigationBack?
 
     @State
@@ -226,7 +258,7 @@ private struct NavigationLevel<Content: View>: View {
         .transformPreference(NavigationSearchKey.self) { $0 = NavigationSearchKey.defaultValue }
         .transformPreference(NavigationBackButtonHiddenKey.self) { $0 = false }
         .preference(key: NavigationLevelTitlesKey.self, value: title?.title.map { [depth: $0] } ?? [:])
-        .opacity(isTop ? 1 : 0)
+        .opacity(isShown ? 1 : 0)
         .allowsHitTesting(isTop)
         .accessibilityHidden(!isTop)
     }
@@ -318,6 +350,7 @@ private struct NavigationBackButton: View {
         Button(action: { back.action() }) {
             HStack(spacing: 3) {
                 Image(systemName: "chevron.backward").fontWeight(.semibold)
+                    .accessibilityHidden(true)  // the oracle reads a back button by its title
                 (back.title ?? Text("Back")).lineLimit(1)
             }
         }

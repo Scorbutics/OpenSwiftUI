@@ -39,6 +39,20 @@ private struct Details: View {
     }
 }
 
+private struct Bound: View {
+    @State var active = true
+
+    var body: some View {
+        NavigationStack {
+            VStack {
+                Text(active ? "Active" : "Inactive")
+                NavigationLink(destination: Text("Pushed"), isActive: $active) { Text("Open") }
+            }
+            .navigationTitle("Root")
+        }
+    }
+}
+
 // The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
@@ -111,6 +125,42 @@ struct HeadlessNavigationPushTests {
         _ = r.renderFrame(after: 0.5)
         #expect(labels(r).contains("Open"))
         #expect(!_HeadlessNavigation.back())
+    }
+
+    @Test
+    func aPushSlidesInFromTheTrailingEdge() throws {
+        let r = renderer(NavigationStack {
+            NavigationLink("Open") { Text("Details").frame(maxWidth: .infinity, alignment: .leading) }
+        })
+        let id = try #require(r.accessibilityNodes().first { $0.label == "Open" && $0.actionable }?.id)
+        #expect(r.performAccessibilityAction(on: id))
+        func x() -> CGFloat? { r.renderFrame(after: 0).items.first { $0.text == "Details" }?.frame[0] }
+        let start = try #require(x())
+        // The slide starts on the frame after the push's.
+        for _ in 0 ..< 8 { _ = r.renderFrame(after: 0.016) }
+        let midway = try #require(x())
+        for _ in 0 ..< 120 { _ = r.renderFrame(after: 0.016) }
+        let rested = try #require(x())
+        #expect(start > 300)
+        #expect(midway < start && midway > rested)
+        #expect(rested == 0)
+    }
+
+    @Test
+    func aLinkActiveWhenItAppearsShowsItsDestinationPushed() throws {
+        let r = renderer(Bound())
+        let shown = labels(r)
+        #expect(shown.contains("Pushed"))
+        #expect(shown.contains("Root"))  // the back button's title: the level under it
+        #expect(!shown.contains("Active"))  // hidden under the pushed level
+        #expect(_HeadlessNavigation.back())
+        let after = labels(r)
+        #expect(after.contains("Inactive"))  // popping cleared the binding
+        #expect(!after.contains("Pushed"))
+        let id = try #require(r.accessibilityNodes().first { $0.label == "Open" && $0.actionable }?.id)
+        #expect(r.performAccessibilityAction(on: id))
+        let again = labels(r)
+        #expect(again.contains("Pushed"))
     }
 }
 #endif
