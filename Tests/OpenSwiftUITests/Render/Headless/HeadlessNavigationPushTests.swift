@@ -127,23 +127,86 @@ struct HeadlessNavigationPushTests {
         #expect(!_HeadlessNavigation.back())
     }
 
+    /// The oracle's push (motu's NavigationMotionProbe, capture 50736231446): the pushed level's
+    /// and the covered level's progress, 33, 67, 100, 150, 200 and 300 ms after the slide starts.
+    static let oraclePush: [(time: Double, progress: CGFloat)] = [
+        (0.033, 0.128), (0.067, 0.351), (0.1, 0.543), (0.15, 0.76), (0.2, 0.88), (0.3, 0.979),
+    ]
+
+    /// The oracle's pop (capture 50736231446): the popped level's and the uncovered level's progress.
+    static let oraclePop: [(time: Double, progress: CGFloat)] = [
+        (0.033, 0.131), (0.067, 0.347), (0.1, 0.571), (0.15, 0.774), (0.2, 0.88), (0.3, 0.974),
+    ]
+
     @Test
-    func aPushSlidesInFromTheTrailingEdge() throws {
+    func aPopSlidesOutAsTheOraclesDoesAndUncoversTheLevelUnder() throws {
         let r = renderer(NavigationStack {
-            NavigationLink("Open") { Text("Details").frame(maxWidth: .infinity, alignment: .leading) }
+            VStack(alignment: .leading) {
+                Text("Root").frame(maxWidth: .infinity, alignment: .leading)
+                NavigationLink("Open") { Text("Details").frame(maxWidth: .infinity, alignment: .leading) }
+            }
         })
+        func x(_ text: String) -> CGFloat? { r.renderFrame(after: 0).items.first { $0.text == text }?.frame[0] }
+        let rootRest = try #require(x("Root"))
         let id = try #require(r.accessibilityNodes().first { $0.label == "Open" && $0.actionable }?.id)
         #expect(r.performAccessibilityAction(on: id))
-        func x() -> CGFloat? { r.renderFrame(after: 0).items.first { $0.text == "Details" }?.frame[0] }
-        let start = try #require(x())
-        // The slide starts on the frame after the push's.
-        for _ in 0 ..< 8 { _ = r.renderFrame(after: 0.016) }
-        let midway = try #require(x())
-        for _ in 0 ..< 120 { _ = r.renderFrame(after: 0.016) }
-        let rested = try #require(x())
-        #expect(start > 300)
-        #expect(midway < start && midway > rested)
-        #expect(rested == 0)
+        for _ in 0 ..< 90 { _ = r.renderFrame(after: 0.016) }
+        let covered = try #require(x("Root"))
+        #expect(abs(covered - (rootRest - 0.3 * 390)) < 0.5)
+        #expect(_HeadlessNavigation.back())
+        var began = r.currentTime
+        while x("Root") == covered, r.currentTime < 3 {
+            began = r.currentTime
+            _ = r.renderFrame(after: 0.004)
+        }
+        for (time, progress) in Self.oraclePop {
+            _ = r.renderFrame(after: began + time - r.currentTime)
+            let root = try #require(x("Root"))
+            let uncovered = (root - covered) / (rootRest - covered)
+            #expect(abs(uncovered - progress) < 0.03, "uncovered at \(time) s: \(uncovered), the oracle's \(progress)")
+            // The popped level is drawn until it has slid out.
+            let details = try #require(x("Details"), "popped level gone at \(time) s")
+            #expect(abs(details / 390 - progress) < 0.03, "popped at \(time) s: \(details / 390), the oracle's \(progress)")
+        }
+        for _ in 0 ..< 60 { _ = r.renderFrame(after: 0.016) }
+        #expect(x("Root") == rootRest)
+        #expect(x("Details") == nil)
+    }
+
+    @Test
+    func aPushSlidesInAsTheOraclesDoesAndShiftsTheLevelItCovers() throws {
+        let r = renderer(NavigationStack {
+            VStack(alignment: .leading) {
+                Text("Root").frame(maxWidth: .infinity, alignment: .leading)
+                NavigationLink("Open") { Text("Details").frame(maxWidth: .infinity, alignment: .leading) }
+            }
+        })
+        let id = try #require(r.accessibilityNodes().first { $0.label == "Open" && $0.actionable }?.id)
+        func x(_ text: String) -> CGFloat? { r.renderFrame(after: 0).items.first { $0.text == text }?.frame[0] }
+        let rootRest = try #require(x("Root"))
+        #expect(r.performAccessibilityAction(on: id))
+        // The frame the push is committed in: the slide starts from it.
+        let start = try #require(x("Details"))
+        // The slide begins on a frame after the push's commit (the last one still at the edge):
+        // the oracle's times count from it.
+        var began = r.currentTime
+        while x("Details") == start, r.currentTime < 1 {
+            began = r.currentTime
+            _ = r.renderFrame(after: 0.004)
+        }
+        for (time, progress) in Self.oraclePush {
+            _ = r.renderFrame(after: began + time - r.currentTime)
+            let pushed = try #require(x("Details"))
+            let root = try #require(x("Root"))
+            let shown = (start - pushed) / start
+            let shifted = (rootRest - root) / (0.3 * 390)
+            #expect(abs(shown - progress) < 0.03, "pushed at \(time) s: \(shown), the oracle's \(progress)")
+            #expect(abs(shifted - progress) < 0.03, "covered at \(time) s: \(shifted), the oracle's \(progress)")
+        }
+        for _ in 0 ..< 60 { _ = r.renderFrame(after: 0.016) }
+        #expect(x("Details") == 0)
+        #expect(abs((try #require(x("Root"))) - (rootRest - 0.3 * 390)) < 0.5)
+        #expect(start >= 389)
     }
 
     @Test

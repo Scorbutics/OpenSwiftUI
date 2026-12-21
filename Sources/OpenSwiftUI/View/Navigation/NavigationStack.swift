@@ -98,9 +98,12 @@ struct NavigationPushed: Identifiable {
     @MainActor
     private static var nextID = 0
 
-    /// How a push and a pop slide (WIP: a critically damped spring of half a second, not measured
-    /// against the oracle).
-    static let slide = Animation.spring(response: 0.5, dampingFraction: 1)
+    /// How a push and a pop slide: the pushed level, and the one under it, which it covers. The
+    /// oracle's navigation controller moves both on one critically damped spring: its animations'
+    /// stiffness 1000 and mass 3 (a response of 2π·√(3/1000) = 0.344 s), and the levels' positions
+    /// sampled each frame fit that spring within 0.6 % (motu's NavigationMotionProbe, capture
+    /// 50736231446: response 0.341 to 0.340, damping 1.000, push and pop alike).
+    static let slide = Animation.spring(response: 2 * .pi * (3.0 / 1000).squareRoot(), dampingFraction: 1)
 
     /// What to call when each pushed view is popped (a bound link's `isActive` set back to false).
     @MainActor
@@ -258,6 +261,10 @@ private struct NavigationLevel<Content: View>: View {
         .transformPreference(NavigationSearchKey.self) { $0 = NavigationSearchKey.defaultValue }
         .transformPreference(NavigationBackButtonHiddenKey.self) { $0 = false }
         .preference(key: NavigationLevelTitlesKey.self, value: title?.title.map { [depth: $0] } ?? [:])
+        // Covered, a level moves toward the leading edge by 30 % of its width, as the oracle's does
+        // (NavigationMotionProbe, capture 50736231446: the root's marker moves 121 points on a
+        // 402-point screen, on the pushed level's spring), and back once it is uncovered.
+        .modifier(NavigationCoveredShift(amount: isTop ? 0 : 1))
         .opacity(isShown ? 1 : 0)
         .allowsHitTesting(isTop)
         .accessibilityHidden(!isTop)
@@ -586,5 +593,20 @@ extension View {
     @_disfavoredOverload
     nonisolated public func navigationTitle<S>(_ title: S) -> some View where S: StringProtocol {
         navigationTitle(Text(title))
+    }
+}
+
+/// A covered level's shift toward the leading edge: `amount` 1 when covered, 0 when on top, animated
+/// with the push or pop that changes it.
+struct NavigationCoveredShift: GeometryEffect {
+    var amount: CGFloat
+
+    var animatableData: CGFloat {
+        get { amount }
+        set { amount = newValue }
+    }
+
+    nonisolated func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: -0.3 * size.width * amount, y: 0))
     }
 }
