@@ -82,7 +82,9 @@ struct HeadlessScrollTests {
         let before = try #require(top(of: 5, in: r))
         drag(r, from: 400, by: -150, step: 0.01, hold: false)
         let lifted = try #require(top(of: 5, in: r))
-        for _ in 0 ..< 200 { _ = r.renderFrame(after: 0.016) }
+        // At 0.998 of its velocity left each millisecond, a fling of a few thousand points a second
+        // moves on for about four seconds, until it is slower than a point a second.
+        for _ in 0 ..< 360 { _ = r.renderFrame(after: 0.016) }
         let rested = try #require(top(of: 5, in: r))
         #expect(lifted < before - 140)
         #expect(rested < lifted - 50)
@@ -94,12 +96,48 @@ struct HeadlessScrollTests {
     func theContentStaysInsideItsBounds() throws {
         let r = renderer()
         let first = try #require(top(of: 0, in: r))
+        // Pulled past an edge, it comes back to it.
         drag(r, from: 100, by: 300)
+        for _ in 0 ..< 120 { _ = r.renderFrame(after: 0.016) }
         #expect(top(of: 0, in: r) == first)
-        for _ in 0 ..< 4 { drag(r, from: 450, by: -400) }
+        for _ in 0 ..< 4 {
+            drag(r, from: 450, by: -400)
+            for _ in 0 ..< 120 { _ = r.renderFrame(after: 0.016) }
+        }
         // 30 rows of 50 in 500: scrolled at most 1000, the last row's bottom at the bottom.
         let last = try #require(top(of: 29, in: r))
         #expect(abs(last - (first + 29 * 50 - 1000)) < 1)
+    }
+
+    /// The oracle's content lifted still 156 points past its top edge (motu's ScrollMotionProbe, capture
+    /// 50748798611, drag 1): how far past it it still is, as a fraction of where it was lifted, 33, 67,
+    /// 100, 150, 200, 300 and 400 ms after it starts back.
+    static let oracleBounce: [(time: Double, past: CGFloat)] = [
+        (0.033, 0.719), (0.067, 0.515), (0.1, 0.374), (0.15, 0.228), (0.2, 0.14), (0.3, 0.053), (0.4, 0.019),
+    ]
+
+    @Test
+    func contentPulledPastAnEdgeFollowsTheFingerLessAndComesBackAsTheOraclesDoes() throws {
+        let r = renderer()
+        let first = try #require(top(of: 0, in: r))
+        // Pulled down 200 points from its top edge, then held still: it moved less than the finger.
+        drag(r, from: 100, by: 200)
+        let lifted = try #require(top(of: 0, in: r)) - first
+        #expect(lifted > 20 && lifted < 150, "lifted \(lifted) past the edge")
+        // Its start: from the first frame it moved, and how far, on the bounce (from a still finger,
+        // e^(−ωt)), as the oracle's start was found.
+        while (try #require(top(of: 0, in: r))) - first == lifted, r.currentTime < 10 {
+            _ = r.renderFrame(after: 0.001)
+        }
+        let moved = (try #require(top(of: 0, in: r)) - first) / lifted
+        let began = r.currentTime + log(Double(moved)) / 10.07
+        for (time, past) in Self.oracleBounce {
+            _ = r.renderFrame(after: began + time - r.currentTime)
+            let now = (try #require(top(of: 0, in: r)) - first) / lifted
+            #expect(abs(now - past) < 0.03, "past the edge at \(time) s: \(now), the oracle's \(past)")
+        }
+        for _ in 0 ..< 60 { _ = r.renderFrame(after: 0.016) }
+        #expect(top(of: 0, in: r) == first)
     }
 
     @Test
