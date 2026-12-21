@@ -88,9 +88,15 @@ struct TextLayoutNonDarwinTests {
         #expect(text.lastBaseline == 30)
     }
 
+    /// A word wider than a line starts a line of its own and is cut between characters, as CoreText
+    /// wraps it by word.
     @Test
-    func aWordWiderThanTheLineOverflowsItsOwnLine() {
-        #expect(layout("a settlement", width: 50).lines.map(\.width) == [10, 100])
+    func aWordWiderThanTheLineIsCutOnLinesOfItsOwn() {
+        let text = layout("a settlement", width: 50)
+        #expect(text.lines.map(\.width) == [10, 50, 50])
+        #expect(text.lines.map { $0.fragments.map(\.text).joined() } == ["a", "settl", "ement"])
+        // A word that fits a line keeps wrapping whole.
+        #expect(layout("ab cdefg", width: 50).lines.map(\.width) == [20, 50])
     }
 
     @Test
@@ -117,7 +123,9 @@ struct TextLayoutNonDarwinTests {
         #expect(text.lines[0].fragments.map(\.text) == ["ab", "c", "\u{2026}"])
         #expect(text.size == CGSize(width: 50, height: 18))
         #expect(layout("ab cdefgh", width: 50, height: 0).lines.count == 1)
-        #expect(!layout("ab cdefgh", width: 50, height: 36).isTruncated)
+        // "cdefgh" is wider than a line: "ab", "cdefg", "h" need three lines.
+        #expect(layout("ab cdefgh", width: 50, height: 36).isTruncated)
+        #expect(!layout("ab cdefgh", width: 50, height: 54).isTruncated)
     }
 }
 #endif

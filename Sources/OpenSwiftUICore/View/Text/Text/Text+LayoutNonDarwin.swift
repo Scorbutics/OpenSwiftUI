@@ -19,8 +19,8 @@ package import Foundation
 /// character, as CoreText truncates a tail (the oracle's CoreDataProbe: a memo offered 365 points and one
 /// line's height is "… 1 in its…", 364.67 wide).
 ///
-/// What it does not do yet: break inside a word that is wider than a line (it overflows), kern across
-/// runs, bidirectional reordering, hyphenation, and truncation at the head or in the middle (cut at the
+/// A word wider than a whole line is cut between characters on lines of its own, as CoreText wraps
+/// it. What it does not do yet: kern across runs, bidirectional reordering, hyphenation, and truncation at the head or in the middle (cut at the
 /// tail).
 package struct NonDarwinTextLayout {
     /// A word set in its run's font and attributes, at `x` from the start of its line.
@@ -242,9 +242,17 @@ package struct NonDarwinTextLayout {
                 let space = rest[wordEnd ..< spaceEnd]
                 rest = rest[spaceEnd...]
 
-                // Wrapping by character (redacted text): a word that does not fit is cut where the
-                // line ends, and the rest goes on the next lines.
-                while charWrapping, !word.isEmpty,
+                // Wrapping by word, a word wider than a whole line starts a line of its own and is cut
+                // between characters there, as CoreText cuts it.
+                let tooWide = !charWrapping && advance(word) > maxWidth
+                if tooWide, lineHasContent {
+                    line.trailingSpace = max(0, min(pendingSpace, maxWidth - line.width))
+                    close()
+                    include(font, shift: shift)
+                }
+                // Wrapping by character (redacted text), or a word wider than a line: a word that does
+                // not fit is cut where the line ends, and the rest goes on the next lines.
+                while charWrapping || tooWide, !word.isEmpty,
                       advance(word) > maxWidth - (lineHasContent ? line.width + pendingSpace : 0) {
                     let available = maxWidth - (lineHasContent ? line.width + pendingSpace : 0)
                     var fitted = word.startIndex
