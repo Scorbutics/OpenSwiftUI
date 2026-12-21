@@ -254,7 +254,13 @@ extension NSAttributedString {
                 hasTruncatedRanges: drawingContext.hasTruncatedRanges
             )
             #else
-            let lineWidth = requestedSize.width <= 0 ? .greatestFiniteMagnitude : requestedSize.width
+            // As the Darwin path normalizes it: no width is as narrow as can be (a text's least
+            // length, which a stack measures to share its width out), an infinite one unbounded.
+            let lineWidth: CGFloat = switch requestedSize.width {
+            case ...0: .leastNonzeroMagnitude
+            case .infinity: .greatestFiniteMagnitude
+            default: requestedSize.width
+            }
             // Lines past the height offered are cut, as on iOS (a text squeezed in a stack keeps the
             // lines that fit and ends in an ellipsis).
             var layout = NonDarwinTextLayout(self, width: lineWidth, lineLimit: lineLimit, height: requestedSize.height)
