@@ -19,6 +19,8 @@ public import Foundation
 /// The width is fixed and the height is the view's fitting height, unless one is given. `safeArea` is
 /// what a device keeps clear around the view (a status bar, a home indicator): zero by default.
 ///
+/// `touches`: the view takes a finger (``touch(_:id:at:time:)``), its gestures as on a device.
+///
 /// A render is SETTLED: animations and transitions it starts run to their end, on the renderer's own
 /// clock, before it returns (see ``HeadlessRendererHost/settleAnimations()``).
 @_spi(Headless)
@@ -31,7 +33,8 @@ public final class _HeadlessRenderer {
         height: CGFloat? = nil,
         scale: CGFloat = 1,
         safeArea: EdgeInsets = EdgeInsets(),
-        environment: EnvironmentValues = EnvironmentValues()
+        environment: EnvironmentValues = EnvironmentValues(),
+        touches: Bool = false
     ) {
         host = HeadlessRendererHost(
             rootView: rootView,
@@ -39,7 +42,8 @@ public final class _HeadlessRenderer {
             height: height,
             scale: scale,
             safeArea: safeArea,
-            environment: environment
+            environment: environment,
+            touches: touches
         )
     }
 
@@ -96,6 +100,14 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     private var pendingUpdate: Double?
 
     package var currentTimestamp: Time = .zero
+    /// Where a finger's events go (``_HeadlessRenderer/touch(_:id:at:)``): to the gestures under it, as a
+    /// hosting view's gesture recognizer sends them.
+    /// Touches reach a gesture only in a host made with `touches` (its graph computes its responders).
+    package private(set) lazy var eventBindingManager: EventBindingManager = {
+        let manager = EventBindingManager()
+        manager.host = self
+        return manager
+    }()
     package var propertiesNeedingUpdate: ViewRendererHostProperties = .all
     package var renderingPhase: ViewRenderingPhase = .none
     package var externalUpdateCount: Int = .zero
@@ -106,7 +118,8 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         height: CGFloat?,
         scale: CGFloat,
         safeArea: EdgeInsets = EdgeInsets(),
-        environment: EnvironmentValues
+        environment: EnvironmentValues,
+        touches: Bool = false
     ) {
         self.rootView = rootView
         self.safeArea = safeArea
@@ -119,7 +132,9 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         Update.begin()
         viewGraph = ViewGraph(
             rootViewType: ModifiedContent<AnyView, HitTestBindingModifier>.self,
-            requestedOutputs: [.displayList, .layout]
+            // The responders only where a finger will touch the view: a render that is only looked at
+            // computes no more than it did.
+            requestedOutputs: touches ? [.displayList, .layout, .viewResponders] : [.displayList, .layout]
         )
         initializeViewGraph()
         Update.end()
@@ -208,6 +223,8 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package func `as`<T>(_ type: T.Type) -> T? {
         if ViewGraphRenderDelegate.self == T.self {
             return unsafeBitCast(self as any ViewGraphRenderDelegate, to: T.self)
+        } else if EventGraphHost.self == T.self {
+            return unsafeBitCast(self as any EventGraphHost, to: T.self)
         }
         return nil
     }
@@ -277,5 +294,13 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package func withMainThreadRender(wasAsync: Bool, _ body: () -> Time) -> Time {
         body()
     }
+}
+
+// MARK: - HeadlessRendererHost + EventGraphHost
+
+/// A host with no window still has gestures: its view's responders (``HitTestBindingModifier``) take the
+/// events ``eventBindingManager`` sends, and ``ViewRendererHost`` routes them into the graph.
+extension HeadlessRendererHost: EventGraphHost {
+    package var focusedResponder: ResponderNode? { nil }
 }
 #endif
