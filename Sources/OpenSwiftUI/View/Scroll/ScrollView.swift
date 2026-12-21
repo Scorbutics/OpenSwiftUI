@@ -80,7 +80,7 @@ private struct ScrollingContent<Content: View>: View {
         }
         .modifier(ScrollViewPlatformGroup())
         .contentShape(Rectangle())
-        .simultaneousGesture(
+        .highPriorityGesture(
             DragGesture(minimumDistance: 10)
                 .onChanged { value in
                     let from = start ?? clamped(offset)

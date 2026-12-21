@@ -112,5 +112,26 @@ struct HeadlessScrollTests {
         _ = r.renderFrame(after: 0.05)
         #expect(Pressed.rows == [2])
     }
+
+    @Test
+    func afterADragTheNextFingersStillScrollAndTap() throws {
+        Pressed.rows = []
+        let r = renderer()
+        let before = try #require(top(of: 5, in: r))
+        drag(r, from: 400, by: -200)
+        let dragged = try #require(top(of: 5, in: r))
+        #expect(abs(dragged - (before - 200)) < 1)
+        drag(r, from: 200, by: 100)
+        let back = try #require(top(of: 5, in: r))
+        #expect(abs(back - (dragged + 100)) < 1)
+        // A tap on the row under (150, 125): row (125 - back's offset) / 50.
+        let offset = before - back
+        let row = Int((125 + offset) / 50)
+        r.touch(.began, id: 3, at: CGPoint(x: 150, y: 125), time: r.currentTime)
+        _ = r.renderFrame(after: 0.05)
+        r.touch(.ended, id: 3, at: CGPoint(x: 150, y: 125), time: r.currentTime)
+        _ = r.renderFrame(after: 0.05)
+        #expect(Pressed.rows == [row])
+    }
 }
 #endif
