@@ -68,7 +68,7 @@ extension View {
 extension View {
     /// Hides the navigation bar back button for the view.
     nonisolated public func navigationBarBackButtonHidden(_ hidesBackButton: Bool = true) -> some View {
-        self
+        transformPreference(NavigationBackButtonHiddenKey.self) { $0 = $0 || hidesBackButton }
     }
 }
 

@@ -5,7 +5,9 @@
 //  Status: WIP. The root of a stack at rest, laid out as iPhone's navigation controller lays it out
 //  in its window (motu oracle): the bar under the window's status bar, with the title the root asks
 //  for (large, or inline), and the root centred in what the bar and the window's safe area leave.
-//  Pushing, the path, toolbars and collapsing titles are not implemented.
+//  A link pushes its destination (each level under its own bar, a pushed one's led by a back
+//  button); dismissing a pushed view pops it. The path, the push's slide and collapsing titles are
+//  not implemented.
 
 public import Foundation
 @_spi(Headless) public import OpenSwiftUICore
@@ -28,17 +30,13 @@ public struct NavigationPath: Equatable {
 public struct NavigationStack<Data, Root>: View where Root: View {
     var root: Root
 
+    /// What links pushed on the root, bottom first.
     @State
-    private var title: NavigationTitleStorage?
+    private var pushed: [NavigationPushed] = []
 
+    /// Each level's title, by depth: what the level above shows on its back button.
     @State
-    private var toolbar: ToolbarStorage?
-
-    @State
-    private var barAppearance: [ToolbarPlacement.Role: ToolbarAppearanceConfiguration] = [:]
-
-    @State
-    private var search: NavigationSearchField?
+    private var titles: [Int: Text] = [:]
 
     public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
         self.root = root()
@@ -58,11 +56,157 @@ public struct NavigationStack<Data, Root>: View where Root: View {
     }
 
     public var body: some View {
+        let stack = $pushed
+        // Every level stays in the graph (its state kept, as the navigation controller keeps the
+        // views under the top one); only the top one is seen, touched and read.
+        ZStack {
+            NavigationLevel(content: root, depth: 0, isTop: pushed.isEmpty, back: nil)
+            ForEach(pushed) { entry in
+                let depth = (pushed.firstIndex { $0.id == entry.id } ?? 0) + 1
+                NavigationLevel(
+                    content: entry.view,
+                    depth: depth,
+                    isTop: entry.id == pushed.last?.id,
+                    back: NavigationBack(title: titles[depth - 1]) {
+                        NavigationPushed.pop(entry.id, from: stack)
+                    }
+                )
+            }
+        }
+        .onPreferenceChange(NavigationLevelTitlesKey.self) { titles = $0 }
+        .transformPreference(NavigationLevelTitlesKey.self) { $0 = [:] }
+        .environment(\.navigationPush, NavigationPushAction { view in
+            NavigationPushed.push(view, on: stack)
+        })
+        // A container: what it shows is read together, its content before its bar (the order of
+        // the navigation controller's views).
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A view a link pushed, and who it is while it is on the stack.
+struct NavigationPushed: Identifiable {
+    var id: Int
+    var view: AnyView
+
+    @MainActor
+    private static var nextID = 0
+
+    @MainActor
+    static func push(_ view: AnyView, on stack: Binding<[NavigationPushed]>) {
+        nextID += 1
+        let id = nextID
+        stack.wrappedValue.append(NavigationPushed(id: id, view: view))
+        _HeadlessNavigation.pops.append((id, { pop(id, from: stack) }))
+    }
+
+    /// Pops `id` and what was pushed over it.
+    @MainActor
+    static func pop(_ id: Int, from stack: Binding<[NavigationPushed]>) {
+        guard let index = stack.wrappedValue.firstIndex(where: { $0.id == id }) else { return }
+        let gone = Set(stack.wrappedValue[index...].map(\.id))
+        stack.wrappedValue.removeSubrange(index...)
+        _HeadlessNavigation.pops.removeAll { gone.contains($0.id) }
+    }
+}
+
+/// How a link pushes its destination on the stack it is in.
+struct NavigationPushAction {
+    var push: @MainActor (AnyView) -> Void
+
+    init(_ push: @escaping @MainActor (AnyView) -> Void) {
+        self.push = push
+    }
+}
+
+private struct NavigationPushKey: EnvironmentKey {
+    static var defaultValue: NavigationPushAction? { nil }
+}
+
+extension EnvironmentValues {
+    /// The enclosing stack's push, nil outside a stack.
+    var navigationPush: NavigationPushAction? {
+        get { self[NavigationPushKey.self] }
+        set { self[NavigationPushKey.self] = newValue }
+    }
+}
+
+/// The back button of a level pushed on another: the title of the level under it, and the pop.
+struct NavigationBack {
+    var title: Text?
+    var action: @MainActor () -> Void
+}
+
+/// Each level's title, by its depth in the stack.
+private struct NavigationLevelTitlesKey: PreferenceKey {
+    static var defaultValue: [Int: Text] { [:] }
+
+    static func reduce(value: inout [Int: Text], nextValue: () -> [Int: Text]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// Going back from outside the views, as the system's back gesture (an edge swipe) does: the last
+/// view pushed, on any stack, is popped.
+@_spi(Headless)
+@MainActor
+public enum _HeadlessNavigation {
+    static var pops: [(id: Int, pop: @MainActor () -> Void)] = []
+
+    /// Pops the view pushed last; false when no view is pushed.
+    @discardableResult
+    public static func back() -> Bool {
+        guard let last = pops.last else { return false }
+        last.pop()
+        return true
+    }
+
+    /// Forgets every push (a new app).
+    public static func reset() {
+        pops = []
+    }
+}
+
+/// One level of a stack: its content laid out under its own bar (its title, toolbar and bar
+/// visibility, which do not reach the levels under or over it).
+private struct NavigationLevel<Content: View>: View {
+    var content: Content
+    var depth: Int
+    var isTop: Bool
+    var back: NavigationBack?
+
+    @State
+    private var title: NavigationTitleStorage?
+
+    @State
+    private var toolbar: ToolbarStorage?
+
+    @State
+    private var barAppearance: [ToolbarPlacement.Role: ToolbarAppearanceConfiguration] = [:]
+
+    @State
+    private var search: NavigationSearchField?
+
+    @State
+    private var isBackHidden = false
+
+    var body: some View {
         GeometryReader { proxy in
             NavigationStackLayout(
-                root: root,
+                root: content.transformEnvironment(\.self) { environment in
+                    // A pushed view is presented: dismissing it pops it.
+                    guard let back else { return }
+                    let pop = back.action
+                    environment.dismiss = DismissAction { MainActor.assumeIsolated { pop() } }
+                    environment.isPresented = true
+                    environment.presentationMode = Binding(
+                        get: { PresentationMode(isPresented: true) },
+                        set: { mode in if !mode.isPresented { MainActor.assumeIsolated { pop() } } }
+                    )
+                },
                 title: title,
                 items: NavigationBarItems(toolbar),
+                back: isBackHidden ? nil : back,
                 isBarHidden: barAppearance[.navigationBar]?.visibility == .hidden,
                 search: search.flatMap { $0.isInDrawer ? $0 : nil },
                 frame: proxy.frame(in: .global),
@@ -74,9 +218,26 @@ public struct NavigationStack<Data, Root>: View where Root: View {
         .onPreferenceChange(ToolbarKey.self) { toolbar = $0 }
         .onPreferenceChange(NavigationBarAppearanceKey.self) { barAppearance = $0 }
         .onPreferenceChange(NavigationSearchKey.self) { search = $0 }
-        // A container: what it shows is read together, its content before its bar (the order of
-        // the navigation controller's views).
-        .accessibilityElement(children: .contain)
+        .onPreferenceChange(NavigationBackButtonHiddenKey.self) { isBackHidden = $0 }
+        // What the level asked of its bar stays with it.
+        .transformPreference(NavigationTitleKey.self) { $0 = nil }
+        .transformPreference(ToolbarKey.self) { $0 = ToolbarKey.defaultValue }
+        .transformPreference(NavigationBarAppearanceKey.self) { $0 = NavigationBarAppearanceKey.defaultValue }
+        .transformPreference(NavigationSearchKey.self) { $0 = NavigationSearchKey.defaultValue }
+        .transformPreference(NavigationBackButtonHiddenKey.self) { $0 = false }
+        .preference(key: NavigationLevelTitlesKey.self, value: title?.title.map { [depth: $0] } ?? [:])
+        .opacity(isTop ? 1 : 0)
+        .allowsHitTesting(isTop)
+        .accessibilityHidden(!isTop)
+    }
+}
+
+/// Whether a pushed view hides its back button (`navigationBarBackButtonHidden(_:)`).
+struct NavigationBackButtonHiddenKey: PreferenceKey {
+    static var defaultValue: Bool { false }
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
     }
 }
 
@@ -88,6 +249,8 @@ private struct NavigationStackLayout<Root: View>: View {
     var root: Root
     var title: NavigationTitleStorage?
     var items: NavigationBarItems
+    /// The back button of a pushed level.
+    var back: NavigationBack?
     /// Whether the navigation bar is hidden (`toolbar(.hidden, for: .navigationBar)`: the oracle,
     /// capture 50331892333, lays the root out as with no bar, and draws no title).
     var isBarHidden: Bool
@@ -117,7 +280,7 @@ private struct NavigationStackLayout<Root: View>: View {
         let barTop = max(0, window.statusBarHeight - frame.minY)
         let barHeight = NavigationBar.barHeight + (isLarge ? NavigationBar.largeTitleHeight : 0)
             + (search != nil ? NavigationBar.drawerHeight : 0)
-        let hasBar = !isBarHidden && (titleText != nil || !items.isEmpty || search != nil)
+        let hasBar = !isBarHidden && (titleText != nil || !items.isEmpty || search != nil || back != nil)
         let hasBottomBar = !items.bottom.isEmpty
         let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY)
         let safeBottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
@@ -128,7 +291,7 @@ private struct NavigationStackLayout<Root: View>: View {
                 .padding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
                 .accessibilityElement(children: .contain)
             if hasBar {
-                NavigationBar(title: titleText, isLarge: isLarge, items: items, search: search)
+                NavigationBar(title: titleText, isLarge: isLarge, items: items, back: back, search: search)
                     .padding(.top, barTop)
                     .accessibilityElement(children: .contain)
             }
@@ -143,6 +306,25 @@ private struct NavigationStackLayout<Root: View>: View {
     }
 }
 
+// MARK: - NavigationBackButton
+
+/// The back button a pushed level's bar leads with: a chevron, then the title of the level under it,
+/// or "Back" when it has none, in the accent colour (WIP: placed as the bar's leading items are, not
+/// yet measured against the oracle).
+private struct NavigationBackButton: View {
+    var back: NavigationBack
+
+    var body: some View {
+        Button(action: { back.action() }) {
+            HStack(spacing: 3) {
+                Image(systemName: "chevron.backward").fontWeight(.semibold)
+                (back.title ?? Text("Back")).lineLimit(1)
+            }
+        }
+        .padding(.leading, -8)
+    }
+}
+
 // MARK: - NavigationBar
 
 /// The bar at rest, as the scroll edge draws it: no background; its items in its 44 points, the
@@ -153,6 +335,7 @@ private struct NavigationBar: View {
     var title: Text?
     var isLarge: Bool
     var items: NavigationBarItems
+    var back: NavigationBack?
     var search: NavigationSearchField?
 
     static let barHeight: CGFloat = 44
@@ -188,8 +371,11 @@ private struct NavigationBar: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: Self.barHeight)
             }
-            if !items.leading.isEmpty || !items.trailing.isEmpty {
+            if !items.leading.isEmpty || !items.trailing.isEmpty || back != nil {
                 HStack(spacing: 0) {
+                    if let back {
+                        NavigationBackButton(back: back)
+                    }
                     row(items.leading)
                     Spacer(minLength: 0)
                     row(items.trailing)

@@ -160,7 +160,8 @@ private struct PresentationModeKey: EnvironmentKey {
 @available(OpenSwiftUI_v1_0, *)
 extension EnvironmentValues {
     /// A binding to the current presentation mode of the view associated with this environment.
-    public var presentationMode: Binding<PresentationMode> {
-        self[PresentationModeKey.self]
+    public internal(set) var presentationMode: Binding<PresentationMode> {
+        get { self[PresentationModeKey.self] }
+        set { self[PresentationModeKey.self] = newValue }
     }
 }

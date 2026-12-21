@@ -5,8 +5,8 @@
 //  Written from the public interface and documentation of SwiftUI (MIT), and the oracle's outputs
 //  (motu, oracle/).
 //  Status: WIP. A link at rest is a button showing its label (the oracle: an element with the button
-//  trait, its label in the accent color). Activating it does not push its destination yet, and a
-//  link in a list row is drawn as any button.
+//  trait, its label in the accent color). Activating it pushes its destination on the enclosing
+//  stack (a value-based link pushes nothing yet), and a link in a list row is drawn as any button.
 //
 
 public import OpenSwiftUICore
@@ -51,8 +51,15 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
         self.init(label: label(), destination: destination())
     }
 
+    @Environment(\.navigationPush)
+    private var push
+
     public var body: some View {
-        Button(action: {}) {
+        Button(action: {
+            // A value-based link pushes what a navigationDestination maps its value to: not yet.
+            guard let destination, let push else { return }
+            push.push(AnyView(destination))
+        }) {
             label
         }
     }
