@@ -161,6 +161,9 @@ struct HeadlessCompactPresentationTests {
         settle(r)
         // Its content under the top safe area; the presenter where it was, not read.
         #expect(item("Cover", in: r)?.frame[1] == 62)
+        // On the system background, white in light mode (the oracle's hosting view: rgba(1, 1, 1, 1)).
+        let back = r.renderFrame(after: 0).items.last { $0.frame == [0, 0, 402, 874] }?.color
+        #expect(back.map { [$0.red, $0.green, $0.blue, $0.alpha] } == [1, 1, 1, 1], "\(String(describing: back))")
         #expect(item("Source", in: r)?.frame == root)
         #expect(!r.accessibilityNodes().contains { $0.label == "Show cover" })
         try press("Done", in: r)
