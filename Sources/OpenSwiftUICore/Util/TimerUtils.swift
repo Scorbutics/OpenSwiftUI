@@ -30,6 +30,13 @@ package func withDelay(_ timeInterval: TimeInterval, do body: @escaping () -> Vo
     let timer = Timer(timeInterval: timeInterval, repeats: false) { _ in
         body()
     }
+    #if os(WASI)
+    // No run loop: the timer fires from the WASI main queue unless it was invalidated.
+    WASIMainQueue.asyncAfter(timeInterval) { [weak timer] in
+        if let timer, timer.isValid { timer.fire() }
+    }
+    #else
     RunLoop.main.add(timer, forMode: .common)
+    #endif
     return timer
 }

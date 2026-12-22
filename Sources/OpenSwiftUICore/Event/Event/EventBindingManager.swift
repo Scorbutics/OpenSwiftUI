@@ -143,7 +143,14 @@ final public class EventBindingManager {
             eventTimer = nil
             _ = send([:])
         }
+        #if os(WASI)
+        // No run loop: the timer fires from the WASI main queue unless it was invalidated.
+        WASIMainQueue.asyncAfter(interval) { [weak timer] in
+            if let timer, timer.isValid { timer.fire() }
+        }
+        #else
         RunLoop.main.add(timer, forMode: .common)
+        #endif
         eventTimer = timer
     }
 

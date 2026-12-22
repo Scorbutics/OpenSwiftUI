@@ -1,0 +1,587 @@
+diff --git a/Package.swift b/Package.swift
+index 1d0c059..0896d7a 100644
+--- a/Package.swift
++++ b/Package.swift
+@@ -25,7 +25,7 @@ let package = Package(
+         .target(
+             name: "Platform",
+             cSettings: [
+-                .define("_GNU_SOURCE", .when(platforms: [.linux]))
++                .define("_GNU_SOURCE", .when(platforms: [.linux, .wasi]))
+             ]
+         ),
+         .target(
+@@ -35,7 +35,7 @@ let package = Package(
+             name: "Utilities",
+             dependencies: [
+                 "Platform",
+-                .target(name: "SwiftCorelibsCoreFoundation", condition: .when(platforms: [.linux])),
++                .target(name: "SwiftCorelibsCoreFoundation", condition: .when(platforms: [.linux, .wasi])),
+             ]
+         ),
+         .testTarget(
+@@ -100,12 +100,13 @@ let package = Package(
+                 "Platform",
+                 "Utilities",
+                 "ComputeCxxSwiftSupport",
+-                .target(name: "SwiftCorelibsCoreFoundation", condition: .when(platforms: [.linux])),
++                .target(name: "SwiftCorelibsCoreFoundation", condition: .when(platforms: [.linux, .wasi])),
+             ],
+             cxxSettings: [
+                 .headerSearchPath(""),
+                 .headerSearchPath("internalInclude"),
+-                .define("_GNU_SOURCE", .when(platforms: [.linux])),
++                .define("_GNU_SOURCE", .when(platforms: [.linux, .wasi])),
++                .define("SWIFT_INLINE_NAMESPACE", to: "__runtime", .when(platforms: [.wasi])),
+                 .unsafeFlags([
+                     "-static",
+                     "-DCOMPILED_WITH_SWIFT",
+@@ -116,7 +117,9 @@ let package = Package(
+                 ]),
+             ],
+             linkerSettings: [
+-                .linkedLibrary("swiftDemangle")
++                // The WebAssembly SDK has no libswiftDemangle: the runtime's own demangler is used
++                // there (SWIFT_INLINE_NAMESPACE below).
++                .linkedLibrary("swiftDemangle", .when(platforms: [.macOS, .macCatalyst, .iOS, .tvOS, .watchOS, .visionOS, .linux, .android, .windows]))
+             ]
+         ),
+         .target(name: "ComputeCxxSwiftSupport"),
+diff --git a/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp b/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp
+index 8666b66..8e58ff5 100644
+--- a/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp
++++ b/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp
+@@ -566,7 +566,9 @@ bool compare_indirect(ValueLayout *layout_ref, const swift::metadata &enum_type,
+ 
+         ValueLayout layout = *layout_ref == ValueLayoutTrivial ? nullptr : *layout_ref;
+ 
++#if __LP64__
+         static_assert(sizeof(::swift::HeapObject) == 0x10);
++#endif
+         size_t alignment_mask = layout_type.getValueWitnesses()->getAlignmentMask();
+         size_t offset = (sizeof(::swift::HeapObject) + alignment_mask) & ~alignment_mask;
+         unsigned char *lhs_value = (unsigned char *)(*(unsigned char **)lhs_copy + offset);
+diff --git a/Sources/ComputeCxx/Data/Page.h b/Sources/ComputeCxx/Data/Page.h
+index 0c82918..e4374e9 100644
+--- a/Sources/ComputeCxx/Data/Page.h
++++ b/Sources/ComputeCxx/Data/Page.h
+@@ -20,7 +20,9 @@ struct page {
+     uint16_t bytes_list;
+     uint16_t const_bytes_list;
+ };
++#if __LP64__
+ static_assert(sizeof(page) == 0x18);
++#endif
+ 
+ class page_ptr_list {
+   public:
+diff --git a/Sources/ComputeCxx/Data/Table.cpp b/Sources/ComputeCxx/Data/Table.cpp
+index 3b3cfae..aff6f5f 100644
+--- a/Sources/ComputeCxx/Data/Table.cpp
++++ b/Sources/ComputeCxx/Data/Table.cpp
+@@ -2,10 +2,13 @@
+ 
+ #include <algorithm>
+ #include <cerrno>
++#include <cstdlib>
++#if !defined(__wasi__)
+ #include <sys/mman.h>
++#endif
+ #if TARGET_OS_MAC
+ #include <mach/mach.h>
+-#else
++#elif !defined(__wasi__)
+ #include <sys/mman.h>
+ #include <unistd.h>
+ #endif
+@@ -43,15 +46,28 @@ std::unique_ptr<void, table::malloc_zone_deleter> table::alloc_persistent(size_t
+     return std::unique_ptr<void, table::malloc_zone_deleter>(buffer);
+ }
+ 
++#if defined(__wasi__)
++// WebAssembly has no virtual memory: a region cannot be reserved and committed later, nor mapped
++// twice to grow in place while the raw pointers into it stay valid. The whole data space is one
++// allocation from the start, and running out of it is fatal.
++static constexpr vm_size_t wasi_region_size = 64 * 1024 * 1024;
++#endif
++
+ table::table() {
++#if defined(__wasi__)
++    constexpr vm_size_t initial_size = wasi_region_size;
++    void *region = aligned_alloc(page_size, initial_size);
++    if (region == nullptr) {
++        precondition_failure("memory allocation failure (%u bytes)", initial_size);
++    }
++#elif TARGET_OS_MAC
+     constexpr vm_size_t initial_size = 32 * pages_per_map * page_size;
+-
+-#if TARGET_OS_MAC
+     void *region = mmap(nullptr, initial_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+     if (region == MAP_FAILED) {
+         precondition_failure("memory allocation failure (%u bytes, %u)", initial_size, errno);
+     }
+ #else
++    constexpr vm_size_t initial_size = 32 * pages_per_map * page_size;
+     _vm_region_fd = memfd_create("IAGGraphVMRegion", MFD_CLOEXEC);
+     if (_vm_region_fd < 0) {
+         precondition_failure("memfd_create failure (%u)", errno);
+@@ -82,7 +98,7 @@ table::table() {
+ }
+ 
+ table::~table() {
+-#if !TARGET_OS_MAC
++#if !TARGET_OS_MAC && !defined(__wasi__)
+     close(_vm_region_fd);
+ #endif
+     if (_malloc_zone) {
+@@ -97,6 +113,9 @@ void table::unlock() { platform_lock_unlock(&_lock); }
+ #pragma mark - Region
+ 
+ void table::grow_region() {
++#if defined(__wasi__)
++    precondition_failure("exhausted data space (%u bytes, fixed on WebAssembly)", _vm_region_size);
++#else
+     uint64_t new_size = 4 * _vm_region_size;
+ 
+     // Check size does not exceed 32 bits
+@@ -137,6 +156,7 @@ void table::grow_region() {
+     _vm_region_size = static_cast<uint32_t>(new_size);
+     _ptr_base = reinterpret_cast<vm_address_t>(new_region) - page_size;
+     _ptr_max_offset = _vm_region_size + page_size;
++#endif
+ }
+ 
+ #pragma mark - Zones
+@@ -281,6 +301,10 @@ void table::make_pages_reusable(uint32_t page_index, bool reusable) {
+     void *mapped_pages_address =
+         reinterpret_cast<void *>(_vm_region_base_address + ((page_index * page_size) & ~(mapped_pages_size - 1)));
+ 
++#if defined(__wasi__)
++    // Nothing to give back to a system: the pages stay in the one allocation.
++    (void)mapped_pages_address;
++#else
+ #if TARGET_OS_MAC
+     int advice = reusable ? MADV_FREE_REUSABLE : MADV_FREE_REUSE;
+ #else
+@@ -296,10 +320,13 @@ void table::make_pages_reusable(uint32_t page_index, bool reusable) {
+         return false;
+     }();
+ 
++#if !defined(__wasi__)
+     if (unmap_reusable) {
+         int protection = reusable ? PROT_NONE : (PROT_READ | PROT_WRITE);
+         mprotect(mapped_pages_address, mapped_pages_size, protection);
+     }
++#endif
++#endif
+ 
+     _num_reusable_bytes += reusable ? mapped_pages_size : -mapped_pages_size;
+ }
+diff --git a/Sources/ComputeCxx/Graph/Context.cpp b/Sources/ComputeCxx/Graph/Context.cpp
+index 0b1bd96..f99d9a8 100644
+--- a/Sources/ComputeCxx/Graph/Context.cpp
++++ b/Sources/ComputeCxx/Graph/Context.cpp
+@@ -22,7 +22,7 @@ Graph::Context::~Context() {
+     if (removed && _deadline != UINT64_MAX) {
+         uint64_t min_deadline = UINT64_MAX;
+         _graph->_contexts_by_id.for_each(
+-            [](const uint64_t context_id, Context *const context, void *min_deadline_ref) {
++            [](const Graph::ContextKey context_id, Context *const context, void *min_deadline_ref) {
+                 if (context->_deadline < *(uint64_t *)min_deadline_ref) {
+                     *(uint64_t *)min_deadline_ref = context->_deadline;
+                 }
+@@ -60,7 +60,7 @@ void Graph::Context::set_deadline(uint64_t deadline) {
+ 
+     uint64_t min_deadline = UINT64_MAX;
+     _graph->_contexts_by_id.for_each(
+-        [](const uint64_t context_id, Context *const context, void *min_deadline_ref) {
++        [](const Graph::ContextKey context_id, Context *const context, void *min_deadline_ref) {
+             if (context->_deadline < *(uint64_t *)min_deadline_ref) {
+                 *(uint64_t *)min_deadline_ref = context->_deadline;
+             }
+diff --git a/Sources/ComputeCxx/Graph/Graph.cpp b/Sources/ComputeCxx/Graph/Graph.cpp
+index dc96cc8..3f9eab7 100644
+--- a/Sources/ComputeCxx/Graph/Graph.cpp
++++ b/Sources/ComputeCxx/Graph/Graph.cpp
+@@ -170,7 +170,7 @@ Graph::Context *Graph::primary_context() const {
+     };
+     Info info = {nullptr, UINT64_MAX};
+     _contexts_by_id.for_each(
+-        [](const uint64_t context_id, Context *const context, void *info_ref) {
++        [](const ContextKey context_id, Context *const context, void *info_ref) {
+             if (context_id < ((Info *)info_ref)->context_id) {
+                 ((Info *)info_ref)->context = context;
+                 ((Info *)info_ref)->context_id = context_id;
+@@ -348,13 +348,13 @@ uint32_t Graph::intern_type(const swift::metadata *metadata, ClosureFunctionVP<c
+ 
+     size_t self_size = type->body_metadata().vw_size();
+     if (self_size >= 0x2000) {
+-        platform_log_info(misc_log(), "large attribute self: %u bytes, %s", uint(self_size),
++        platform_log_info(misc_log(), "large attribute self: %u bytes, %s", unsigned(self_size),
+                           type->body_metadata().name(false));
+     }
+ 
+     size_t value_size = type->value_metadata().vw_size();
+     if (value_size >= 0x2000) {
+-        platform_log_info(misc_log(), "large attribute value: %u bytes, %s -> %s", uint(value_size),
++        platform_log_info(misc_log(), "large attribute value: %u bytes, %s -> %s", unsigned(value_size),
+                           type->body_metadata().name(false), type->value_metadata().name(false));
+     }
+ 
+@@ -1121,7 +1121,7 @@ void Graph::call_update() {
+     while (_needs_update) {
+         _needs_update = false;
+         _contexts_by_id.for_each(
+-            [](uint64_t context_id, Context *graph_context, void *closure_context) { graph_context->call_update(); },
++            [](ContextKey context_id, Context *graph_context, void *closure_context) { graph_context->call_update(); },
+             nullptr);
+     }
+ }
+@@ -1941,7 +1941,7 @@ CFStringRef Graph::copy_trace_path() {
+ }
+ 
+ void Graph::prepare_trace(Trace &trace) {
+-    _contexts_by_id.for_each([](const uint64_t context_id, Context *const context,
++    _contexts_by_id.for_each([](const ContextKey context_id, Context *const context,
+                                 void *trace_ref) { ((Trace *)trace_ref)->created(*context); },
+                              &trace);
+     for (auto subgraph : _subgraphs) {
+diff --git a/Sources/ComputeCxx/Graph/Graph.h b/Sources/ComputeCxx/Graph/Graph.h
+index a227209..7010278 100644
+--- a/Sources/ComputeCxx/Graph/Graph.h
++++ b/Sources/ComputeCxx/Graph/Graph.h
+@@ -162,7 +162,14 @@ class Graph {
+     vector<std::unique_ptr<AttributeType, AttributeType::deleter>, 0, uint32_t> _types;
+ 
+     // Contexts
+-    util::Table<uint64_t, Context *> _contexts_by_id;
++#if __LP64__
++    using ContextKey = uint64_t;
++#else
++    // A hash table key is pointer-sized: on 32-bit targets (WebAssembly) a context's id, counted up
++    // from 1, is kept in 32 bits.
++    using ContextKey = uintptr_t;
++#endif
++    util::Table<ContextKey, Context *> _contexts_by_id;
+ 
+     // Trace
+     vector<Trace *, 0, uint32_t> _traces;
+diff --git a/Sources/ComputeCxx/Graph/TraceRecorder.cpp b/Sources/ComputeCxx/Graph/TraceRecorder.cpp
+index dce5329..1877df9 100644
+--- a/Sources/ComputeCxx/Graph/TraceRecorder.cpp
++++ b/Sources/ComputeCxx/Graph/TraceRecorder.cpp
+@@ -2,9 +2,13 @@
+ 
+ #include <algorithm>
+ #include <dlfcn.h>
++#if !defined(__wasi__)
+ #include <execinfo.h>
++#else
++#include <unistd.h>
++#endif
+ #include <fcntl.h>
+-#include <uuid/uuid.h>
++#include <platform/uuid.h>
+ #if TARGET_OS_MAC && TARGET_OS_OSX
+ #include <mach/mach_vm.h>
+ #endif
+diff --git a/Sources/ComputeCxx/Graph/TraceRecorder.h b/Sources/ComputeCxx/Graph/TraceRecorder.h
+index 3682a48..f73c9a9 100644
+--- a/Sources/ComputeCxx/Graph/TraceRecorder.h
++++ b/Sources/ComputeCxx/Graph/TraceRecorder.h
+@@ -1,6 +1,6 @@
+ #pragma once
+ 
+-#include <uuid/uuid.h>
++#include <platform/uuid.h>
+ 
+ #include <Utilities/HashTable.h>
+ 
+@@ -24,7 +24,12 @@ class Graph::TraceRecorder : public Trace, public Encoder::Delegate {
+ 
+     vector<std::unique_ptr<const char, util::free_deleter>, 0, uint64_t> _named_event_subsystems;
+ 
++#if __LP64__
+     util::Table<const unsigned char *, uint64_t> _image_offset_cache;
++#else
++    // A hash table value is pointer-sized; the ids it holds count up from 0.
++    util::Table<const unsigned char *, uintptr_t> _image_offset_cache;
++#endif
+     uuid_t _stack_frame_uuid;
+ 
+     std::unique_ptr<const char, util::free_deleter> _trace_path = nullptr;
+diff --git a/Sources/ComputeCxx/Graph/Tree/TreeElement.h b/Sources/ComputeCxx/Graph/Tree/TreeElement.h
+index 245dc24..40ecf41 100644
+--- a/Sources/ComputeCxx/Graph/Tree/TreeElement.h
++++ b/Sources/ComputeCxx/Graph/Tree/TreeElement.h
+@@ -39,7 +39,9 @@ struct Graph::TreeElement {
+ 
+     Graph::TreeValueID first_value;
+ };
++#if __LP64__
+ static_assert(sizeof(Graph::TreeElement) == 0x20);
++#endif
+ 
+ } // namespace IAG
+ 
+diff --git a/Sources/ComputeCxx/Graph/Tree/TreeValue.h b/Sources/ComputeCxx/Graph/Tree/TreeValue.h
+index aa40cb2..dbfb95c 100644
+--- a/Sources/ComputeCxx/Graph/Tree/TreeValue.h
++++ b/Sources/ComputeCxx/Graph/Tree/TreeValue.h
+@@ -33,7 +33,9 @@ struct Graph::TreeValue {
+     uint32_t flags;
+     TreeValueID next;
+ };
++#if __LP64__
+ static_assert(sizeof(Graph::TreeValue) == 0x18);
++#endif
+ 
+ } // namespace IAG
+ 
+diff --git a/Sources/ComputeCxx/Subgraph/NodeCache.h b/Sources/ComputeCxx/Subgraph/NodeCache.h
+index a1b4457..4347d89 100644
+--- a/Sources/ComputeCxx/Subgraph/NodeCache.h
++++ b/Sources/ComputeCxx/Subgraph/NodeCache.h
+@@ -21,7 +21,9 @@ class Subgraph::NodeCache {
+         Item *lru;
+         uint32_t type_id;
+     };
++#if __LP64__
+     static_assert(sizeof(Type) == 40);
++#endif
+     struct Item {
+         uint64_t hash_and_age;
+         data::ptr<Type> type;
+@@ -32,7 +34,9 @@ class Subgraph::NodeCache {
+         void increment_age() { hash_and_age += 1; }
+         void reset_age() { hash_and_age &= 0xffffffffffffff00; }
+     };
++#if __LP64__
+     static_assert(sizeof(Item) == 32);
++#endif
+     struct ItemKey {
+         uint64_t hash_and_age; // age bits are ignored
+         data::ptr<Type> type;
+diff --git a/Sources/Platform/include/platform/log.h b/Sources/Platform/include/platform/log.h
+index 0ff4b6b..fa6608e 100644
+--- a/Sources/Platform/include/platform/log.h
++++ b/Sources/Platform/include/platform/log.h
+@@ -2,7 +2,7 @@
+ 
+ #if __APPLE__
+ #include <os/log.h>
+-#else
++#elif !defined(__wasi__)
+ #include <syslog.h>
+ #endif
+ 
+diff --git a/Sources/Platform/include/platform/sha.h b/Sources/Platform/include/platform/sha.h
+index c40b61b..41f50c3 100644
+--- a/Sources/Platform/include/platform/sha.h
++++ b/Sources/Platform/include/platform/sha.h
+@@ -11,6 +11,36 @@ typedef CC_SHA1_CTX PLATFORM_SHA1_CTX;
+ #define PLATFORM_SHA1_Final CC_SHA1_Final
+ #define PLATFORM_SHA1_DIGEST_LENGTH CC_SHA1_DIGEST_LENGTH
+ 
++#elif defined(__wasi__)
++
++// No CommonCrypto or OpenSSL on WebAssembly: the SHA-1 the metadata cache keys need, in sha1.cpp.
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct {
++    uint32_t state[5];
++    uint64_t length;
++    unsigned char buffer[64];
++    size_t used;
++} PLATFORM_SHA1_CTX;
++
++int platform_sha1_init(PLATFORM_SHA1_CTX *context);
++int platform_sha1_update(PLATFORM_SHA1_CTX *context, const void *data, size_t length);
++int platform_sha1_final(unsigned char *digest, PLATFORM_SHA1_CTX *context);
++
++#ifdef __cplusplus
++}
++#endif
++
++#define PLATFORM_SHA1_Init platform_sha1_init
++#define PLATFORM_SHA1_Update platform_sha1_update
++#define PLATFORM_SHA1_Final platform_sha1_final
++#define PLATFORM_SHA1_DIGEST_LENGTH 20
++
+ #else
+ 
+ #include <openssl/sha.h>
+diff --git a/Sources/Platform/include/platform/uuid.h b/Sources/Platform/include/platform/uuid.h
+new file mode 100644
+index 0000000..b49e304
+--- /dev/null
++++ b/Sources/Platform/include/platform/uuid.h
+@@ -0,0 +1,28 @@
++#pragma once
++
++// libuuid where there is one; on WebAssembly, the few calls the trace recorder makes.
++
++#if !defined(__wasi__)
++#include <uuid/uuid.h>
++#else
++
++#include <stdio.h>
++#include <string.h>
++
++typedef unsigned char uuid_t[16];
++
++static inline void uuid_copy(uuid_t dst, const uuid_t src) { memcpy(dst, src, sizeof(uuid_t)); }
++static inline int uuid_compare(const uuid_t a, const uuid_t b) { return memcmp(a, b, sizeof(uuid_t)); }
++static inline int uuid_is_null(const uuid_t uuid) {
++    for (unsigned i = 0; i < sizeof(uuid_t); i++) {
++        if (uuid[i]) return 0;
++    }
++    return 1;
++}
++static inline void uuid_unparse(const uuid_t uuid, char *out) {
++    snprintf(out, 37, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", uuid[0], uuid[1],
++             uuid[2], uuid[3], uuid[4], uuid[5], uuid[6], uuid[7], uuid[8], uuid[9], uuid[10], uuid[11], uuid[12],
++             uuid[13], uuid[14], uuid[15]);
++}
++
++#endif
+diff --git a/Sources/Platform/log.c b/Sources/Platform/log.c
+index 6f1bac1..d716ff3 100644
+--- a/Sources/Platform/log.c
++++ b/Sources/Platform/log.c
+@@ -2,7 +2,7 @@
+ 
+ #if !TARGET_OS_MAC
+ 
+-#include <malloc.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+@@ -48,6 +48,13 @@ void _platform_log_impl(platform_log_t log, platform_log_type_t type, const char
+     va_end(args);
+     
+     if (message) {
++#if defined(__wasi__)
++        // No syslog on WebAssembly: standard error.
++        const char *level = type >= PLATFORM_LOG_TYPE_FAULT ? "fault" : type >= PLATFORM_LOG_TYPE_ERROR ? "error" : "info";
++        fprintf(stderr, "[%s] %s: %s\n", log->subsystem ? log->subsystem : "", level, message);
++        free(message);
++        return;
++#endif
+         openlog(log->subsystem, LOG_CONS | LOG_PID | LOG_NDELAY, LOG_USER);
+         if (type >= PLATFORM_LOG_TYPE_FAULT) {
+             syslog(LOG_CRIT, "%s", message);
+diff --git a/Sources/Platform/sha1.cpp b/Sources/Platform/sha1.cpp
+new file mode 100644
+index 0000000..cd48389
+--- /dev/null
++++ b/Sources/Platform/sha1.cpp
+@@ -0,0 +1,102 @@
++// SHA-1 (FIPS 180-4) for platforms with neither CommonCrypto nor OpenSSL (WebAssembly).
++
++#if defined(__wasi__)
++
++#include <platform/sha.h>
++#include <string.h>
++
++static inline uint32_t rotl(uint32_t value, int bits) { return (value << bits) | (value >> (32 - bits)); }
++
++static void sha1_block(uint32_t state[5], const unsigned char block[64]) {
++    uint32_t w[80];
++    for (int i = 0; i < 16; i++) {
++        w[i] = (uint32_t)block[i * 4] << 24 | (uint32_t)block[i * 4 + 1] << 16 | (uint32_t)block[i * 4 + 2] << 8 |
++               (uint32_t)block[i * 4 + 3];
++    }
++    for (int i = 16; i < 80; i++) {
++        w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
++    }
++    uint32_t a = state[0], b = state[1], c = state[2], d = state[3], e = state[4];
++    for (int i = 0; i < 80; i++) {
++        uint32_t f, k;
++        if (i < 20) {
++            f = (b & c) | (~b & d);
++            k = 0x5A827999;
++        } else if (i < 40) {
++            f = b ^ c ^ d;
++            k = 0x6ED9EBA1;
++        } else if (i < 60) {
++            f = (b & c) | (b & d) | (c & d);
++            k = 0x8F1BBCDC;
++        } else {
++            f = b ^ c ^ d;
++            k = 0xCA62C1D6;
++        }
++        uint32_t temp = rotl(a, 5) + f + e + k + w[i];
++        e = d;
++        d = c;
++        c = rotl(b, 30);
++        b = a;
++        a = temp;
++    }
++    state[0] += a;
++    state[1] += b;
++    state[2] += c;
++    state[3] += d;
++    state[4] += e;
++}
++
++int platform_sha1_init(PLATFORM_SHA1_CTX *context) {
++    context->state[0] = 0x67452301;
++    context->state[1] = 0xEFCDAB89;
++    context->state[2] = 0x98BADCFE;
++    context->state[3] = 0x10325476;
++    context->state[4] = 0xC3D2E1F0;
++    context->length = 0;
++    context->used = 0;
++    return 1;
++}
++
++int platform_sha1_update(PLATFORM_SHA1_CTX *context, const void *data, size_t length) {
++    const unsigned char *bytes = (const unsigned char *)data;
++    context->length += (uint64_t)length * 8;
++    while (length > 0) {
++        size_t take = 64 - context->used;
++        if (take > length) {
++            take = length;
++        }
++        memcpy(context->buffer + context->used, bytes, take);
++        context->used += take;
++        bytes += take;
++        length -= take;
++        if (context->used == 64) {
++            sha1_block(context->state, context->buffer);
++            context->used = 0;
++        }
++    }
++    return 1;
++}
++
++int platform_sha1_final(unsigned char *digest, PLATFORM_SHA1_CTX *context) {
++    uint64_t length = context->length;
++    unsigned char pad = 0x80;
++    platform_sha1_update(context, &pad, 1);
++    unsigned char zero = 0;
++    while (context->used != 56) {
++        platform_sha1_update(context, &zero, 1);
++    }
++    unsigned char bits[8];
++    for (int i = 0; i < 8; i++) {
++        bits[i] = (unsigned char)(length >> (56 - 8 * i));
++    }
++    platform_sha1_update(context, bits, 8);
++    for (int i = 0; i < 5; i++) {
++        digest[i * 4] = (unsigned char)(context->state[i] >> 24);
++        digest[i * 4 + 1] = (unsigned char)(context->state[i] >> 16);
++        digest[i * 4 + 2] = (unsigned char)(context->state[i] >> 8);
++        digest[i * 4 + 3] = (unsigned char)context->state[i];
++    }
++    return 1;
++}
++
++#endif

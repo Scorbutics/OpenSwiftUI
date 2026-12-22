@@ -7,12 +7,24 @@
 //  ID: 82B2D47816BC992595021D60C278AFF0 (SwiftUICore)
 
 #if os(Linux)
+#if canImport(Dispatch)
 import Dispatch
+#endif
 #endif
 import Foundation
 
 // MARK: - ThreadSpecific
 
+#if os(WASI)
+final package class ThreadSpecific<T> {
+    // WASI runs one thread: one value.
+    final package var value: T
+
+    package init(_ defaultValue: T) {
+        value = defaultValue
+    }
+}
+#else
 final package class ThreadSpecific<T> {
     private var key: pthread_key_t
     let defaultValue: T
@@ -56,6 +68,7 @@ final package class ThreadSpecific<T> {
         }
     }
 }
+#endif
 
 // MARK: - Thread + Global helper function
 

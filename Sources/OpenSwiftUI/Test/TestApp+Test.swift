@@ -16,9 +16,15 @@ extension _TestApp {
             rootView: _TestApp.RootView().testID(_TestApp.rootViewIdentifier),
             comparisonView: EmptyView()
         ) { host, comparisonHost in
+            #if os(WASI)
+            WASIMainQueue.async {
+                 performBenchmarks(benchmarks, with: host)
+            }
+            #else
             DispatchQueue.main.async {
                  performBenchmarks(benchmarks, with: host)
             }
+            #endif
         }
     }
 

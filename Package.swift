@@ -486,7 +486,12 @@ extension Target {
 
     func addOpenCombineSettings() {
         dependencies.append(.product(name: "OpenCombine", package: "OpenCombine"))
-        dependencies.append(.product(name: "OpenCombineFoundation", package: "OpenCombine"))
+        // OpenCombineFoundation needs a run loop and OperationQueue, which WASI does not have.
+        dependencies.append(.product(
+            name: "OpenCombineFoundation",
+            package: "OpenCombine",
+            condition: .when(platforms: .darwinPlatforms + [.linux, .android, .openbsd, .windows])
+        ))
         var swiftSettings = swiftSettings ?? []
         swiftSettings.append(.define("OPENSWIFTUI_OPENCOMBINE"))
         self.swiftSettings = swiftSettings

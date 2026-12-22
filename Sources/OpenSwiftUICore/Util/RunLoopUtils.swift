@@ -24,7 +24,11 @@ extension CFRunLoopMode {
 #endif
 
 package func onNextMainRunLoop(do body: @escaping () -> Void) {
+    #if os(WASI)
+    WASIMainQueue.async(body)
+    #else
     RunLoop.main.perform(inModes: [.common], block: body)
+    #endif
 }
 
 private var observer: CFRunLoopObserver?

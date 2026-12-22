@@ -245,6 +245,11 @@ extension ViewRendererHost {
             }
             tracer?.endFrame()
             renderingPhase = .none
+            #if os(WASI)
+            // OpenSwiftUI addition: no main queue on WASI. What waits for it runs after the frame.
+            Transaction.dispatchPendingAnimationListeners()
+            WASIMainQueue.drain()
+            #endif
             if nextTime.seconds.isFinite {
                 let delay = max(nextTime.seconds, time.seconds) - time.seconds
                 requestUpdate(after: max(delay, 1e-6))

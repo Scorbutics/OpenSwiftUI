@@ -1,0 +1,59 @@
+# WebAssembly (wasm32-wasi)
+
+OpenSwiftUICore and OpenSwiftUI build for `wasm32-unknown-wasip1` with the Swift WebAssembly SDK, on
+the Compute backend, so the headless renderer (`_HeadlessRenderer`, [LinuxHeadless.md](LinuxHeadless.md))
+runs in a WASI runtime or a browser.
+
+    swift sdk install <swift-6.3.3-RELEASE_wasm.artifactbundle.tar.gz>
+    Scripts/build_wasm.sh                                  # --product OpenSwiftUI
+    Scripts/build_wasm.sh --product HeadlessWasmExample    # the example executable
+
+Toolchain: Swift 6.3.3 (`swift-6.3.3-RELEASE`, the version CI uses on Linux) and the matching SDK
+`swift-6.3.3-RELEASE_wasm` (target `wasm32-unknown-wasip1`). The script needs `git`, `python3`,
+`cmake` and `ninja` for the dependencies it builds.
+
+## What blocked the build, and how it is handled
+
+Each item is a blocker the build hit, in the order it hit them.
+
+| Blocker | Where | Handling |
+| --- | --- | --- |
+| `signal.h` refuses to compile without `_WASI_EMULATED_SIGNAL` in a C target of a dependency (OpenRenderBox's CoreFoundation include) | dependencies | The script passes `-Xcc -D_WASI_EMULATED_SIGNAL` (and `MMAN`, `PROCESS_CLOCKS`, `GETPID`) to every C/C++ compilation. Package.swift already defines `_WASI_EMULATED_SIGNAL` for this package's own targets. |
+| OpenRenderBox adds `-I <toolchain>/usr/lib/swift` for CoreFoundation: in a cross build it is the host's, whose module maps redefine the SDK's (`redefinition of module 'CoreFoundation'`). A single path cannot fit both, because SwiftPM also builds host ("-tool") variants of the targets | OpenRenderBox | `OPENRENDERBOX_LIB_SWIFT_PATH` points at this repository's header-only `Sources/SwiftCorelibs/include`, which has no module maps: it works for the host tools and the wasm target alike. No change to OpenRenderBox. |
+| Compute (the attribute graph) is not ported to WASI | Compute | Built from a clone with `Scripts/wasm/Compute-wasi.patch` (below), put in place of the checkout with `swift package edit`. |
+| OpenCombineFoundation needs `OperationQueue`, `URLSession` and locks WASI's Foundation does not have | OpenCombine | Package.swift links OpenCombineFoundation on every platform but WASI. Its only user, `ProgressView(_: Foundation.Progress)`, is compiled out on WASI, whose Foundation has no `Progress`. |
+| `dladdr` | OpenSwiftUI_SPI `getSymbolPathName` | Returns nil on WASI: there is no dynamic loader. |
+| No `Dispatch` module, no run loop (`RunLoop.add`, `RunLoop.perform`), no `Thread`, no `pthread_key_t` | OpenSwiftUICore, OpenSwiftUI | `WASIMainQueue` (`OpenSwiftUICore/Util/WASIMainQueue.swift`) holds what other platforms send to the main queue or a main run loop timer; `ViewRendererHost.render` drains it after each frame, with the animation listeners that wait 10 ms on the main queue elsewhere (`Transaction.dispatchPendingAnimationListeners()`). `ThreadSpecific` holds one value (WASI runs one thread). The test host's run-loop turns drain the queue instead. |
+| `#error("Unsupported Platform")` where only Darwin and Glibc were expected | `StandardLibraryAdditions.swift`, `EventDebug.swift` | `WASILibc` next to them. |
+| `O_CREAT`/`O_TRUNC` are not imported from WASILibc | `ArchiveData(url:)` | `FileManager.createFile` and `FileHandle(forWritingTo:)` on WASI. |
+| HarfBuzz and FreeType (text shaping and measuring) are system libraries | CHarfBuzz | `Scripts/wasm/build_text_deps.sh` builds the same versions the native build links on Ubuntu 24.04 (HarfBuzz 8.3.0, FreeType 2.13.2) as static wasm libraries with a `harfbuzz.pc`, and the build finds them through `PKG_CONFIG_PATH`. FreeType's `setjmp` (WASI has it only with the exception-handling proposal) is replaced by an abort: only its rasterizers jump, and OpenSwiftUI measures glyphs, never rasterizes them. Without them, `OPENSWIFTUI_TEXT_HARFBUZZ=0` gives approximate advances. |
+| `-Xlinker` flags also reach the host tools' links (`cannot find -lwasi-emulated-signal` from `ld.gold`) | SwiftPM | The library build passes none. An executable declares the emulation libraries in its own `linkerSettings`, for WASI only. |
+| GTK (`OPENSWIFTUI_RENDER_GTK`) | CGTK | Off for WASI. |
+
+### Compute on WASI (`Scripts/wasm/Compute-wasi.patch`)
+
+Against `OpenSwiftUIProject/Compute` `0.6.4-bugfix.2`, the version CI builds from source. To be sent
+upstream; until then the script applies it.
+
+- **Data region.** The table reserves a region with `mmap` and grows it by mapping a `memfd` twice, so
+  raw pointers into the old mapping stay valid. WebAssembly has neither virtual memory nor shared
+  mappings: the region is one 64 MB `aligned_alloc` from the start, and running out of it is a
+  precondition failure ("exhausted data space"). `madvise`/`mprotect` are skipped. **64 MB is a guess**:
+  a large app's graph may need more, and every lagoon pays for it up front in linear memory.
+- **32-bit.** `static_assert`s on 64-bit layouts are kept for 64-bit only. Hash tables keep keys and
+  values in a pointer: the context ids and the trace recorder's image ids are pointer-sized on 32-bit.
+- **SHA-1** (metadata cache keys): a portable implementation (`Sources/Platform/sha1.cpp`), as there is
+  no CommonCrypto or OpenSSL.
+- **swiftDemangle** is not in the SDK: Compute uses the runtime's own demangler
+  (`SWIFT_INLINE_NAMESPACE=__runtime`, the namespace libswiftCore builds it in).
+- `syslog` becomes standard error; `uuid` has a header-only stand-in; no `execinfo`; `uint` → `unsigned`.
+- `SwiftCorelibsCoreFoundation` and `_GNU_SOURCE` apply to WASI as to Linux.
+
+## Behaviour that differs on WASI
+
+- Work sent to the main queue or a run-loop timer runs after the next frame a host renders, not on a
+  clock of its own. A headless host renders frames anyway; nothing in a single settled render waits
+  for it. Timers fire at the first frame after their deadline (wall clock).
+- `ProgressView(_: Foundation.Progress)` does not exist.
+- Geometry is `Float`: on wasm32 `CGFloat` is `Float` and `Int` is 32 bits (Foundation's choice for
+  32-bit targets). See the comparison below.
