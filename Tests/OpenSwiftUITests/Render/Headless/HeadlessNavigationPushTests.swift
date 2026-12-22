@@ -301,6 +301,38 @@ struct HeadlessNavigationPushTests {
         #expect(x("Root") == rootRest)
     }
 
+    /// The oracle's swipe lifted before the middle: how much of the way back the pushed level has gone
+    /// (from 104 of 402 points to 0), at each sampled frame, seconds from the fitted start of its motion
+    /// (motu's BackSwipeProbe, XCTest's finger lifted slowly at 0.26 of the width, capture 50921653622).
+    static let oracleGoBack: [(TimeInterval, CGFloat)] = [
+        (0.0308, 0.193), (0.0474, 0.369), (0.0641, 0.515), (0.0808, 0.627), (0.0974, 0.734), (0.1141, 0.806),
+        (0.1308, 0.863), (0.1474, 0.901), (0.1641, 0.931), (0.1808, 0.953),
+    ]
+
+    @Test
+    func aSwipeLiftedBeforeTheMiddleGoesBackAsTheOraclesDoes() throws {
+        let (r, x, rootRest) = try pushedStack()
+        edgeSwipe(r, to: 104, lift: false)
+        let left = try #require(x("Details"))
+        r.touch(.ended, id: 7, at: CGPoint(x: 104, y: 420))
+        var began = r.currentTime
+        while x("Details") == left, r.currentTime < 3 {
+            began = r.currentTime
+            _ = r.renderFrame(after: 0.004)
+        }
+        for (time, progress) in Self.oracleGoBack {
+            _ = r.renderFrame(after: began + time - r.currentTime)
+            let pushed = try #require(x("Details"))
+            let back = (left - pushed) / left
+            #expect(abs(back - progress) < 0.03, "back at \(time) s: \(back), the oracle's \(progress)")
+            let root = try #require(x("Root"))
+            #expect(abs(root - (rootRest - 0.3 * (390 - pushed))) < 1, "the level under at \(root)")
+        }
+        for _ in 0 ..< 60 { _ = r.renderFrame(after: 0.016) }
+        #expect(x("Details") == 0)
+        #expect(_HeadlessNavigation.back())
+    }
+
     @Test
     func aSwipeLiftedBeforeTheMiddleGoesBack() throws {
         let (r, x, rootRest) = try pushedStack()

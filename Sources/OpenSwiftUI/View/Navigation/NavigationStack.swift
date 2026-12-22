@@ -188,7 +188,7 @@ private struct BackSwipeEdge: View {
                         if fraction > 0.5 || velocity > 500 {
                             pop()
                         } else {
-                            withAnimation(NavigationPushed.slide) { swipe = 0 }
+                            withAnimation(NavigationPushed.goBack) { swipe = 0 }
                         }
                     }
             )
@@ -217,6 +217,14 @@ struct NavigationPushed: Identifiable {
     /// (motu's BackSwipeProbe, XCTest's finger, capture 50898057112), fit a response of 0.127 s and damping 1
     /// within 0.17 pt, whatever velocity it starts with; the push's 0.344 s spring misses by 16 pt.
     static let release = Animation.spring(response: 0.127, dampingFraction: 1)
+
+    /// How a back swipe lifted before the middle (and not flicked) goes back: the level returns to
+    /// where it was, the one under it covered again, on a critically damped spring slower than the
+    /// release's. The oracle's levels after an edge swipe lifted slowly at 0.26 of the width (motu's
+    /// BackSwipeProbe, XCTest's finger, capture 50921653622) fit a response of 0.236 s and damping 1
+    /// within 0.9 pt; the push's 0.344 s misses by 4.7 pt, the release's 0.127 s by 17.6 pt. The same
+    /// capture's swipe past the middle fit `release` again (response 0.125 to 0.131 s).
+    static let goBack = Animation.spring(response: 0.236, dampingFraction: 1)
 
     /// What to call when each pushed view is popped (a bound link's `isActive` set back to false).
     @MainActor
