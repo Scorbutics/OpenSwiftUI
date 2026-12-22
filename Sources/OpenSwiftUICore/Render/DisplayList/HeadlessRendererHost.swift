@@ -194,7 +194,8 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         let root = height == nil ? rootView : AnyView(HeadlessPresentationRoot(
             content: rootView,
             window: CGSize(width: width, height: height ?? 0),
-            topInset: safeArea.top
+            topInset: safeArea.top,
+            bottomInset: safeArea.bottom
         ))
         viewGraph.setRootView(root.modifier(HitTestBindingModifier()))
     }

@@ -6,7 +6,7 @@
 //  Status: WIP. A presented alert is drawn over the window as an iPhone's alert, and fades in and
 //  out as the oracle's does (PresentationLayers.swift). A full-screen cover is drawn over the
 //  window; a popover, in a regular width, under its source, and in a compact one as a page sheet; a
-//  confirmation dialog, in a regular width, as a popover, and in a compact one not yet. The
+//  confirmation dialog, in a regular width, as a popover, and in a compact one as an action sheet. The
 //  presentation modifiers that configure them compile and change nothing.
 //
 
@@ -410,7 +410,7 @@ extension View {
     }
 
     /// A confirmation dialog: in a regular width (an iPad) a popover under the view that presents
-    /// it (DialogPopoverLayer). In a compact width (an iPhone's action sheet) it is not drawn yet.
+    /// it (DialogPopoverLayer), in a compact width an iPhone's action sheet (ActionSheetLayer).
     /// Its title is drawn when `titleVisibility` is `.visible`, as an iPhone's or an iPad's hides it
     /// otherwise.
     nonisolated func dialog(
@@ -421,8 +421,11 @@ extension View {
         message: AnyView?
     ) -> some View {
         let title = titleVisibility == .visible ? title : nil
-        return presenting(.popover, isPresented: isPresented) { context in
-            guard context.isRegular, let actions else { return nil }
+        return presenting(.actionSheet, regularKind: .popover, isPresented: isPresented) { context in
+            guard let actions else { return nil }
+            guard context.isRegular else {
+                return AnyView(ActionSheetLayer(title: title, message: message, actions: actions, dismiss: context.dismiss))
+            }
             return AnyView(DialogPopoverLayer(
                 title: title, message: message, actions: actions, anchor: context.anchor, dismiss: context.dismiss
             ))
