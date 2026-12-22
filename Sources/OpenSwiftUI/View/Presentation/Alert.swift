@@ -4,9 +4,10 @@
 //
 //  Written from the public interface and documentation of SwiftUI (MIT).
 //  Status: WIP. A presented alert is drawn over the window as an iPhone's alert, and fades in and
-//  out as the oracle's does (PresentationLayers.swift). The confirmation dialog, popover and full
-//  screen cover modifiers, and the presentation modifiers that configure them, compile and leave
-//  the presenting view as it is: a presented one is not drawn yet.
+//  out as the oracle's does (PresentationLayers.swift). A full-screen cover is drawn over the
+//  window; a popover, in a regular width, under its source, and in a compact one as a page sheet; a
+//  confirmation dialog, in a regular width, as a popover, and in a compact one not yet. The
+//  presentation modifiers that configure them compile and change nothing.
 //
 
 public import Foundation
@@ -236,7 +237,10 @@ extension View {
         titleVisibility: Visibility = .automatic,
         @ViewBuilder actions: () -> A
     ) -> some View where A: View {
-        self
+        dialog(
+            title: Text(titleKey), titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: AnyView(actions()), message: nil
+        )
     }
 
     /// Presents a confirmation dialog when a given condition is true, using a string variable as a
@@ -247,7 +251,10 @@ extension View {
         titleVisibility: Visibility = .automatic,
         @ViewBuilder actions: () -> A
     ) -> some View where S: StringProtocol, A: View {
-        self
+        dialog(
+            title: Text(title), titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: AnyView(actions()), message: nil
+        )
     }
 
     /// Presents a confirmation dialog when a given condition is true, using a text view for the
@@ -258,7 +265,10 @@ extension View {
         titleVisibility: Visibility = .automatic,
         @ViewBuilder actions: () -> A
     ) -> some View where A: View {
-        self
+        dialog(
+            title: title, titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: AnyView(actions()), message: nil
+        )
     }
 
     /// Presents a confirmation dialog with a message when a given condition is true, using a
@@ -270,7 +280,10 @@ extension View {
         @ViewBuilder actions: () -> A,
         @ViewBuilder message: () -> M
     ) -> some View where A: View, M: View {
-        self
+        dialog(
+            title: Text(titleKey), titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: AnyView(actions()), message: AnyView(message())
+        )
     }
 
     /// Presents a confirmation dialog with a message when a given condition is true, using a string
@@ -282,7 +295,10 @@ extension View {
         @ViewBuilder actions: () -> A,
         @ViewBuilder message: () -> M
     ) -> some View where S: StringProtocol, A: View, M: View {
-        self
+        dialog(
+            title: Text(title), titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: AnyView(actions()), message: AnyView(message())
+        )
     }
 
     /// Presents a confirmation dialog with a message when a given condition is true, using a text
@@ -294,7 +310,10 @@ extension View {
         @ViewBuilder actions: () -> A,
         @ViewBuilder message: () -> M
     ) -> some View where A: View, M: View {
-        self
+        dialog(
+            title: title, titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: AnyView(actions()), message: AnyView(message())
+        )
     }
 
     /// Presents a confirmation dialog using data to produce the dialog's content and a localized
@@ -306,7 +325,10 @@ extension View {
         presenting data: T?,
         @ViewBuilder actions: (T) -> A
     ) -> some View where A: View {
-        self
+        dialog(
+            title: Text(titleKey), titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: data.map { AnyView(actions($0)) }, message: nil
+        )
     }
 
     /// Presents a confirmation dialog using data to produce the dialog's content and a string
@@ -318,7 +340,10 @@ extension View {
         presenting data: T?,
         @ViewBuilder actions: (T) -> A
     ) -> some View where S: StringProtocol, A: View {
-        self
+        dialog(
+            title: Text(title), titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: data.map { AnyView(actions($0)) }, message: nil
+        )
     }
 
     /// Presents a confirmation dialog using data to produce the dialog's content and a text view
@@ -330,7 +355,10 @@ extension View {
         presenting data: T?,
         @ViewBuilder actions: (T) -> A
     ) -> some View where A: View {
-        self
+        dialog(
+            title: title, titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: data.map { AnyView(actions($0)) }, message: nil
+        )
     }
 
     /// Presents a confirmation dialog with a message using data to produce the dialog's content and
@@ -343,7 +371,10 @@ extension View {
         @ViewBuilder actions: (T) -> A,
         @ViewBuilder message: (T) -> M
     ) -> some View where A: View, M: View {
-        self
+        dialog(
+            title: Text(titleKey), titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: data.map { AnyView(actions($0)) }, message: data.map { AnyView(message($0)) }
+        )
     }
 
     /// Presents a confirmation dialog with a message using data to produce the dialog's content and
@@ -356,7 +387,10 @@ extension View {
         @ViewBuilder actions: (T) -> A,
         @ViewBuilder message: (T) -> M
     ) -> some View where S: StringProtocol, A: View, M: View {
-        self
+        dialog(
+            title: Text(title), titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: data.map { AnyView(actions($0)) }, message: data.map { AnyView(message($0)) }
+        )
     }
 
     /// Presents a confirmation dialog with a message using data to produce the dialog's content and
@@ -369,7 +403,30 @@ extension View {
         @ViewBuilder actions: (T) -> A,
         @ViewBuilder message: (T) -> M
     ) -> some View where A: View, M: View {
-        self
+        dialog(
+            title: title, titleVisibility: titleVisibility, isPresented: isPresented,
+            actions: data.map { AnyView(actions($0)) }, message: data.map { AnyView(message($0)) }
+        )
+    }
+
+    /// A confirmation dialog: in a regular width (an iPad) a popover under the view that presents
+    /// it (DialogPopoverLayer). In a compact width (an iPhone's action sheet) it is not drawn yet.
+    /// Its title is drawn when `titleVisibility` is `.visible`, as an iPhone's or an iPad's hides it
+    /// otherwise.
+    nonisolated func dialog(
+        title: Text,
+        titleVisibility: Visibility,
+        isPresented: Binding<Bool>,
+        actions: AnyView?,
+        message: AnyView?
+    ) -> some View {
+        let title = titleVisibility == .visible ? title : nil
+        return presenting(.popover, isPresented: isPresented) { context in
+            guard context.isRegular, let actions else { return nil }
+            return AnyView(DialogPopoverLayer(
+                title: title, message: message, actions: actions, anchor: context.anchor, dismiss: context.dismiss
+            ))
+        }
     }
 }
 
@@ -398,7 +455,7 @@ extension View {
         arrowEdge: Edge? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View where Content: View {
-        self
+        popoverPresenting(isPresented: isPresented) { content() }
     }
 
     /// Presents a popover using the given item as a data source for the popover's content.
@@ -408,7 +465,23 @@ extension View {
         arrowEdge: Edge? = nil,
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View where Item: Identifiable, Content: View {
-        self
+        popoverPresenting(isPresented: presentedBinding(item)) { item.wrappedValue.map(content) }
+    }
+
+    /// A popover: in a regular width (an iPad) under the view that presents it, its arrow on the
+    /// middle of that view's bottom edge (the anchor and arrow edge are not applied yet); in a
+    /// compact width a page sheet, as UIKit adapts a popover there (the `popover` documentation).
+    nonisolated func popoverPresenting<Content: View>(
+        isPresented: Binding<Bool>,
+        content: @escaping () -> Content?
+    ) -> some View {
+        presenting(.sheet, regularKind: .popover, isPresented: isPresented) { context in
+            content().map { content in
+                context.isRegular
+                    ? AnyView(PopoverLayer(content: content, anchor: context.anchor, dismiss: context.dismiss))
+                    : AnyView(SheetLayer(content: content, dismiss: context.dismiss))
+            }
+        }
     }
 }
 
@@ -421,7 +494,9 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View where Content: View {
-        self
+        presenting(.cover, isPresented: isPresented, onDismiss: onDismiss) { dismiss in
+            AnyView(CoverLayer(content: content(), dismiss: dismiss))
+        }
     }
 
     /// Presents a modal view that covers as much of the screen as possible using the binding you
@@ -431,7 +506,9 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View where Item: Identifiable, Content: View {
-        self
+        presenting(.cover, isPresented: presentedBinding(item), onDismiss: onDismiss) { dismiss in
+            item.wrappedValue.map { AnyView(CoverLayer(content: content($0), dismiss: dismiss)) }
+        }
     }
 }
 

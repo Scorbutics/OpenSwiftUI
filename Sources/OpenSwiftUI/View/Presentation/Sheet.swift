@@ -2,8 +2,9 @@
 //  Sheet.swift
 //  OpenSwiftUI
 //
-//  Status: WIP. A presented sheet is drawn over the window as an iPhone's page sheet, and slides in
-//  and out as the oracle's does (PresentationLayers.swift); detents are not applied.
+//  Status: WIP. A presented sheet is drawn over the window as an iPhone's page sheet, or in a regular
+//  width as an iPad's form sheet, and slides in and out as the oracle's does (PresentationLayers.swift);
+//  detents are not applied.
 
 public import Foundation
 public import OpenSwiftUICore
@@ -18,8 +19,8 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View where Content: View {
-        presenting(.sheet, isPresented: isPresented, onDismiss: onDismiss) { dismiss in
-            AnyView(SheetLayer(content: content(), dismiss: dismiss))
+        presenting(.sheet, regularKind: .formSheet, isPresented: isPresented, onDismiss: onDismiss) { context in
+            AnyView(SheetLayer(content: content(), dismiss: context.dismiss, isForm: context.isRegular))
         }
     }
 
@@ -29,8 +30,10 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View where Item: Identifiable, Content: View {
-        presenting(.sheet, isPresented: presentedBinding(item), onDismiss: onDismiss) { dismiss in
-            item.wrappedValue.map { AnyView(SheetLayer(content: content($0), dismiss: dismiss)) }
+        presenting(.sheet, regularKind: .formSheet, isPresented: presentedBinding(item), onDismiss: onDismiss) { context in
+            item.wrappedValue.map {
+                AnyView(SheetLayer(content: content($0), dismiss: context.dismiss, isForm: context.isRegular))
+            }
         }
     }
 }

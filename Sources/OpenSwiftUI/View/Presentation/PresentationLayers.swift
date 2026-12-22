@@ -11,26 +11,58 @@
 import Foundation
 import OpenSwiftUICore
 
+/// What a presented layer is drawn with.
+struct PresentationContext {
+    /// How it dismisses itself.
+    var dismiss: DismissAction
+    /// Where the view that presents it is in the window: what a popover points at.
+    var anchor: CGRect
+    /// Whether the window is regular in width, as an iPad's: a sheet is a form sheet there, a
+    /// confirmation dialog a popover.
+    var isRegular: Bool
+}
+
 /// Presents a layer over the window while `isPresented` is true.
 struct PresentationModifier: ViewModifier {
     var kind: PresentedLayer.Kind
+    /// What it is in a regular width, when that differs.
+    var regularKind: PresentedLayer.Kind?
     var isPresented: Binding<Bool>
     var onDismiss: (() -> Void)?
-    /// The layer, given how it dismisses itself; nil when there is nothing to present.
-    var layer: (_ dismiss: DismissAction) -> AnyView?
+    /// The layer, given how it is drawn; nil when there is nothing to present.
+    var layer: (PresentationContext) -> AnyView?
 
     @State
     private var id = PresentationCounters.nextID()
 
+    /// Where the presenting view is in the window.
+    @State
+    private var anchor: CGRect = .zero
+
+    @Environment(\.horizontalSizeClass)
+    private var sizeClass
+
     func body(content: Content) -> some View {
         let binding = isPresented
         let dismiss = DismissAction { binding.wrappedValue = false }
+        let isRegular = sizeClass == .regular
+        let context = PresentationContext(dismiss: dismiss, anchor: anchor, isRegular: isRegular)
+        let shown = isRegular ? regularKind ?? kind : kind
         let presented = isPresented.wrappedValue
-            ? layer(dismiss).map {
-                PresentedLayer(id: id, kind: kind, version: PresentationCounters.nextVersion(), view: $0)
+            ? layer(context).map {
+                PresentedLayer(id: id, kind: shown, version: PresentationCounters.nextVersion(), view: $0, anchor: anchor)
             }
             : nil
         content
+            .background {
+                // Only what a popover points at is followed: a sheet's or an alert's presenter
+                // moving (scrolled) updates nothing.
+                if kind == .popover || regularKind == .popover {
+                    GeometryReader { proxy in
+                        Color.clear.onChange(of: proxy.frame(in: .global), initial: true) { _, frame in anchor = frame }
+                    }
+                }
+            }
             .transformPreference(PresentedLayersKey.self) { layers in
                 if let presented { layers.append(presented) }
             }
@@ -62,7 +94,21 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         layer: @escaping (DismissAction) -> AnyView?
     ) -> some View {
-        modifier(PresentationModifier(kind: kind, isPresented: isPresented, onDismiss: onDismiss, layer: layer))
+        modifier(PresentationModifier(kind: kind, isPresented: isPresented, onDismiss: onDismiss) { layer($0.dismiss) })
+    }
+
+    /// Presents a layer drawn from where the presenting view is and how wide the window is, as
+    /// `regularKind` in a regular width.
+    func presenting(
+        _ kind: PresentedLayer.Kind,
+        regularKind: PresentedLayer.Kind? = nil,
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        context layer: @escaping (PresentationContext) -> AnyView?
+    ) -> some View {
+        modifier(PresentationModifier(
+            kind: kind, regularKind: regularKind, isPresented: isPresented, onDismiss: onDismiss, layer: layer
+        ))
     }
 }
 
@@ -83,11 +129,36 @@ func presentedBinding<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
 struct SheetLayer<Content: View>: View {
     var content: Content
     var dismiss: DismissAction
+    /// In a regular width (an iPad): a form sheet, a card in the middle of the window, all its corners
+    /// rounded (PresentedLayer.formSheetSize).
+    var isForm = false
 
-    /// The sheet's top corner radius.
+    /// The sheet's corner radius (a form sheet's, all four: capture 50951040719).
     static var cornerRadius: CGFloat { 10 }
 
     var body: some View {
+        if isForm { formSheet } else { pageSheet }
+    }
+
+    private var formSheet: some View {
+        ZStack {
+            // The whole window is the sheet's: a touch on the dimmed presenter reaches nothing.
+            Color.clear
+                .contentShape(Rectangle())
+            content
+                .environment(\.dismiss, dismiss)
+                .environment(\.isPresented, true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: PresentedLayer.formSheetSize.width, height: PresentedLayer.formSheetSize.height)
+                .background(.background)
+                .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+        }
+        .ignoresSafeArea()
+    }
+
+    private var pageSheet: some View {
         ZStack(alignment: .top) {
             // The whole window is the sheet's: a touch over the receded presenter reaches nothing.
             Color.clear
@@ -105,6 +176,164 @@ struct SheetLayer<Content: View>: View {
             .padding(.top, PresentedLayer.sheetTopGap)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
+        }
+    }
+}
+
+// MARK: - Full-screen cover
+
+/// A full-screen cover: the whole window, on the system background (SheetMotionProbe on the iPad,
+/// capture 50951040719: the cover's hosting view at 0, 0, 834 × 1210, in no container of its own). Its
+/// content keeps the window's safe areas.
+struct CoverLayer<Content: View>: View {
+    var content: Content
+    var dismiss: DismissAction
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.background)
+                .ignoresSafeArea()
+            content
+                .environment(\.dismiss, dismiss)
+                .environment(\.isPresented, true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+// MARK: - Popover
+
+/// A popover as an iPad draws it: its content at its own size in a box of corner 13 under the view
+/// that presents it, centred on it, and an arrow from the box's top to the middle of that view's
+/// bottom edge (SheetMotionProbe on the iPad, capture 50951040719: under a text whose bottom edge is at
+/// 73, the popover view at 89, 73, 99 × 102 and its content 13 points lower, in views of corner 13 and
+/// a shape mask; the confirmation dialog's under its 834-point-wide presenter, 304 wide, centred at 417).
+/// A touch outside it dismisses it. The arrow's width is not measured (36 points here).
+struct PopoverLayer<Content: View>: View {
+    var content: Content
+    var anchor: CGRect
+    var dismiss: DismissAction
+
+    static var cornerRadius: CGFloat { 13 }
+    static var arrowWidth: CGFloat { 36 }
+
+    var body: some View {
+        let tip = CGPoint(x: anchor.midX, y: anchor.maxY)
+        let arrow = PresentedLayer.popoverArrowHeight
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                // A touch outside the popover dismisses it.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismiss() }
+                    .accessibilityHidden(true)
+                PopoverArrow()
+                    .fill(.background)
+                    .frame(width: Self.arrowWidth, height: arrow)
+                    .alignmentGuide(.leading) { _ in -(tip.x - Self.arrowWidth / 2) }
+                    .alignmentGuide(.top) { _ in -tip.y }
+                    .accessibilityHidden(true)
+                content
+                    .environment(\.dismiss, dismiss)
+                    .environment(\.isPresented, true)
+                    .fixedSize()
+                    .background(.background)
+                    .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
+                    // Centred on the tip, inside the window.
+                    .alignmentGuide(.leading) { box in
+                        -min(max(tip.x - box.width / 2, 0), max(proxy.size.width - box.width, 0))
+                    }
+                    .alignmentGuide(.top) { _ in -(tip.y + arrow) }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// A popover's arrow: a triangle from its bottom edge to the middle of its top.
+private struct PopoverArrow: Shape {
+    nonisolated func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - Confirmation dialog
+
+/// A confirmation dialog as an iPad draws it: a popover 304 points wide, its title (semibold) and
+/// message in the footnote font over its actions, each 57 points tall under a hairline, in the title 3
+/// font; its cancel action is not drawn, a touch outside dismissing it (SheetMotionProbe on the iPad,
+/// capture 50951040719: a 304 × 192 dialog, the title 14.5 points from its top, the message 6 under the
+/// title, the actions from 77; "Cancel" absent). The actions' colours are the tint and, destroying, red
+/// (UIAlertController's action styles), not measured.
+struct DialogPopoverLayer: View {
+    var title: Text?
+    var message: AnyView?
+    var actions: AnyView
+    var anchor: CGRect
+    var dismiss: DismissAction
+
+    static var width: CGFloat { 304 }
+
+    var body: some View {
+        PopoverLayer(content: list, anchor: anchor, dismiss: dismiss)
+    }
+
+    private var list: some View {
+        VStack(spacing: 0) {
+            if title != nil || message != nil {
+                VStack(spacing: 6) {
+                    if let title { title.font(.footnote.weight(.semibold)) }
+                    if let message { message.font(.footnote) }
+                }
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.top, 14.5)
+                .padding(.bottom, 24.5)
+                .frame(maxWidth: .infinity)
+            }
+            actions
+                .buttonStyle(DialogButtonStyle(dismiss: dismiss))
+                .environment(\.afterButtonAction, dismiss)
+        }
+        .frame(width: Self.width)
+    }
+}
+
+/// A dialog's action in a popover: under a hairline, 57 points tall; its cancel action not drawn.
+private struct DialogButtonStyle: PrimitiveButtonStyle {
+    var dismiss: DismissAction
+
+    func makeBody(configuration: Configuration) -> some View {
+        let role = configuration.role
+        if role != .cancel {
+            VStack(spacing: 0) {
+                AlertHairline(axis: .horizontal)
+                Button {
+                    configuration.trigger()
+                    dismiss()
+                } label: {
+                    configuration.label
+                        .font(.title3)
+                        .foregroundStyle(role == .destructive ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tint))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 57)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(AlertButtonLook())
+            }
         }
     }
 }

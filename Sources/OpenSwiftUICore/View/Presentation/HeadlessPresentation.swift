@@ -19,6 +19,14 @@ package struct PresentedLayer: Identifiable, Equatable {
         case sheet
         /// An alert: it fades in growing smaller (from 1.2 times its size) and fades out as it is.
         case alert
+        /// A form sheet, as an iPad (a regular width) presents a sheet: a card in the middle of the
+        /// window that slides up from the bottom edge over the dimmed presenter, which stays.
+        case formSheet
+        /// A full-screen cover: it slides up from the bottom edge by the window's height.
+        case cover
+        /// A popover (and an iPad's confirmation dialog): it grows from its arrow's tip, under the
+        /// view that presents it (`anchor`), and shrinks back to it.
+        case popover
     }
 
     /// Who presents it (each presenting modifier's own id), the same for as long as it is presented.
@@ -27,12 +35,15 @@ package struct PresentedLayer: Identifiable, Equatable {
     /// Changes each time the presenter draws it anew, so its content follows the presenter's state.
     package var version: Int
     package var view: AnyView
+    /// Where the view that presents it is in the window: what a popover points at.
+    package var anchor: CGRect
 
-    package init(id: Int, kind: Kind, version: Int, view: AnyView) {
+    package init(id: Int, kind: Kind, version: Int, view: AnyView, anchor: CGRect = .zero) {
         self.id = id
         self.kind = kind
         self.version = version
         self.view = view
+        self.anchor = anchor
     }
 
     package static func == (lhs: PresentedLayer, rhs: PresentedLayer) -> Bool {
@@ -54,6 +65,29 @@ package struct PresentedLayer: Identifiable, Equatable {
     package static let sheetTopGap: CGFloat = 10
 
     package static let alertAnimation = Animation.spring(response: 2 * .pi / (522.35).squareRoot(), dampingFraction: 1)
+
+    /// An iPad's form sheet: 580 × 640 points in the middle of an 834 × 1210 window, all four corners
+    /// rounded to 10, continuous (SheetMotionProbe on the iPad Pro 11-inch, capture 50951040719: its
+    /// view at 127, 285, 580 × 640, in four clipping views of corner 10), over the window dimmed by black
+    /// at 20 % (the dimming layer's background, animated from clear on the sheet's spring).
+    package static let formSheetSize = CGSize(width: 580, height: 640)
+    package static let formSheetDimming: Double = 0.2
+
+    /// How a popover comes and goes: its layers grow from scale 0.01 at its arrow's tip, and fade in,
+    /// on a spring of stiffness 331.90, damping 29.15 and mass 1 (a response of 2π/√331.90 = 0.345 s,
+    /// damping ratio 0.80); they shrink back to it and fade out on stiffness 283.97 and damping 28.65
+    /// (0.373 s, 0.85) (SheetMotionProbe on the iPad, capture 50951040719: the popover's and the iPad
+    /// confirmation dialog's animations).
+    package static let popoverIn = Animation.spring(
+        response: 2 * .pi / (331.90).squareRoot(), dampingFraction: 29.15 / (2 * (331.90).squareRoot()))
+    package static let popoverOut = Animation.spring(
+        response: 2 * .pi / (283.97).squareRoot(), dampingFraction: 28.65 / (2 * (283.97).squareRoot()))
+    /// How far a popover's arrow reaches out of its box: the box's top 13 points under the tip (the
+    /// oracle's popover view begins at the tip, its content and corner 13 points lower).
+    package static let popoverArrowHeight: CGFloat = 13
+
+    /// Where a popover's arrow points: the middle of its anchor's bottom edge.
+    package var arrowTip: CGPoint { CGPoint(x: anchor.midX, y: anchor.maxY) }
 }
 
 /// What the views under the root present, in the order they are in the hierarchy.
@@ -136,9 +170,15 @@ package struct HeadlessPresentationRoot: View {
                     .ignoresSafeArea()
                     .transition(.opacity)
             }
+            // Under a form sheet the presenter stays, dimmed.
+            if layers.contains(where: { $0.kind == .formSheet }) {
+                Color.black.opacity(PresentedLayer.formSheetDimming)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+            }
             ForEach(layers) { layer in
                 layer.view
-                    .transition(transition(layer.kind))
+                    .transition(transition(layer))
                     .zIndex(1)
             }
         }
@@ -151,9 +191,14 @@ package struct HeadlessPresentationRoot: View {
                 layers = presented
             } else {
                 // UIKit animates a presentation whatever transaction presented it.
-                let animation = moving.contains { $0.kind == .sheet }
-                    ? PresentedLayer.sheetAnimation
-                    : PresentedLayer.alertAnimation
+                let animation: Animation
+                if moving.contains(where: { [.sheet, .formSheet, .cover].contains($0.kind) }) {
+                    animation = PresentedLayer.sheetAnimation
+                } else if moving.contains(where: { $0.kind == .popover }) {
+                    animation = added.isEmpty ? PresentedLayer.popoverOut : PresentedLayer.popoverIn
+                } else {
+                    animation = PresentedLayer.alertAnimation
+                }
                 withAnimation(animation) { layers = presented }
             }
         }
@@ -161,14 +206,27 @@ package struct HeadlessPresentationRoot: View {
         .transformPreference(PresenterFrameKey.self) { $0 = .zero }
     }
 
-    private func transition(_ kind: PresentedLayer.Kind) -> AnyTransition {
-        switch kind {
+    private func transition(_ layer: PresentedLayer) -> AnyTransition {
+        switch layer.kind {
         case .sheet:
             // Down by the sheet's own height: its top from the window's bottom edge.
             let height = window.height - (topInset + PresentedLayer.sheetTopGap)
             return .modifier(active: SheetSlide(offset: height), identity: SheetSlide(offset: 0))
+        case .formSheet:
+            // Its top from the window's bottom edge (the oracle: from 925 below where it rests, at 285
+            // in a 1210-point window).
+            let top = (window.height - PresentedLayer.formSheetSize.height) / 2
+            return .modifier(active: SheetSlide(offset: window.height - top), identity: SheetSlide(offset: 0))
+        case .cover:
+            // The oracle's cover: from {0, 1210} in a 1210-point window.
+            return .modifier(active: SheetSlide(offset: window.height), identity: SheetSlide(offset: 0))
         case .alert:
             return .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.2)), removal: .opacity)
+        case .popover:
+            let tip = layer.arrowTip
+            return AnyTransition
+                .modifier(active: PopoverGrowth(scale: 0.01, tip: tip), identity: PopoverGrowth(scale: 1, tip: tip))
+                .combined(with: .opacity)
         }
     }
 }
@@ -190,6 +248,25 @@ private struct PresenterFrameKey: PreferenceKey {
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
         let next = nextValue()
         if next != .zero { value = next }
+    }
+}
+
+/// A popover scaled about its arrow's tip (in the window, where its layer is drawn).
+private struct PopoverGrowth: GeometryEffect {
+    var scale: CGFloat
+    var tip: CGPoint
+
+    var animatableData: CGFloat {
+        get { scale }
+        set { scale = newValue }
+    }
+
+    nonisolated func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(
+            CGAffineTransform(translationX: tip.x, y: tip.y)
+                .scaledBy(x: scale, y: scale)
+                .translatedBy(x: -tip.x, y: -tip.y)
+        )
     }
 }
 

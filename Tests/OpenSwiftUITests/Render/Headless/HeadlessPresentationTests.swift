@@ -51,7 +51,9 @@ struct HeadlessPresentationTests {
     /// An iPhone 17's window, as the oracle's motion probes ran in: 402 × 874, safe areas 62 and 34.
     private func renderer<V: View>(_ view: V) -> _HeadlessRenderer {
         let renderer = _HeadlessRenderer(
-            rootView: AnyView(view),
+            // As motu's renderer gives an iPhone's app root its size classes (the environment's
+            // default is regular, an iPad's).
+            rootView: AnyView(view.environment(\.horizontalSizeClass, .compact)),
             width: 402,
             height: 874,
             scale: 1,
