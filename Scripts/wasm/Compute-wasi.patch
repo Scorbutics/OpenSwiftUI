@@ -1,5 +1,5 @@
 diff --git a/Package.swift b/Package.swift
-index 1d0c059..0896d7a 100644
+index 1d0c059..cf1dd05 100644
 --- a/Package.swift
 +++ b/Package.swift
 @@ -25,7 +25,7 @@ let package = Package(
@@ -20,7 +20,7 @@ index 1d0c059..0896d7a 100644
              ]
          ),
          .testTarget(
-@@ -100,12 +100,13 @@ let package = Package(
+@@ -100,12 +100,16 @@ let package = Package(
                  "Platform",
                  "Utilities",
                  "ComputeCxxSwiftSupport",
@@ -33,10 +33,13 @@ index 1d0c059..0896d7a 100644
 -                .define("_GNU_SOURCE", .when(platforms: [.linux])),
 +                .define("_GNU_SOURCE", .when(platforms: [.linux, .wasi])),
 +                .define("SWIFT_INLINE_NAMESPACE", to: "__runtime", .when(platforms: [.wasi])),
++                // No exceptions on wasm32-wasi without the exception-handling proposal: libc++'s
++                // throws become aborts. Compute does not catch any.
++                .unsafeFlags(["-fno-exceptions"], .when(platforms: [.wasi])),
                  .unsafeFlags([
                      "-static",
                      "-DCOMPILED_WITH_SWIFT",
-@@ -116,7 +117,9 @@ let package = Package(
+@@ -116,7 +120,9 @@ let package = Package(
                  ]),
              ],
              linkerSettings: [
@@ -47,6 +50,19 @@ index 1d0c059..0896d7a 100644
              ]
          ),
          .target(name: "ComputeCxxSwiftSupport"),
+diff --git a/Sources/ComputeCxx/Closure/IAGClosure.cpp b/Sources/ComputeCxx/Closure/IAGClosure.cpp
+index a3cabf4..0acede7 100644
+--- a/Sources/ComputeCxx/Closure/IAGClosure.cpp
++++ b/Sources/ComputeCxx/Closure/IAGClosure.cpp
+@@ -2,7 +2,7 @@
+ 
+ #include "Swift/HeapObject.h"
+ 
+-IAGClosureStorage IAGRetainClosure(const void *thunk, const void *_Nullable context) {
++IAG_SILGEN_CC IAGClosureStorage IAGRetainClosure(const void *thunk, const void *_Nullable context) {
+     const void *retained_context = context ? IAG::swift::retain(context) : nullptr;
+     return IAGClosureStorage((void *)thunk, retained_context);
+ }
 diff --git a/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp b/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp
 index 8666b66..8e58ff5 100644
 --- a/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp
@@ -266,6 +282,91 @@ index a227209..7010278 100644
  
      // Trace
      vector<Trace *, 0, uint32_t> _traces;
+diff --git a/Sources/ComputeCxx/Graph/IAGGraph.cpp b/Sources/ComputeCxx/Graph/IAGGraph.cpp
+index e56d067..d23279e 100644
+--- a/Sources/ComputeCxx/Graph/IAGGraph.cpp
++++ b/Sources/ComputeCxx/Graph/IAGGraph.cpp
+@@ -151,7 +151,7 @@ uint64_t IAGGraphGetCounter(IAGGraphRef graph, IAGGraphCounterQueryType query) {
+ 
+ #pragma mark - Main handler
+ 
+-void IAGGraphWithMainThreadHandler(IAGGraphRef graph,
++IAG_SILGEN_CC void IAGGraphWithMainThreadHandler(IAGGraphRef graph,
+                                    void (*body)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                                    const void *body_context, IAGGraphMainThreadHandler main_thread_handler,
+                                    const void *main_thread_handler_context) {
+@@ -174,7 +174,7 @@ void IAGGraphEndDeferringSubgraphInvalidation(IAGGraphRef graph, bool was_deferr
+ 
+ #pragma mark - Attribute types
+ 
+-IAGAttributeTypeIndex IAGGraphInternAttributeType(
++IAG_SILGEN_CC IAGAttributeTypeIndex IAGGraphInternAttributeType(
+     IAGUnownedGraphContextRef unowned_graph, IAGTypeID type,
+     const IAGAttributeType *(*make_attribute_type)(const void *context IAG_SWIFT_CONTEXT)IAG_SWIFT_CC(swift),
+     const void *make_attribute_type_context) {
+@@ -411,7 +411,7 @@ void IAGGraphSetIndirectDependency(IAGAttribute attribute, IAGAttribute dependen
+ 
+ #pragma mark - Search
+ 
+-bool IAGGraphSearch(IAGAttribute attribute, IAGSearchOptions options,
++IAG_SILGEN_CC bool IAGGraphSearch(IAGAttribute attribute, IAGSearchOptions options,
+                     bool (*predicate)(IAGAttribute attribute, const void *context IAG_SWIFT_CONTEXT)
+                         IAG_SWIFT_CC(swift),
+                     const void *predicate_context) {
+@@ -429,7 +429,7 @@ bool IAGGraphSearch(IAGAttribute attribute, IAGSearchOptions options,
+ 
+ #pragma mark - Body
+ 
+-void IAGGraphMutateAttribute(IAGAttribute attribute, IAGTypeID type, bool invalidating,
++IAG_SILGEN_CC void IAGGraphMutateAttribute(IAGAttribute attribute, IAGTypeID type, bool invalidating,
+                              void (*modify)(void *body, const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                              const void *modify_context) {
+     auto attribute_id = IAG::AttributeID(attribute);
+@@ -630,7 +630,7 @@ void IAGGraphInvalidateAllValues(IAGGraphRef graph) {
+     graph_context->graph().value_mark_all();
+ }
+ 
+-void IAGGraphSetInvalidationCallback(IAGGraphRef graph,
++IAG_SILGEN_CC void IAGGraphSetInvalidationCallback(IAGGraphRef graph,
+                                      void (*callback)(IAGAttribute, const void *context IAG_SWIFT_CONTEXT)
+                                          IAG_SWIFT_CC(swift),
+                                      const void *callback_context) {
+@@ -684,7 +684,7 @@ void *read_cached_attribute(size_t hash, const IAG::swift::metadata &metadata, c
+ 
+ } // namespace
+ 
+-void *IAGGraphReadCachedAttribute(size_t hash, IAGTypeID type, const void *body, IAGTypeID value_type,
++IAG_SILGEN_CC void *IAGGraphReadCachedAttribute(size_t hash, IAGTypeID type, const void *body, IAGTypeID value_type,
+                                   IAGCachedValueOptions options, IAGAttribute owner, bool *_Nullable changed_out,
+                                   uint32_t (*closure)(IAGUnownedGraphContextRef graph_context,
+                                                       const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+@@ -792,7 +792,7 @@ void IAGGraphSetNeedsUpdate(IAGGraphRef graph) {
+     graph_context->set_needs_update();
+ }
+ 
+-void IAGGraphWithUpdate(IAGAttribute attribute, void (*body)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
++IAG_SILGEN_CC void IAGGraphWithUpdate(IAGAttribute attribute, void (*body)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                         const void *body_context) {
+     auto attribute_id = IAG::AttributeID(attribute);
+     if (!attribute_id || attribute_id.is_nil()) {
+@@ -820,7 +820,7 @@ void IAGGraphWithoutUpdate(void (*body)(const void *context IAG_SWIFT_CONTEXT) I
+     IAG::Graph::without_update(IAG::ClosureFunctionVV<void>(body, body_context));
+ }
+ 
+-void IAGGraphSetUpdateCallback(IAGGraphRef graph,
++IAG_SILGEN_CC void IAGGraphSetUpdateCallback(IAGGraphRef graph,
+                                void (*callback)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                                const void *callback_context) {
+     auto graph_context = IAG::Graph::Context::from_cf(graph);
+@@ -884,7 +884,7 @@ void *IAGGraphGetOutputValue(IAGTypeID type) {
+     return graph->output_value_ref(frame.attribute, *metadata);
+ }
+ 
+-void IAGGraphSetOutputValue(const void *value, IAGTypeID type) {
++IAG_SILGEN_CC void IAGGraphSetOutputValue(const void *value, IAGTypeID type) {
+     auto update_ptr = IAG::Graph::current_update();
+     if (update_ptr.tag() != 0 || update_ptr.get() == nullptr) {
+         IAG::precondition_failure("no attribute updating");
 diff --git a/Sources/ComputeCxx/Graph/TraceRecorder.cpp b/Sources/ComputeCxx/Graph/TraceRecorder.cpp
 index dce5329..1877df9 100644
 --- a/Sources/ComputeCxx/Graph/TraceRecorder.cpp
@@ -338,6 +439,28 @@ index aa40cb2..dbfb95c 100644
  
  } // namespace IAG
  
+diff --git a/Sources/ComputeCxx/Subgraph/IAGSubgraph.cpp b/Sources/ComputeCxx/Subgraph/IAGSubgraph.cpp
+index ad57db3..eb6a3c8 100644
+--- a/Sources/ComputeCxx/Subgraph/IAGSubgraph.cpp
++++ b/Sources/ComputeCxx/Subgraph/IAGSubgraph.cpp
+@@ -144,7 +144,7 @@ void IAGSubgraphSetIndex(IAGSubgraphRef subgraph, uint32_t index) {
+ 
+ #pragma mark - Observers
+ 
+-IAGUniqueID IAGSubgraphAddObserver(IAGSubgraphRef subgraph,
++IAG_SILGEN_CC IAGUniqueID IAGSubgraphAddObserver(IAGSubgraphRef subgraph,
+                                    void (*observer)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                                    const void *observer_context) {
+     if (IAG::Subgraph::from_cf(subgraph) == nullptr) {
+@@ -282,7 +282,7 @@ IAGSubgraphRef IAGGraphGetAttributeSubgraph2(IAGAttribute attribute) {
+     return subgraph->to_cf();
+ }
+ 
+-void IAGSubgraphApply(IAGSubgraphRef subgraph, uint32_t options,
++IAG_SILGEN_CC void IAGSubgraphApply(IAGSubgraphRef subgraph, uint32_t options,
+                       void (*body)(IAGAttribute, const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                       const void *body_context) {
+     if (IAG::Subgraph::from_cf(subgraph) == nullptr) {
 diff --git a/Sources/ComputeCxx/Subgraph/NodeCache.h b/Sources/ComputeCxx/Subgraph/NodeCache.h
 index a1b4457..4347d89 100644
 --- a/Sources/ComputeCxx/Subgraph/NodeCache.h
@@ -362,6 +485,250 @@ index a1b4457..4347d89 100644
      struct ItemKey {
          uint64_t hash_and_age; // age bits are ignored
          data::ptr<Type> type;
+diff --git a/Sources/ComputeCxx/Swift/IAGTuple.cpp b/Sources/ComputeCxx/Swift/IAGTuple.cpp
+index 560b08b..899e786 100644
+--- a/Sources/ComputeCxx/Swift/IAGTuple.cpp
++++ b/Sources/ComputeCxx/Swift/IAGTuple.cpp
+@@ -189,7 +189,7 @@ void IAGTupleDestroyElement(IAGTupleType tuple_type, void *tuple_value, size_t i
+     element.Type->vw_destroy(element.findIn(reinterpret_cast<::swift::OpaqueValue *>(tuple_value)));
+ }
+ 
+-void IAGTupleWithBuffer(IAGTupleType tuple_type, size_t count,
++IAG_SILGEN_CC void IAGTupleWithBuffer(IAGTupleType tuple_type, size_t count,
+                         void (*function)(const IAGUnsafeMutableTuple mutable_tuple, void *context IAG_SWIFT_CONTEXT)
+                             IAG_SWIFT_CC(swift),
+                         void *context) {
+diff --git a/Sources/ComputeCxx/Swift/IAGType.cpp b/Sources/ComputeCxx/Swift/IAGType.cpp
+index 7d7137e..3290614 100644
+--- a/Sources/ComputeCxx/Swift/IAGType.cpp
++++ b/Sources/ComputeCxx/Swift/IAGType.cpp
+@@ -84,7 +84,7 @@ const char *IAGTypeNominalDescriptorName(IAGTypeID typeID) {
+     return nominal_descriptor->name();
+ }
+ 
+-void IAGTypeApplyFields(IAGTypeID typeID,
++IAG_SILGEN_CC void IAGTypeApplyFields(IAGTypeID typeID,
+                         void (*apply)(const char *field_name, size_t field_offset, IAGTypeID field_type,
+                                       const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                         const void *apply_context) {
+@@ -119,7 +119,7 @@ void IAGTypeApplyFields(IAGTypeID typeID,
+     type->visit(visitor);
+ }
+ 
+-bool IAGTypeApplyFields2(IAGTypeID typeID, IAGTypeApplyOptions options,
++IAG_SILGEN_CC bool IAGTypeApplyFields2(IAGTypeID typeID, IAGTypeApplyOptions options,
+                          bool (*apply)(const char *field_name, size_t field_offset, IAGTypeID field_type,
+                                        const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                          const void *apply_context) {
+@@ -190,7 +190,7 @@ bool IAGTypeApplyFields2(IAGTypeID typeID, IAGTypeApplyOptions options,
+     }
+ }
+ 
+-bool IAGTypeApplyEnumData(IAGTypeID typeID, void *value,
++IAG_SILGEN_CC bool IAGTypeApplyEnumData(IAGTypeID typeID, void *value,
+                           void (*body)(uint32_t tag, IAGTypeID field_type, const void *field_value,
+                                        void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                           void *context) {
+@@ -234,7 +234,7 @@ bool IAGTypeApplyEnumData(IAGTypeID typeID, void *value,
+     return false;
+ }
+ 
+-bool IAGTypeApplyMutableEnumData(IAGTypeID typeID, void *value,
++IAG_SILGEN_CC bool IAGTypeApplyMutableEnumData(IAGTypeID typeID, void *value,
+                                  void (*body)(uint32_t tag, IAGTypeID field_type, void *field_value,
+                                               void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                                  void *context) {
+diff --git a/Sources/ComputeCxx/include/ComputeCxx/IAGBase.h b/Sources/ComputeCxx/include/ComputeCxx/IAGBase.h
+index 7316bb1..c6e12e2 100644
+--- a/Sources/ComputeCxx/include/ComputeCxx/IAGBase.h
++++ b/Sources/ComputeCxx/include/ComputeCxx/IAGBase.h
+@@ -227,6 +227,16 @@
+ #define IAG_SWIFT_INDIRECT_RESULT
+ #endif
+ 
++// The functions the Swift module declares with @_silgen_name, which Swift calls with its own
++// calling convention. Elsewhere it passes their parameters as C does; on WebAssembly a Swift
++// function also takes swiftself and swifterror, and a call through a mismatched signature traps,
++// so there they are defined with the Swift calling convention.
++#if defined(__wasm__)
++#define IAG_SILGEN_CC IAG_SWIFT_CC(swift)
++#else
++#define IAG_SILGEN_CC
++#endif
++
+ #if __has_attribute(swift_attr)
+ #define IAG_SWIFT_SHARED_REFERENCE(_retain, _release)                                                                  \
+     __attribute__((swift_attr("import_reference"))) __attribute__((swift_attr(_IAG_STRINGIFY(retain : _retain))))      \
+diff --git a/Sources/ComputeCxx/include/ComputeCxx/IAGClosure.h b/Sources/ComputeCxx/include/ComputeCxx/IAGClosure.h
+index adf8d04..17147a2 100644
+--- a/Sources/ComputeCxx/include/ComputeCxx/IAGClosure.h
++++ b/Sources/ComputeCxx/include/ComputeCxx/IAGClosure.h
+@@ -13,7 +13,7 @@ typedef struct IAG_SWIFT_NAME(_IAGClosureStorage) IAGClosureStorage {
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-IAGClosureStorage IAGRetainClosure(const void *thunk, const void *_Nullable context);
++IAG_SILGEN_CC IAGClosureStorage IAGRetainClosure(const void *thunk, const void *_Nullable context);
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+diff --git a/Sources/ComputeCxx/include/ComputeCxx/IAGGraph.h b/Sources/ComputeCxx/include/ComputeCxx/IAGGraph.h
+index fdf4588..c9cc814 100644
+--- a/Sources/ComputeCxx/include/ComputeCxx/IAGGraph.h
++++ b/Sources/ComputeCxx/include/ComputeCxx/IAGGraph.h
+@@ -86,7 +86,7 @@ typedef void (*IAGGraphMainThreadHandler)(void (*trampoline_thunk)(const void *t
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-void IAGGraphWithMainThreadHandler(IAGGraphRef graph,
++IAG_SILGEN_CC void IAGGraphWithMainThreadHandler(IAGGraphRef graph,
+                                    void (*body)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                                    const void *body_context, IAGGraphMainThreadHandler main_thread_handler,
+                                    const void *main_thread_handler_context);
+@@ -107,7 +107,7 @@ void IAGGraphEndDeferringSubgraphInvalidation(IAGGraphRef graph, bool was_deferr
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-IAGAttributeTypeIndex IAGGraphInternAttributeType(
++IAG_SILGEN_CC IAGAttributeTypeIndex IAGGraphInternAttributeType(
+     IAGUnownedGraphContextRef graph, IAGTypeID type,
+     const IAGAttributeType *_Nonnull (*_Nonnull make_attribute_type)(const void *_Nullable context IAG_SWIFT_CONTEXT)
+         IAG_SWIFT_CC(swift),
+@@ -191,7 +191,7 @@ void IAGGraphSetIndirectDependency(IAGAttribute attribute, IAGAttribute dependen
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-bool IAGGraphSearch(IAGAttribute attribute, IAGSearchOptions options,
++IAG_SILGEN_CC bool IAGGraphSearch(IAGAttribute attribute, IAGSearchOptions options,
+                     bool (*predicate)(IAGAttribute attribute, const void *context IAG_SWIFT_CONTEXT)
+                         IAG_SWIFT_CC(swift),
+                     const void *predicate_context);
+@@ -200,7 +200,7 @@ bool IAGGraphSearch(IAGAttribute attribute, IAGSearchOptions options,
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-void IAGGraphMutateAttribute(IAGAttribute attribute, IAGTypeID type, bool invalidating,
++IAG_SILGEN_CC void IAGGraphMutateAttribute(IAGAttribute attribute, IAGTypeID type, bool invalidating,
+                              void (*modify)(void *body, const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                              const void *modify_context);
+ 
+@@ -259,7 +259,7 @@ void IAGGraphInvalidateAllValues(IAGGraphRef graph) IAG_SWIFT_NAME(Graph.invalid
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-void IAGGraphSetInvalidationCallback(IAGGraphRef graph,
++IAG_SILGEN_CC void IAGGraphSetInvalidationCallback(IAGGraphRef graph,
+                                      void (*callback)(IAGAttribute, const void *context IAG_SWIFT_CONTEXT)
+                                          IAG_SWIFT_CC(swift),
+                                      const void *callback_context);
+@@ -268,7 +268,7 @@ void IAGGraphSetInvalidationCallback(IAGGraphRef graph,
+ 
+ CF_EXPORT
+ CF_REFINED_FOR_SWIFT
+-void *IAGGraphReadCachedAttribute(size_t hash, IAGTypeID type, const void *body, IAGTypeID value_type,
++IAG_SILGEN_CC void *IAGGraphReadCachedAttribute(size_t hash, IAGTypeID type, const void *body, IAGTypeID value_type,
+                                   IAGCachedValueOptions options, IAGAttribute owner, bool *_Nullable changed_out,
+                                   uint32_t (*closure)(IAGUnownedGraphContextRef graph_context,
+                                                       const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+@@ -327,7 +327,7 @@ void IAGGraphSetNeedsUpdate(IAGGraphRef graph) IAG_SWIFT_NAME(Graph.setNeedsUpda
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-void IAGGraphWithUpdate(IAGAttribute attribute, void (*body)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
++IAG_SILGEN_CC void IAGGraphWithUpdate(IAGAttribute attribute, void (*body)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                         const void *body_context);
+ 
+ IAG_EXPORT
+@@ -337,7 +337,7 @@ void IAGGraphWithoutUpdate(void (*body)(const void *context IAG_SWIFT_CONTEXT) I
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-void IAGGraphSetUpdateCallback(IAGGraphRef graph,
++IAG_SILGEN_CC void IAGGraphSetUpdateCallback(IAGGraphRef graph,
+                                void (*callback)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                                const void *callback_context);
+ 
+@@ -359,7 +359,7 @@ void *_Nullable IAGGraphGetOutputValue(IAGTypeID type);
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-void IAGGraphSetOutputValue(const void *value, IAGTypeID type);
++IAG_SILGEN_CC void IAGGraphSetOutputValue(const void *value, IAGTypeID type);
+ 
+ // MARK: Description
+ 
+diff --git a/Sources/ComputeCxx/include/ComputeCxx/IAGSubgraph.h b/Sources/ComputeCxx/include/ComputeCxx/IAGSubgraph.h
+index 05443de..49ba8ae 100644
+--- a/Sources/ComputeCxx/include/ComputeCxx/IAGSubgraph.h
++++ b/Sources/ComputeCxx/include/ComputeCxx/IAGSubgraph.h
+@@ -70,7 +70,7 @@ void IAGSubgraphSetIndex(IAGSubgraphRef subgraph, uint32_t index) IAG_SWIFT_NAME
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-IAGUniqueID IAGSubgraphAddObserver(IAGSubgraphRef subgraph,
++IAG_SILGEN_CC IAGUniqueID IAGSubgraphAddObserver(IAGSubgraphRef subgraph,
+                                    void (*observer)(const void *_Nullable context IAG_SWIFT_CONTEXT)
+                                        IAG_SWIFT_CC(swift),
+                                    const void *_Nullable observer_context);
+@@ -141,7 +141,7 @@ IAGSubgraphRef _Nullable IAGGraphGetAttributeSubgraph2(IAGAttribute attribute)
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-void IAGSubgraphApply(IAGSubgraphRef subgraph, uint32_t options,
++IAG_SILGEN_CC void IAGSubgraphApply(IAGSubgraphRef subgraph, uint32_t options,
+                       void (*body)(IAGAttribute, const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                       const void *body_context);
+ 
+diff --git a/Sources/ComputeCxx/include/ComputeCxx/IAGTuple.h b/Sources/ComputeCxx/include/ComputeCxx/IAGTuple.h
+index 2fa9862..54c0ccd 100644
+--- a/Sources/ComputeCxx/include/ComputeCxx/IAGTuple.h
++++ b/Sources/ComputeCxx/include/ComputeCxx/IAGTuple.h
+@@ -78,7 +78,7 @@ void IAGTupleDestroyElement(IAGTupleType tuple_type, void *tuple_value, size_t i
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-void IAGTupleWithBuffer(IAGTupleType tuple_type, size_t count,
++IAG_SILGEN_CC void IAGTupleWithBuffer(IAGTupleType tuple_type, size_t count,
+                         void (*function)(const IAGUnsafeMutableTuple mutable_tuple, void *context IAG_SWIFT_CONTEXT)
+                             IAG_SWIFT_CC(swift),
+                         void *context);
+diff --git a/Sources/ComputeCxx/include/ComputeCxx/IAGType.h b/Sources/ComputeCxx/include/ComputeCxx/IAGType.h
+index cc8b7b9..3e7bff0 100644
+--- a/Sources/ComputeCxx/include/ComputeCxx/IAGType.h
++++ b/Sources/ComputeCxx/include/ComputeCxx/IAGType.h
+@@ -78,28 +78,28 @@ typedef IAG_OPTIONS(uint32_t, IAGTypeApplyOptions){
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-void IAGTypeApplyFields(IAGTypeID typeID,
++IAG_SILGEN_CC void IAGTypeApplyFields(IAGTypeID typeID,
+                         void (*apply)(const char *field_name, size_t field_offset, IAGTypeID field_type,
+                                       const void *_Nullable context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                         const void *apply_context);
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-bool IAGTypeApplyFields2(IAGTypeID typeID, IAGTypeApplyOptions options,
++IAG_SILGEN_CC bool IAGTypeApplyFields2(IAGTypeID typeID, IAGTypeApplyOptions options,
+                          bool (*_Nonnull apply)(const char *field_name, size_t field_offset, IAGTypeID field_type,
+                                                 const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                          const void *apply_context);
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-bool IAGTypeApplyEnumData(IAGTypeID typeID, void *value,
++IAG_SILGEN_CC bool IAGTypeApplyEnumData(IAGTypeID typeID, void *value,
+                           void (*body)(uint32_t tag, IAGTypeID field_type, const void *field_value,
+                                        void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                           void *context);
+ 
+ IAG_EXPORT
+ IAG_REFINED_FOR_SWIFT
+-bool IAGTypeApplyMutableEnumData(IAGTypeID typeID, void *value,
++IAG_SILGEN_CC bool IAGTypeApplyMutableEnumData(IAGTypeID typeID, void *value,
+                                  void (*body)(uint32_t tag, IAGTypeID field_type, void *field_value,
+                                               void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
+                                  void *context);
 diff --git a/Sources/Platform/include/platform/log.h b/Sources/Platform/include/platform/log.h
 index 0ff4b6b..fa6608e 100644
 --- a/Sources/Platform/include/platform/log.h
@@ -451,7 +818,7 @@ index 0000000..b49e304
 +
 +#endif
 diff --git a/Sources/Platform/log.c b/Sources/Platform/log.c
-index 6f1bac1..d716ff3 100644
+index 6f1bac1..6b111ab 100644
 --- a/Sources/Platform/log.c
 +++ b/Sources/Platform/log.c
 @@ -2,7 +2,7 @@
@@ -463,7 +830,7 @@ index 6f1bac1..d716ff3 100644
  #include <string.h>
  #include <stdarg.h>
  #include <stdio.h>
-@@ -48,6 +48,13 @@ void _platform_log_impl(platform_log_t log, platform_log_type_t type, const char
+@@ -48,6 +48,11 @@ void _platform_log_impl(platform_log_t log, platform_log_type_t type, const char
      va_end(args);
      
      if (message) {
@@ -471,12 +838,18 @@ index 6f1bac1..d716ff3 100644
 +        // No syslog on WebAssembly: standard error.
 +        const char *level = type >= PLATFORM_LOG_TYPE_FAULT ? "fault" : type >= PLATFORM_LOG_TYPE_ERROR ? "error" : "info";
 +        fprintf(stderr, "[%s] %s: %s\n", log->subsystem ? log->subsystem : "", level, message);
-+        free(message);
-+        return;
-+#endif
++#else
          openlog(log->subsystem, LOG_CONS | LOG_PID | LOG_NDELAY, LOG_USER);
          if (type >= PLATFORM_LOG_TYPE_FAULT) {
              syslog(LOG_CRIT, "%s", message);
+@@ -57,6 +62,7 @@ void _platform_log_impl(platform_log_t log, platform_log_type_t type, const char
+             syslog(LOG_INFO, "%s", message);
+         }
+         closelog();
++#endif
+         free(message);
+     }
+ }
 diff --git a/Sources/Platform/sha1.cpp b/Sources/Platform/sha1.cpp
 new file mode 100644
 index 0000000..cd48389

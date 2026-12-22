@@ -916,6 +916,25 @@ if renderGTKCondition {
     package.targets.append(cgtkTarget)
 }
 
+// A headless view rendered to JSON, built for Linux and for wasm32-wasi to compare their display
+// lists (Docs/Wasm.md). Not on Darwin: it reads the SPI Headless renderer of non-Darwin builds.
+if !buildForDarwinPlatform {
+    package.targets.append(
+        .executableTarget(
+            name: "HeadlessWasmExample",
+            dependencies: ["OpenSwiftUI", "OpenSwiftUICore"],
+            swiftSettings: sharedSwiftSettings,
+            linkerSettings: [
+                // wasi-libc's emulations the dependencies are compiled against (Scripts/build_wasm.sh).
+                .linkedLibrary("wasi-emulated-signal", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-mman", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-process-clocks", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-getpid", .when(platforms: [.wasi])),
+            ]
+        )
+    )
+}
+
 if textHarfBuzzCondition {
     package.targets.append(cHarfBuzzTarget)
 }

@@ -30,6 +30,16 @@ Each item is a blocker the build hit, in the order it hit them.
 | `-Xlinker` flags also reach the host tools' links (`cannot find -lwasi-emulated-signal` from `ld.gold`) | SwiftPM | The library build passes none. An executable declares the emulation libraries in its own `linkerSettings`, for WASI only. |
 | GTK (`OPENSWIFTUI_RENDER_GTK`) | CGTK | Off for WASI. |
 
+Linking and running an executable (`HeadlessWasmExample`) then hit:
+
+| Blocker | Where | Handling |
+| --- | --- | --- |
+| `__cxa_throw`, `__cxa_allocate_exception` undefined: libc++'s templates throw, and wasm32-wasi has no exceptions without the exception-handling proposal | Compute | Compute is compiled with `-fno-exceptions` on WASI (in the patch): those throws abort. Compute catches nothing. |
+| `CFRunLoop*` and `CFRunLoopTimer*` undefined: WASI's CoreFoundation has no run loop, and Foundation's `Timer` needs one | OpenSwiftUICore | `RunLoop.addObserver` (the global transactions' flush) goes through `WASIMainQueue`; `withDelay` and the run-loop helpers are not built for WASI; `EventBindingManager`'s event timer is a `WASIMainQueue.Timer`. |
+| `RuntimeError: unreachable` at `signature_mismatch:…`: the linker replaces a call whose signature differs from the callee's with a trap. Swift calls a function declared with `@_silgen_name` with its own calling convention, which on WebAssembly takes two more parameters (`swiftself`, `swifterror`) than the C function it names. On 64-bit native targets the two agree by accident. 18 such stubs: Compute's 17 `IAG…` entry points and `swift_conformsToProtocol` | Compute, OpenSwiftUICore | Compute defines those 17 functions with the Swift calling convention on WebAssembly (`IAG_SILGEN_CC`, in the patch); OpenSwiftUICore declares `swift_conformsToProtocol` with `@_extern(c)` on WASI. `grep -ao "signature_mismatch:[A-Za-z0-9_$]*" <module>.wasm` lists any that remain: none do. |
+| `Bundle.main` traps (`unreachable` in its initializer) when `argv[0]` is a relative path | Foundation on WASI | Run the module with its absolute path as `argv[0]`: `Scripts/wasm/run_wasi.mjs` does; with wasmtime, pass an absolute path. |
+| Node 22 crashes (segmentation fault in the engine) compiling the 178 MB debug module | Node | `Scripts/wasm/run_wasi.mjs` needs Node 24 or later. |
+
 ### Compute on WASI (`Scripts/wasm/Compute-wasi.patch`)
 
 Against `OpenSwiftUIProject/Compute` `0.6.4-bugfix.2`, the version CI builds from source. To be sent
@@ -49,6 +59,16 @@ upstream; until then the script applies it.
 - `syslog` becomes standard error; `uuid` has a header-only stand-in; no `execinfo`; `uint` → `unsigned`.
 - `SwiftCorelibsCoreFoundation` and `_GNU_SOURCE` apply to WASI as to Linux.
 
+## Running
+
+    Scripts/build_wasm.sh --product HeadlessWasmExample
+    node Scripts/wasm/run_wasi.mjs .build-wasm/debug/HeadlessWasmExample.wasm > wasm.json
+    wasmtime run --dir / "$PWD/.build-wasm/debug/HeadlessWasmExample.wasm" > wasm.json   # same, with wasmtime
+
+The module reads the font (`OPENSWIFTUI_FONT`, else the first of `PlatformFontFace.searchPaths`)
+and writes its asset catalog through WASI, so the runtime must give it the file system (`--dir /`)
+and the same environment as the native run.
+
 ## Behaviour that differs on WASI
 
 - Work sent to the main queue or a run-loop timer runs after the next frame a host renders, not on a
@@ -57,3 +77,35 @@ upstream; until then the script applies it.
 - `ProgressView(_: Foundation.Progress)` does not exist.
 - Geometry is `Float`: on wasm32 `CGFloat` is `Float` and `Int` is 32 bits (Foundation's choice for
   32-bit targets). See the comparison below.
+
+## Native and wasm display lists
+
+`HeadlessWasmExample` (`Sources/HeadlessWasmExample/main.swift`) renders a `VStack` of two texts, a
+rounded rectangle and a catalog image through `_HeadlessRenderer` (settled, width 402, scale 3),
+checks that its binary display list reads back to the same snapshot, and prints the snapshot as
+JSON. Built natively for Linux and for wasm32-wasi from the same commit, with the same font
+(DejaVu Sans, the first of the search paths on the machine that ran it) and the same HarfBuzz and
+FreeType versions, and compared with `Scripts/wasm/compare_snapshots.py native.json wasm.json`:
+
+**Not identical.** The structure is: the same 4 items in the same order, with the same kinds,
+identities, colours, opacities, text, word breaks (3 and 8 runs), weights, point sizes and image
+file. 29 numbers or strings differ, all of them because `CGFloat` is `Float` on wasm32
+(swift-corelibs-foundation makes it `Float` on 32-bit targets, and `Int` is 32 bits too):
+
+1. **27 numbers within 1e-5 pt** (frames, glyph baselines and offsets). 26 are the native
+   `Double` rounded to a `Float`, or within a few `Float` ulps of it where several `Float`
+   operations accumulated. The 27th, the footnote's first word offset (0.1382650 pt natively,
+   0.1382752 pt in wasm), differs by 1e-5 pt. No pixel moves.
+2. **One frame 1 px apart**: the footnote's x is 31.333 pt natively and 31 pt in wasm. The text is
+   339.667 pt wide in 402, so it is centred at (402 − 339.667) / 2 = 31.1667 pt = 93.5 px at scale
+   3: exactly a half-pixel tie. Pixel rounding takes 93.50000000000001 (`Double`) up to 94 px and
+   93.499997 (`Float`) down to 93 px.
+3. **Path data printed differently**: the rounded rectangle's outline (`Item.path`) is the same
+   points, but each `Float` is printed through `Double` (`146.27699279785156` where native prints
+   `146.277`), so the strings differ.
+
+None of this is a behaviour of the view: it is the precision of `CGFloat`. Making them identical
+would take `Double` geometry on wasm32, which Foundation's `CGFloat` does not offer. How much it
+matters to a renderer is a question for the local session: (1) is below a pixel, (3) parses to the
+same shape within `Float` precision, but (2) moves an edge by a pixel wherever a layout lands on a
+half-pixel tie, and ties are frequent at scale 3 with centred content.

@@ -27,6 +27,27 @@ package enum WASIMainQueue {
         pending.append(Work(deadline: Time.systemUptime.seconds + delay, body: body))
     }
 
+    /// Work that runs at the first drain `delay` seconds or more from now, unless it is invalidated
+    /// first: a run loop timer's part (Foundation's `Timer` needs CoreFoundation's run loop).
+    package final class Timer {
+        package private(set) var isValid = true
+
+        package func invalidate() {
+            isValid = false
+        }
+    }
+
+    @discardableResult
+    package static func schedule(after delay: Double, _ body: @escaping () -> Void) -> Timer {
+        let timer = Timer()
+        asyncAfter(delay) {
+            guard timer.isValid else { return }
+            timer.invalidate()
+            body()
+        }
+        return timer
+    }
+
     /// Runs what is due, in the order it was added; work it adds waits for the next drain.
     package static func drain() {
         guard !pending.isEmpty else { return }

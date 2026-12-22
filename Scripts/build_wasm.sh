@@ -67,6 +67,8 @@ edited = [d["state"] for d in state["object"]["dependencies"] if d["packageRef"]
 sys.exit(0 if edited and edited[0].get("name") == "edited" and edited[0].get("path") == sys.argv[2] else 1)
 PY
 then
+    # Edited against another clone, or not at all.
+    swift package --scratch-path "$WASM_SCRATCH" unedit --force Compute 2>/dev/null || true
     swift package --scratch-path "$WASM_SCRATCH" edit Compute --path "$COMPUTE_DIR"
 fi
 

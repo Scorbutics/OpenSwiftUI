@@ -33,7 +33,11 @@ final public class EventBindingManager {
         return eventGraphHost.eventBindingManager
     }
 
+    #if os(WASI)
+    private var eventTimer: WASIMainQueue.Timer?
+    #else
     private var eventTimer: Timer?
+    #endif
 
     #if os(macOS)
     private var hasPendingHoverUpdate: Bool = false
@@ -136,6 +140,16 @@ final public class EventBindingManager {
         guard interval > 0, interval.isFinite else {
             return
         }
+        #if os(WASI)
+        // No run loop: the WASI main queue fires it, unless it is invalidated first.
+        let timer = WASIMainQueue.schedule(after: interval) { [weak self] in
+            guard let self else {
+                return
+            }
+            eventTimer = nil
+            _ = send([:])
+        }
+        #else
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             guard let self else {
                 return
@@ -143,12 +157,6 @@ final public class EventBindingManager {
             eventTimer = nil
             _ = send([:])
         }
-        #if os(WASI)
-        // No run loop: the timer fires from the WASI main queue unless it was invalidated.
-        WASIMainQueue.asyncAfter(interval) { [weak timer] in
-            if let timer, timer.isValid { timer.fire() }
-        }
-        #else
         RunLoop.main.add(timer, forMode: .common)
         #endif
         eventTimer = timer
