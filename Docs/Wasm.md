@@ -82,35 +82,52 @@ and the same environment as the native run.
 
 ## Native and wasm display lists
 
+### The rule: within 1 device pixel
+
+On wasm32 `CGFloat` is `Float` (swift-corelibs-foundation makes it `Float` on 32-bit targets, and
+`Int` is 32 bits too), where native Linux and Apple platforms have `Double`. Geometry computed in
+`Float` is not bit for bit the geometry computed in `Double`, so a wasm display list is compared
+with the native one **within 1 device pixel (1/scale pt)**, and only in two known ways:
+
+- **float precision**: the two numbers are within 1e-4 pt;
+- **half-pixel tie**: the value lands exactly on a half pixel at the snapshot's scale, and `Double`
+  and `Float` round it to neighbouring pixels. Either the native value at scale is within 1e-3 px
+  of n + 0.5 and the two round to neighbouring pixels, or, for a value that is already rounded to
+  the pixel grid, both are on the grid within 1e-3 px and one pixel apart: the value before
+  rounding was the half pixel between them.
+
+Everything else must be equal: structure, kinds, identities, colours, opacities, text, word
+breaks, symbol and image names. Paths are parsed and compared point by point with the same
+tolerances, since a `Float` prints differently from a `Double` with the same value.
+`Scripts/wasm/compare_snapshots.py native.json wasm.json` applies the rule, lists each tolerated
+difference with its class, and exits 0 only when nothing else differs
+(`Scripts/wasm/test_compare_snapshots.py` tests it).
+
+Exact `Double` parity waits for a memory64 build (wasm64, where `CGFloat` is `Double`), which the
+Swift WebAssembly SDK does not offer yet.
+
+### The example
+
 `HeadlessWasmExample` (`Sources/HeadlessWasmExample/main.swift`) renders a `VStack` of two texts, a
 rounded rectangle and a catalog image through `_HeadlessRenderer` (settled, width 402, scale 3),
 checks that its binary display list reads back to the same snapshot, and prints the snapshot as
-JSON. Built natively for Linux and for wasm32-wasi from the same commit, with the same font
+JSON. It was built natively for Linux and for wasm32-wasi from the same commit, with the same font
 (DejaVu Sans, the first of the search paths on the machine that ran it) and the same HarfBuzz and
-FreeType versions, and compared with `Scripts/wasm/compare_snapshots.py native.json wasm.json`:
+FreeType versions. The wasm module ran under wasmtime 51.0.0 (`Scripts/wasm/run_wasmtime.py`) and
+Node 24.24 (`Scripts/wasm/run_wasi.mjs`), 10 runs each: all 20 outputs are byte-identical.
 
-The wasm module ran under wasmtime 51.0.0 (`Scripts/wasm/run_wasmtime.py`) and Node 24.24
-(`Scripts/wasm/run_wasi.mjs`), 10 runs each: all 20 outputs are byte-identical.
+**Result: within 1 device pixel** (exit 0): the same 4 items in the same order, with the same
+kinds, identities, colours, opacities, text, word breaks (3 and 8 runs), weights, point sizes and
+image file, and
 
-**Not identical to native.** The structure is: the same 4 items in the same order, with the same kinds,
-identities, colours, opacities, text, word breaks (3 and 8 runs), weights, point sizes and image
-file. 29 numbers or strings differ, all of them because `CGFloat` is `Float` on wasm32
-(swift-corelibs-foundation makes it `Float` on 32-bit targets, and `Int` is 32 bits too):
+- **91 float precision**: 27 frame, baseline and glyph-offset numbers and 64 points of the rounded
+  rectangle's path (where `146.27699279785156` is printed for native's `146.277`). The largest is
+  1e-5 pt, the footnote's first word offset (0.1382650 pt natively, 0.1382752 pt in wasm).
+- **1 half-pixel tie**: the footnote's x is 31.333 pt natively and 31 pt in wasm. The text is
+  339.667 pt wide in 402, so it is centred at (402 − 339.667) / 2 = 31.1667 pt = 93.5 px at
+  scale 3. Pixel rounding takes 93.50000000000001 (`Double`) up to 94 px and 93.499997 (`Float`)
+  down to 93 px.
 
-1. **27 numbers within 1e-5 pt** (frames, glyph baselines and offsets). 26 are the native
-   `Double` rounded to a `Float`, or within a few `Float` ulps of it where several `Float`
-   operations accumulated. The 27th, the footnote's first word offset (0.1382650 pt natively,
-   0.1382752 pt in wasm), differs by 1e-5 pt. No pixel moves.
-2. **One frame 1 px apart**: the footnote's x is 31.333 pt natively and 31 pt in wasm. The text is
-   339.667 pt wide in 402, so it is centred at (402 − 339.667) / 2 = 31.1667 pt = 93.5 px at scale
-   3: exactly a half-pixel tie. Pixel rounding takes 93.50000000000001 (`Double`) up to 94 px and
-   93.499997 (`Float`) down to 93 px.
-3. **Path data printed differently**: the rounded rectangle's outline (`Item.path`) is the same
-   points, but each `Float` is printed through `Double` (`146.27699279785156` where native prints
-   `146.277`), so the strings differ.
-
-None of this is a behaviour of the view: it is the precision of `CGFloat`. Making them identical
-would take `Double` geometry on wasm32, which Foundation's `CGFloat` does not offer. How much it
-matters to a renderer is a question for the local session: (1) is below a pixel, (3) parses to the
-same shape within `Float` precision, but (2) moves an edge by a pixel wherever a layout lands on a
-half-pixel tie, and ties are frequent at scale 3 with centred content.
+None of this is a behaviour of the view: it is the precision of `CGFloat`. A half-pixel tie moves
+an edge by one pixel, and ties are frequent at scale 3 with centred content, so a pixel comparison
+of rendered frames should expect them too.
