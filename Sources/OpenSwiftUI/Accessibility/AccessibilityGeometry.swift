@@ -99,6 +99,8 @@ class AccessibilityGeometryStorage: CustomStringConvertible {
     private func updatePath() {
         needsUpdatePath = false
         var path = Path()
+        // Measured once each: the bounds of a general path are worked out from its curves.
+        var pathBounds = path.boundingRect
         for responder in viewResponders.compactMap(\.base) {
             if observer == nil {
                 observer = PathObserver()
@@ -109,13 +111,15 @@ class AccessibilityGeometryStorage: CustomStringConvertible {
             if contentPath.isEmpty {
                 responder.addContentPath(to: &contentPath, kind: .interaction, in: .global, observer: observer!)
             }
-            guard !contentPath.isEmpty, !contentPath.boundingRect.standardized.isEmpty else {
-                continue
-            }
-            if contentPath.boundingRect.contains(path.boundingRect) {
+            guard !contentPath.isEmpty else { continue }
+            let contentBounds = contentPath.boundingRect
+            guard !contentBounds.standardized.isEmpty else { continue }
+            if contentBounds.contains(pathBounds) {
                 path = contentPath
-            } else if !path.boundingRect.contains(contentPath.boundingRect) {
+                pathBounds = contentBounds
+            } else if !pathBounds.contains(contentBounds) {
                 path.formTrivialUnion(contentPath)
+                pathBounds = path.boundingRect
             }
         }
         guard !path.isEmpty else { return }
@@ -133,7 +137,7 @@ class AccessibilityGeometryStorage: CustomStringConvertible {
             previousElement = element
         }
         if subpathCount != 1 {
-            path = Path(roundedRect: path.boundingRect.standardized, cornerRadius: 5, style: .continuous)
+            path = Path(roundedRect: pathBounds.standardized, cornerRadius: 5, style: .continuous)
         }
         cachedPath = path
     }

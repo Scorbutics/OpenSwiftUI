@@ -423,8 +423,9 @@ private struct HeadlessPaintVisitor: ResolvedPaintVisitor {
 
     /// The gradient in the snapshot's coordinates: `bounds` is where its unit points are, in the
     /// shape's coordinates, which `transform` takes to the snapshot's.
-    func gradient(bounds: CGRect, transform: CGAffineTransform) -> _HeadlessSnapshot.Gradient? {
+    func gradient(bounds: @autoclosure () -> CGRect, transform: CGAffineTransform) -> _HeadlessSnapshot.Gradient? {
         guard let paint = gradientPaint else { return nil }
+        let bounds = bounds()
         func point(_ unit: UnitPoint) -> [CGFloat] {
             let p = CGPoint(x: bounds.minX + unit.x * bounds.width, y: bounds.minY + unit.y * bounds.height)
                 .applying(transform)
@@ -492,25 +493,7 @@ private struct HeadlessPaintVisitor: ResolvedPaintVisitor {
 private extension Path {
     /// The path as SVG path data, its points taken through `transform`.
     func headlessSVG(transform: CGAffineTransform) -> String {
-        func format(_ point: CGPoint) -> String {
-            let p = point.applying(transform)
-            func number(_ value: CGFloat) -> String {
-                let rounded = (value * 1000).rounded() / 1000
-                return rounded == rounded.rounded() ? String(Int(rounded)) : String(Double(rounded))
-            }
-            return "\(number(p.x)) \(number(p.y))"
-        }
-        var data: [String] = []
-        forEach { element in
-            switch element {
-            case let .move(to: p): data.append("M\(format(p))")
-            case let .line(to: p): data.append("L\(format(p))")
-            case let .quadCurve(to: p, control: c): data.append("Q\(format(c)) \(format(p))")
-            case let .curve(to: p, control1: c1, control2: c2): data.append("C\(format(c1)) \(format(c2)) \(format(p))")
-            case .closeSubpath: data.append("Z")
-            }
-        }
-        return data.joined(separator: " ")
+        HeadlessPathData.svg(self, transform: transform)
     }
 }
 
@@ -565,8 +548,12 @@ private extension StyledTextContentView {
         let alignment = text.layoutProperties.multilineTextAlignment
         // The same text set in the same box is set the same way: a frame that redraws text that did
         // not change (every frame of an animation elsewhere) takes it from here.
+        if let glyphs = HeadlessGlyphCache.shared.glyphs(of: unscaled, size: size, scale: scale, alignment: alignment) {
+            return glyphs
+        }
         let key = HeadlessGlyphCache.Key(string: unscaled.string, size: size, scale: scale, alignment: alignment)
         if let glyphs = HeadlessGlyphCache.shared.glyphs(key, storage: unscaled) {
+            HeadlessGlyphCache.shared.remember(glyphs, of: unscaled, size: size, scale: scale, alignment: alignment)
             return glyphs
         }
         let storage = scale == 1 ? unscaled : unscaled.scaled(by: scale)
@@ -602,6 +589,7 @@ private extension StyledTextContentView {
             top += line.height
         }
         HeadlessGlyphCache.shared.store(key, storage: unscaled, glyphs: glyphs)
+        HeadlessGlyphCache.shared.remember(glyphs, of: unscaled, size: size, scale: scale, alignment: alignment)
         return glyphs
     }
 }
@@ -634,6 +622,42 @@ private final class HeadlessGlyphCache: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Key: [(storage: NSAttributedString, glyphs: [_HeadlessSnapshot.Glyphs])]] = [:]
     private var count = 0
+
+    /// The last glyphs of each text object: a text that did not change is the same object from frame to
+    /// frame (`ResolvedStyledText.storage` is never written again), found without comparing attributes.
+    /// The object is kept, so that its identity stays its own.
+    private var recent: [ObjectIdentifier: Recent] = [:]
+
+    private struct Recent {
+        var storage: NSAttributedString
+        var size: CGSize
+        var scale: CGFloat
+        var alignment: TextAlignment
+        var glyphs: [_HeadlessSnapshot.Glyphs]
+    }
+
+    func glyphs(
+        of storage: NSAttributedString, size: CGSize, scale: CGFloat, alignment: TextAlignment
+    ) -> [_HeadlessSnapshot.Glyphs]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let last = recent[ObjectIdentifier(storage)],
+              last.size == size, last.scale == scale, last.alignment == alignment
+        else { return nil }
+        return last.glyphs
+    }
+
+    func remember(
+        _ glyphs: [_HeadlessSnapshot.Glyphs],
+        of storage: NSAttributedString, size: CGSize, scale: CGFloat, alignment: TextAlignment
+    ) {
+        lock.lock()
+        defer { lock.unlock() }
+        if recent.count >= 2048 { recent = [:] }
+        recent[ObjectIdentifier(storage)] = Recent(
+            storage: storage, size: size, scale: scale, alignment: alignment, glyphs: glyphs
+        )
+    }
 
     func glyphs(_ key: Key, storage: NSAttributedString) -> [_HeadlessSnapshot.Glyphs]? {
         lock.lock()
