@@ -84,6 +84,18 @@ package enum HeadlessSymbols {
         table[name]?.label
     }
 
+    /// The symbol drawn for `name` in an environment that asks for a variant (`symbolVariant(_:)`, a tab
+    /// bar's filled icons): the variant when the table has one, else the symbol itself.
+    package static func variant(of name: String, environment: EnvironmentValues) -> String {
+        let variants = environment.symbolVariants
+        guard variants != .none else { return name }
+        let shapes = [variants.shapeVariantName(name: name), name].compactMap { $0 }
+        let filled = variants.contains(.fill) ? shapes.map { $0.hasSuffix(".fill") ? $0 : $0 + ".fill" } : []
+        // The shape matters more than the fill: a circled symbol without a filled drawing stays circled.
+        let candidates = shapes.indices.flatMap { index in (filled.isEmpty ? [] : [filled[index]]) + [shapes[index]] }
+        return candidates.first { table[$0] != nil } ?? name
+    }
+
     /// A symbol's box, laid out at `pointSize`, `weight` and `scale`: the table's nearest entry,
     /// scaled to the point size.
     package static func size(of symbol: Symbol, pointSize: CGFloat, weight: CGFloat, scale: Image.HashableScale) -> Size? {

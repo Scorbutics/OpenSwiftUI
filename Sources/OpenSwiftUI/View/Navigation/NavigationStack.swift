@@ -151,6 +151,8 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 if let access { access.append(&path, value) } else { ownPath.append(value.value) }
             }
         ))
+        // A row's list style stops at a stack: what it pushes is not in the row.
+        .environment(\.isInListRow, false)
         // The stack shows its path: as it is when the stack appears, and as it changes.
         .onAppear { show(values, animated: false) }
         .onChange(of: values) { _, values in show(values, animated: true) }
@@ -689,11 +691,15 @@ private struct NavigationStackLayout<Root: View>: View {
         let hasBottomBar = !items.bottom.isEmpty
         let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY)
         let safeBottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
-        let bottom = safeBottom + (hasBottomBar ? BottomBar.height : 0)
+        // A tab bar under the stack is safe area it was given.
+        let bottom = max(safeBottom, safeArea.bottom) + (hasBottomBar ? BottomBar.height : 0)
         ZStack(alignment: .top) {
             root
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
+                // The bars are safe area: the content keeps clear of them, and what ignores the safe
+                // area (a list's background, a colour behind the screen) goes on under them. As padding
+                // does, they add to the size the content asks for.
+                .safeAreaPadding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
                 .accessibilityElement(children: .contain)
             if hasBar {
                 let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)

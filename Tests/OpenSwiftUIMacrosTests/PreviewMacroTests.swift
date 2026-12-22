@@ -339,4 +339,57 @@ final class PreviewMacroTests: XCTestCase {
     }
 }
 
+/// `#Preview` where there are no Xcode Previews.
+final class UnregisteredPreviewMacroTests: XCTestCase {
+    private let macros: [String: Macro.Type] = [
+        "Preview": UnregisteredPreviewMacro.self,
+        "Previewable": PreviewableMacro.self,
+    ]
+
+    func testAPreviewableStateIsThePreviewViewsOwn() {
+        assertMacroExpansion(
+            """
+            #Preview {
+                @Previewable @State var isOn = true
+                Toggle("On", isOn: $isOn)
+            }
+            """,
+            expandedSource:
+            """
+            @MainActor
+            private struct __macro_local_7PreviewfMu_: OpenSwiftUICore.View {
+                @State var isOn = true
+                var body: some OpenSwiftUICore.View {
+
+                        Toggle("On", isOn: $isOn)
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
+    func testAPreviewWithoutPreviewableIsABodyOnly() {
+        assertMacroExpansion(
+            """
+            #Preview("Named") {
+                ContentView()
+            }
+            """,
+            expandedSource:
+            """
+            @MainActor
+            private enum __macro_local_7PreviewfMu_ {
+                @OpenSwiftUICore.ViewBuilder
+                static var body: some OpenSwiftUICore.View {
+
+                        ContentView()
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+}
+
 #endif
