@@ -10,6 +10,8 @@
 #   SWIFT_SDK_ID     the installed Swift SDK (default swift-6.3.3-RELEASE_wasm; `swift sdk list`)
 #   WASM_WORK_DIR    where Compute and the text libraries are built (default .build-wasm-deps)
 #   WASM_SCRATCH     the SwiftPM scratch path (default .build-wasm)
+#   WASM_PACKAGE_DIR the package to build (default this one): another package that depends on this
+#                    checkout, an app's host. Give it a WASM_SCRATCH of its own.
 #   OPENSWIFTUI_TEXT_HARFBUZZ=0  builds without HarfBuzz/FreeType (approximate text advances)
 set -euo pipefail
 
@@ -19,6 +21,7 @@ cd "$ROOT"
 SWIFT_SDK_ID="${SWIFT_SDK_ID:-swift-6.3.3-RELEASE_wasm}"
 WASM_WORK_DIR="$(mkdir -p "${WASM_WORK_DIR:-$ROOT/.build-wasm-deps}" && cd "${WASM_WORK_DIR:-$ROOT/.build-wasm-deps}" && pwd)"
 WASM_SCRATCH="${WASM_SCRATCH:-$ROOT/.build-wasm}"
+PACKAGE=(--package-path "${WASM_PACKAGE_DIR:-$ROOT}" --scratch-path "$WASM_SCRATCH")
 
 SDK_DIR="$(swift sdk configure --show-configuration "$SWIFT_SDK_ID" wasm32-unknown-wasip1 2>/dev/null \
     | sed -n 's/^sdkRootPath: \(.*\)\/WASI.sdk$/\1/p')"
@@ -59,7 +62,7 @@ if [ ! -d "$COMPUTE_DIR" ]; then
     git -C "$COMPUTE_DIR" submodule update --init
     git -C "$COMPUTE_DIR" apply "$ROOT/Scripts/wasm/Compute-wasi.patch"
 fi
-swift package --scratch-path "$WASM_SCRATCH" resolve
+swift package "${PACKAGE[@]}" resolve
 if ! python3 - "$WASM_SCRATCH/workspace-state.json" "$COMPUTE_DIR" <<'PY'
 import json, sys
 state = json.load(open(sys.argv[1]))
@@ -68,8 +71,8 @@ sys.exit(0 if edited and edited[0].get("name") == "edited" and edited[0].get("pa
 PY
 then
     # Edited against another clone, or not at all.
-    swift package --scratch-path "$WASM_SCRATCH" unedit --force Compute 2>/dev/null || true
-    swift package --scratch-path "$WASM_SCRATCH" edit Compute --path "$COMPUTE_DIR"
+    swift package "${PACKAGE[@]}" unedit --force Compute 2>/dev/null || true
+    swift package "${PACKAGE[@]}" edit Compute --path "$COMPUTE_DIR"
 fi
 
 if [ "$#" -gt 0 ]; then BUILD_ARGS=("$@"); else BUILD_ARGS=(--product OpenSwiftUI); fi
@@ -85,7 +88,7 @@ done
 
 # 3. The build. wasi-libc's emulated signal, mman, process clocks and getpid are compiled in here;
 # an executable links their libraries itself (Docs/Wasm.md), since -Xlinker also reaches host tools.
-swift build --swift-sdk "$SWIFT_SDK_ID" --scratch-path "$WASM_SCRATCH" \
+swift build --swift-sdk "$SWIFT_SDK_ID" "${PACKAGE[@]}" \
     -Xcc -D_WASI_EMULATED_SIGNAL -Xcc -D_WASI_EMULATED_MMAN \
     -Xcc -D_WASI_EMULATED_PROCESS_CLOCKS -Xcc -D_WASI_EMULATED_GETPID \
     "${BUILD_ARGS[@]}"
