@@ -49,7 +49,9 @@ struct HeadlessTextInputTests {
         let form = Form()
         let r = made(form)
         #expect(!_HeadlessTextInput.insert("lost"))
-        try edit("Title", r)
+        // As the oracle reads them: a field's text; an empty one's title.
+        #expect(r.accessibilityNodes().map(\.label) == ["Dog", "Note", "Shown Dog"])
+        try edit("Dog", r)
         _HeadlessTextInput.insert("s")
         _HeadlessTextInput.insert("!")
         _HeadlessTextInput.deleteBackward()
@@ -87,7 +89,7 @@ struct HeadlessTextInputTests {
         var keyboard: [Bool] = []
         _HeadlessTextInput.onChange = { keyboard.append($0) }
         defer { _HeadlessTextInput.onChange = { _ in } }
-        try edit("Title", r)
+        try edit("Dog", r)
         _HeadlessTextInput.submit()
         #expect(form.submitted == 1)
         #expect(!_HeadlessTextInput.isEditing)

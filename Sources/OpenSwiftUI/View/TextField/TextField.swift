@@ -5,7 +5,7 @@
 //  Status: WIP. A field at rest, as an iPhone draws it (motu oracle, iPhone 16 Pro, iOS 18.5): as
 //  wide as it is offered, 22⅓ points tall, its text on one line at its leading edge, in the middle
 //  of its height; empty, its prompt (else its title) in the placeholder colour. One accessibility
-//  element, labelled with its title. Without UIKit it is edited through _HeadlessTextInput: tapped, it
+//  element, read as its text, else its prompt or title. Without UIKit it is edited through _HeadlessTextInput: tapped, it
 //  takes what is typed at its end, a steady caret after it (the caret is not measured against the
 //  oracle; it does not move, and nothing is selected). FocusState and the field styles' looks are not
 //  implemented, nor a field that edits a formatted value: that one is at rest only.
@@ -89,8 +89,8 @@ public struct TextField<Label>: View where Label: View {
         .frame(maxWidth: .infinity, minHeight: axis == .vertical ? Self.verticalLineHeight : Self.lineHeight, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title ?? prompt ?? Text(verbatim: ""))
-        .accessibilityValue(Text(verbatim: text.wrappedValue))
+        // As the oracle reads one: its text; empty, its prompt, else its title.
+        .accessibilityLabel(text.wrappedValue.isEmpty ? prompt ?? title ?? Text(verbatim: "") : Text(verbatim: text.wrappedValue))
     }
 
     #if !canImport(Darwin)

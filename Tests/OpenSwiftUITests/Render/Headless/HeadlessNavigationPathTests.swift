@@ -192,6 +192,14 @@ struct HeadlessNavigationPathTests {
         #expect(delete[1] < 60)
     }
 
+    /// The oracle (motu's `ToolbarItemPlacement.bottomBar` case, capture 50951040719).
+    @Test
+    func aLoneItemIsInTheMiddleOfTheBottomBar() throws {
+        let r = renderer(NavigationStack { Text("Body").toolbar { ToolbarItem(placement: .bottomBar) { Text("Item") } } })
+        let item = try #require(r.accessibilityNodes().first { $0.label == "Item" }?.frame)
+        #expect(abs(item[0] + item[2] / 2 - 195) < 1)
+    }
+
     @Test
     func aSavedPathIsReadBack() throws {
         var path = NavigationPath([NavigationPathSaved(id: 1)])

@@ -707,7 +707,7 @@ private struct NavigationStackLayout<Root: View>: View {
                 .modifier(NavigationLevelTranslation(dx: -shift))
             }
             if hasBottomBar {
-                BottomBar(items: items.bottom, isCentered: items.isBottomCentered)
+                BottomBar(items: items.bottom)
                     .padding(.bottom, safeBottom)
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .accessibilityElement(children: .contain)
@@ -874,12 +874,11 @@ private struct NavigationSearchFieldView: View {
 }
 
 /// The bottom toolbar at rest (the oracle, capture 50331892333: ToolbarItemPlacement.status): 49
-/// points at the stack's bottom, no background, its items in the middle of its lower 44 points. Items of
-/// the bar's own placement (`bottomBar`) begin at its leading margin, a `Spacer` among them moving the
-/// next to the trailing one (WIP: their margins and spacing are the navigation bar's, not measured).
+/// points at the stack's bottom, no background, its items in the middle of its lower 44 points, a lone one
+/// in the middle of its width (the same capture: bottomBar); a `Spacer` among them moves them to its
+/// margins (WIP: those and the spacing are the navigation bar's, not measured).
 private struct BottomBar: View {
     var items: [NavigationBarItems.Item]
-    var isCentered: Bool
 
     static let height: CGFloat = 49
     static let itemsHeight: CGFloat = 44
@@ -889,7 +888,7 @@ private struct BottomBar: View {
             ForEach(items.indices, id: \.self) { items[$0].view }
         }
         .padding(.horizontal, NavigationBar.margin)
-        .frame(maxWidth: .infinity, alignment: isCentered ? .center : .leading)
+        .frame(maxWidth: .infinity)
         .frame(height: Self.itemsHeight)
         .padding(.top, Self.height - Self.itemsHeight)
     }
@@ -911,9 +910,8 @@ struct NavigationBarItems {
     var trailing: [Item] = []
     var principal: [Item] = []
 
-    /// The bottom toolbar's items: a status item, in its middle, or the bar's own.
+    /// The bottom toolbar's items: a status item, or the bar's own.
     var bottom: [Item] = []
-    var isBottomCentered = false
 
     var isEmpty: Bool { leading.isEmpty && trailing.isEmpty && principal.isEmpty }
 
@@ -936,10 +934,7 @@ struct NavigationBarItems {
                     trailing.append(Item(view: item.view))
                 case .principal:
                     principal.append(Item(view: item.view))
-                case .status:
-                    bottom.append(Item(view: item.view))
-                    isBottomCentered = true
-                case .bottomBar:
+                case .status, .bottomBar:
                     bottom.append(Item(view: item.view))
                 default:
                     // WIP: among them the secondary actions, in a menu on an iPhone: menus do not open here
