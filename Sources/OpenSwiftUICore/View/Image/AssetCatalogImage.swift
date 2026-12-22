@@ -140,8 +140,17 @@ enum AssetCatalogImages {
         )
     }
 
-    /// A PNG's or a JPEG's width and height in pixels, from its header.
+    private static let sizes = AtomicBox<[URL: CGSize]>(wrappedValue: [:])
+
+    /// A PNG's or a JPEG's width and height in pixels, read once for each file (as its set is).
     static func pixelSize(of file: URL) -> CGSize? {
+        if let known = sizes.wrappedValue[file] { return known }
+        let size = headerSize(of: file)
+        if let size { sizes.access { $0[file] = size } }
+        return size
+    }
+
+    private static func headerSize(of file: URL) -> CGSize? {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
         guard let head = try? handle.read(upToCount: 64 * 1024) else { return nil }

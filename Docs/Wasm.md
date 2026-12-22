@@ -62,6 +62,12 @@ upstream; until then the script applies it.
   (`SWIFT_INLINE_NAMESPACE=__runtime`, the namespace libswiftCore builds it in).
 - `syslog` becomes standard error; `uuid` has a header-only stand-in; no `execinfo`; `uint` → `unsigned`.
 - `SwiftCorelibsCoreFoundation` and `_GNU_SOURCE` apply to WASI as to Linux.
+- **Equatable lookups** (`Metadata.cpp`). For each new type, Compute asks Swift whether it is Equatable,
+  and Swift reads every conformance of the program to say no: about 1 ms in a browser, dozens of times
+  for a new screen. The program is one static image, so its Equatable conformances are read once. A type
+  without one is answered at once, and so is a generic one (`ModifiedContent<…>`) whose conformance needs
+  a part that has none; what is left is asked of Swift. Checked against Swift's own answer for the 1,650
+  types the sample apps use.
 
 ## Running
 

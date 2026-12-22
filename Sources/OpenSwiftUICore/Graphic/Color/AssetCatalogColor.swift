@@ -164,19 +164,39 @@ enum AssetCatalogs {
         return result
     }
 
-    /// The first `<name>.<kind>` directory of the bundle's catalogs that `read` accepts: `Folder/Name`
-    /// when its folders provide a namespace, else found in any folder.
-    static func setDirectory<T>(named name: String, kind: String, bundle: Bundle?, read: (URL) -> T?) -> T? {
-        let parts = name.split(separator: "/").map(String.init)
+    /// The sets of a bundle's catalogs, in the order a walk of them finds them, by directory name
+    /// (`Name.colorset`).
+    private static let indexes = AtomicBox<[String: [String: [URL]]]>(wrappedValue: [:])
+
+    private static func index(for bundle: Bundle?) -> [String: [URL]] {
+        var sets: [String: [URL]] = [:]
         for catalog in catalogs(for: bundle) {
             guard let e = FileManager.default.enumerator(at: catalog, includingPropertiesForKeys: nil) else { continue }
-            for case let url as URL in e where url.lastPathComponent == "\(parts.last ?? name).\(kind)" {
+            for case let url as URL in e where url.pathExtension.hasSuffix("set") {
+                sets[url.lastPathComponent, default: []].append(url)
+            }
+        }
+        return sets
+    }
+
+    /// The first `<name>.<kind>` directory of the bundle's catalogs that `read` accepts: `Folder/Name`
+    /// when its folders provide a namespace, else found in any folder. The catalogs are walked once, and
+    /// again for a name they did not have then.
+    static func setDirectory<T>(named name: String, kind: String, bundle: Bundle?, read: (URL) -> T?) -> T? {
+        let parts = name.split(separator: "/").map(String.init)
+        func first(in sets: [String: [URL]]) -> T? {
+            for url in sets["\(parts.last ?? name).\(kind)"] ?? [] {
                 let folders = url.deletingLastPathComponent().pathComponents.suffix(parts.count - 1)
                 if parts.count > 1, Array(folders) != Array(parts.dropLast()) { continue }
                 if let found = read(url) { return found }
             }
+            return nil
         }
-        return nil
+        let key = "\(bundle?.bundlePath ?? "<main>")|\(ProcessInfo.processInfo.environment["OPENSWIFTUI_ASSET_CATALOGS"] ?? "")"
+        if let known = indexes.wrappedValue[key], let found = first(in: known) { return found }
+        let sets = index(for: bundle)
+        indexes.access { $0[key] = sets }
+        return first(in: sets)
     }
 }
 #endif
