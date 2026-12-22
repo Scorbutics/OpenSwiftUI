@@ -25,6 +25,32 @@ package struct UnregisteredPreviewMacro: DeclarationMacro {
         }
         let name = context.makeUniqueName("Preview")
         if let closure = body.as(ClosureExprSyntax.self) {
+            // What `@Previewable` tags is the preview view's own: a property wrapper has no place in a body.
+            var properties: [DeclSyntax] = []
+            var statements: [CodeBlockItemSyntax] = []
+            for statement in closure.statements {
+                if let variable = statement.item.as(VariableDeclSyntax.self),
+                   variable.attributes.contains(where: \.isPreviewable) {
+                    var property = variable
+                    property.attributes = variable.attributes.filter { !$0.isPreviewable }
+                    properties.append(DeclSyntax(property.trimmed))
+                } else {
+                    statements.append(statement)
+                }
+            }
+            if !properties.isEmpty {
+                return [
+                    """
+                    @MainActor
+                    private struct \(name): OpenSwiftUICore.View {
+                        \(raw: properties.map(\.description).joined(separator: "\n"))
+                        var body: some OpenSwiftUICore.View {
+                            \(CodeBlockItemListSyntax(statements))
+                        }
+                    }
+                    """,
+                ]
+            }
             return [
                 """
                 @MainActor
@@ -45,5 +71,23 @@ package struct UnregisteredPreviewMacro: DeclarationMacro {
             }
             """,
         ]
+    }
+}
+
+extension AttributeListSyntax.Element {
+    fileprivate var isPreviewable: Bool {
+        guard case let .attribute(attribute) = self else { return false }
+        return attribute.attributeName.trimmedDescription.split(separator: ".").last == "Previewable"
+    }
+}
+
+/// `@Previewable`: a mark `#Preview` reads; on its own it adds nothing.
+package struct PreviewableMacro: PeerMacro {
+    package static func expansion(
+        of node: AttributeSyntax,
+        providingPeersOf declaration: some DeclSyntaxProtocol,
+        in context: some MacroExpansionContext
+    ) throws -> [DeclSyntax] {
+        []
     }
 }
