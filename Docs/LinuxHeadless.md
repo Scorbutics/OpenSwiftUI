@@ -36,6 +36,9 @@ starts 1/60 s before the first frame it moves in. Touches (`touch(_:id:at:time:)
 times step a scroll or a push the same way. `render()` is unchanged: still settled.
 `renderFrame(after:)` moves the clock by an interval instead.
 
+A snapshot is also one flat buffer per frame (`binaryEncoded()`, read back with
+`_HeadlessSnapshot(binary:)`), laid out in [BinaryDisplayList.md](BinaryDisplayList.md).
+
 ## Frame timings (`HeadlessFrameTracer.swift`)
 
 With `OPENSWIFTUI_HEADLESS_FRAME_TRACE=1` (or `renderer.tracesFrames = true`) each frame the renderer
