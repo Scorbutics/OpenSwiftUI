@@ -20,6 +20,18 @@ private struct LiveSlide: View {
     }
 }
 
+/// Fills its safe area, and counts its appearances: a view that lost its state would count again from 1.
+private struct Resized: View {
+    @State private var appearances = 0
+    var body: some View {
+        ZStack {
+            Color.red
+            Text("\(appearances)")
+        }
+        .onAppear { appearances += 1 }
+    }
+}
+
 // The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag))
@@ -32,6 +44,30 @@ struct HeadlessRendererTests {
         safeArea: EdgeInsets = EdgeInsets()
     ) -> _HeadlessSnapshot {
         _HeadlessRenderer(rootView: AnyView(view), width: width, height: height, scale: scale, safeArea: safeArea).render()
+    }
+
+    @Test
+    func resizedAViewIsLaidOutAtTheNewSizeWithItsState() throws {
+        let renderer = _HeadlessRenderer(
+            rootView: AnyView(Resized()), width: 100, height: 200, scale: 2,
+            safeArea: EdgeInsets(top: 20, leading: 0, bottom: 10, trailing: 0)
+        )
+        let text = { (snapshot: _HeadlessSnapshot) in snapshot.items.first { $0.kind == .text } }
+        let first = renderer.render()
+        #expect(first.items.first { $0.kind == .fill }?.frame == [0, 20, 100, 170])
+        #expect(text(first)?.text == "1")
+
+        renderer.resize(width: 300, height: 150, safeArea: EdgeInsets(top: 0, leading: 0, bottom: 50, trailing: 0))
+        for snapshot in [renderer.renderFrame(after: 0), renderer.render()] {
+            #expect(snapshot.width == 300)
+            #expect(snapshot.height == 150)
+            #expect(snapshot.items.first { $0.kind == .fill }?.frame == [0, 0, 300, 100])
+            let label = try #require(text(snapshot))
+            #expect(label.text == "1")
+            // Centred in the new safe area.
+            #expect(abs(label.frame[0] + label.frame[2] / 2 - 150) <= 0.5)
+            #expect(abs(label.frame[1] + label.frame[3] / 2 - 50) <= 0.5)
+        }
     }
 
     @Test

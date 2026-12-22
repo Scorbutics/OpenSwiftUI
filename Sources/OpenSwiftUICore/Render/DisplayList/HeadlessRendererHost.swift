@@ -53,6 +53,18 @@ public final class _HeadlessRenderer {
         host.invalidateProperties(.rootView)
     }
 
+    /// Gives the view another size, keeping its state, as a window that is resized or a device that
+    /// turns: the next frame, settled or live, is laid out at it.
+    ///
+    ///     renderer.resize(width: 874, height: 402)
+    ///     let turned = renderer.renderFrame(after: 0)
+    ///
+    /// A renderer made with a height takes the one given here; one that fits its view's height still
+    /// does (at the next ``render()``), and ignores it.
+    public func resize(width: CGFloat, height: CGFloat? = nil, safeArea: EdgeInsets = EdgeInsets()) {
+        host.resize(width: width, height: height, safeArea: safeArea)
+    }
+
     /// The size the view is laid out at, and draws in.
     public var size: CGSize {
         host.size
@@ -139,10 +151,10 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package let viewGraph: ViewGraph
     package var rootView: AnyView
     package private(set) var environment: EnvironmentValues
-    package let width: CGFloat
-    package let height: CGFloat?
+    package private(set) var width: CGFloat
+    package private(set) var height: CGFloat?
     package let scale: CGFloat
-    package let safeArea: EdgeInsets
+    package private(set) var safeArea: EdgeInsets
     package private(set) var size: CGSize = .zero
     package var roundsFittingHeightUp = false
     package var cullsToBounds = false
@@ -201,6 +213,16 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package func enableAccessibility() {
         environment.accessibilityEnabled = true
         invalidateProperties(.environment)
+    }
+
+    package func resize(width: CGFloat, height: CGFloat?, safeArea: EdgeInsets) {
+        self.width = width
+        // Whether there is a height decides the root view's type (`updateRootView()`), so the state
+        // under it: that never changes.
+        if self.height != nil, let height { self.height = height }
+        self.safeArea = safeArea
+        size = CGSize(width: width, height: self.height ?? size.height)
+        invalidateProperties([.rootView, .size, .containerSize, .safeArea])
     }
 
     package func renderSnapshot() -> _HeadlessSnapshot {
