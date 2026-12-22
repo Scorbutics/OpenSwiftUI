@@ -22,8 +22,11 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     let destination: Destination?
     /// A bound link's: true while its destination is pushed.
     let isActive: Binding<Bool>?
+    /// A value-based link's: what it pushes the destination of. Nil, the link is disabled.
+    let value: AnyHashable??
 
-    init(label: Label, destination: Destination?, isActive: Binding<Bool>? = nil) {
+    init(label: Label, destination: Destination?, isActive: Binding<Bool>? = nil, value: AnyHashable?? = nil) {
+        self.value = value
         self.label = label
         self.destination = destination
         self.isActive = isActive
@@ -61,7 +64,27 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     /// The id of the destination this link pushed and is still pushed.
     @State private var pushed: Int?
 
+    @Environment(\.isInListRow)
+    private var isInListRow
+
     public var body: some View {
+        if isInListRow {
+            // A list's row: its label in the text colour, and the disclosure indicator at its end.
+            button {
+                HStack(spacing: ListDisclosure.gap) {
+                    label
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ListDisclosure()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            button { label }
+        }
+    }
+
+    private func button<L: View>(@ViewBuilder label: () -> L) -> some View {
         Button(action: {
             if let isActive {
                 isActive.wrappedValue = true
@@ -70,9 +93,8 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
             } else {
                 show(animated: true)
             }
-        }) {
-            label
-        }
+        }, label: label)
+        .disabled(value.map { $0 == nil } ?? false)
         .onAppear { if isActive?.wrappedValue == true, pushed == nil { show(animated: false) } }
         .onChange(of: isActive?.wrappedValue ?? false) { _, active in
             if active, pushed == nil {
@@ -85,7 +107,11 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     }
 
     private func show(animated: Bool) {
-        // A value-based link pushes what a navigationDestination maps its value to: not yet.
+        // A value-based link pushes what a navigationDestination maps its value to.
+        if let value {
+            if let value { push?.pushValue(value) }
+            return
+        }
         guard let destination, let push else { return }
         let isActive = isActive
         let state = $pushed
@@ -134,12 +160,12 @@ extension NavigationLink where Label == Text {
 extension NavigationLink where Destination == Never {
     /// Creates a navigation link that presents the view corresponding to a value.
     public init<P>(value: P?, @ViewBuilder label: () -> Label) where P: Hashable {
-        self.init(label: label(), destination: nil)
+        self.init(label: label(), destination: nil, value: .some(value.map { AnyHashable($0) }))
     }
 
     /// Creates a navigation link that presents the view corresponding to a codable value.
     public init<P>(value: P?, @ViewBuilder label: () -> Label) where P: Decodable, P: Encodable, P: Hashable {
-        self.init(label: label(), destination: nil)
+        self.init(label: label(), destination: nil, value: .some(value.map { AnyHashable($0) }))
     }
 }
 
@@ -148,14 +174,14 @@ extension NavigationLink where Label == Text, Destination == Never {
     /// Creates a navigation link that presents the view corresponding to a value, with a text label
     /// that the link generates from a localized string key.
     public init<P>(_ titleKey: LocalizedStringKey, value: P?) where P: Hashable {
-        self.init(label: Text(titleKey), destination: nil)
+        self.init(label: Text(titleKey), destination: nil, value: .some(value.map { AnyHashable($0) }))
     }
 
     /// Creates a navigation link that presents the view corresponding to a value, with a text label
     /// that the link generates from a title string.
     @_disfavoredOverload
     public init<S, P>(_ title: S, value: P?) where S: StringProtocol, P: Hashable {
-        self.init(label: Text(title), destination: nil)
+        self.init(label: Text(title), destination: nil, value: .some(value.map { AnyHashable($0) }))
     }
 }
 

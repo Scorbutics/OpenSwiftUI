@@ -7,21 +7,128 @@
 //  for (large, or inline), and the root centred in what the bar and the window's safe area leave.
 //  A link pushes its destination (each level under its own bar, a pushed one's led by a back
 //  button); dismissing a pushed view pops it. A push slides in from the trailing edge (a
-//  spring not yet measured against the oracle). The path and collapsing titles are not implemented.
+//  spring not yet measured against the oracle). A value (a link's, or one in the stack's path) pushes
+//  the view a navigationDestination(for:) gives for it, and the path follows what is pushed and
+//  popped. Collapsing titles are not implemented.
 
 public import Foundation
 @_spi(Headless) public import OpenSwiftUICore
 
 // MARK: - NavigationPath
 
-/// A list of the values pushed on a stack. WIP: always empty, as nothing is pushed yet.
+/// A type-erased list of data representing the content of a navigation stack.
 @available(OpenSwiftUI_v4_0, *)
 public struct NavigationPath: Equatable {
+    var values: [AnyHashable] = []
+
+    /// Creates a new, empty navigation path.
     public init() {}
 
-    public var count: Int { 0 }
+    /// Creates a new navigation path from the contents of a sequence.
+    public init<S>(_ elements: S) where S: Sequence, S.Element: Hashable {
+        values = elements.map { AnyHashable($0) }
+    }
 
-    public var isEmpty: Bool { true }
+    /// The number of elements in this path.
+    public var count: Int { values.count }
+
+    /// A Boolean that indicates whether this path is empty.
+    public var isEmpty: Bool { values.isEmpty }
+
+    /// Appends a new value to the end of this path.
+    public mutating func append<V>(_ value: V) where V: Hashable {
+        values.append(AnyHashable(value))
+    }
+
+    /// Removes values from the end of this path.
+    public mutating func removeLast(_ k: Int = 1) {
+        values.removeLast(k)
+    }
+}
+
+/// The path a stack was given, whatever its type.
+struct NavigationPathAccess {
+    var values: @MainActor () -> [AnyHashable]
+    var append: @MainActor (AnyHashable) -> Void
+    /// Keeps the first `count` values.
+    var keep: @MainActor (Int) -> Void
+}
+
+// MARK: - Destinations by value
+
+/// What the `navigationDestination(for:)` modifiers of one level show for a value, by its type.
+struct NavigationDestinationsKey: PreferenceKey {
+    struct Entry: Equatable {
+        /// New each time the modifier is evaluated: its closure cannot be compared.
+        var version: Int
+        var view: (AnyHashable) -> AnyView?
+
+        static func == (a: Entry, b: Entry) -> Bool { a.version == b.version }
+    }
+
+    static var defaultValue: [ObjectIdentifier: Entry] { [:] }
+
+    static func reduce(value: inout [ObjectIdentifier: Entry], nextValue: () -> [ObjectIdentifier: Entry]) {
+        value.merge(nextValue()) { first, _ in first }
+    }
+}
+
+/// What one type's values show, as its modifier last said it.
+private final class NavigationDestination: ObservableObject {
+    @Published var entry: NavigationDestinationsKey.Entry
+
+    init(_ entry: NavigationDestinationsKey.Entry) { self.entry = entry }
+}
+
+/// A stack's destinations by value. Those of the level closest to the root win, as documented. A
+/// pushed view follows only the levels under it: what it declares itself never updates it.
+private final class NavigationDestinations: ObservableObject {
+    private struct Key: Hashable {
+        var depth: Int
+        var type: ObjectIdentifier
+    }
+
+    /// Published when a type is declared for the first time: a path may be set before that.
+    @Published private var known: [Key: NavigationDestination] = [:]
+
+    func declare(_ entries: [ObjectIdentifier: NavigationDestinationsKey.Entry], at depth: Int) {
+        for (type, entry) in entries {
+            let key = Key(depth: depth, type: type)
+            if let destination = known[key] {
+                if destination.entry != entry { destination.entry = entry }
+            } else {
+                known[key] = NavigationDestination(entry)
+            }
+        }
+    }
+
+    func destination(for value: AnyHashable, under depth: Int) -> NavigationDestination? {
+        let type = ObjectIdentifier(Swift.type(of: value.base))
+        return (0 ..< depth).lazy.compactMap { self.known[Key(depth: $0, type: type)] }.first
+    }
+}
+
+/// A pushed value's view, found once it is shown.
+private struct NavigationValueView: View {
+    var value: AnyHashable
+    var depth: Int
+    @ObservedObject var destinations: NavigationDestinations
+
+    var body: some View {
+        if let destination = destinations.destination(for: value, under: depth) {
+            Shown(value: value, destination: destination)
+        } else {
+            // A value no destination takes: nothing to show, and it says so.
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+        }
+    }
+
+    private struct Shown: View {
+        var value: AnyHashable
+        @ObservedObject var destination: NavigationDestination
+
+        var body: some View { destination.entry.view(value) }
+    }
 }
 
 // MARK: - NavigationStack
@@ -29,6 +136,12 @@ public struct NavigationPath: Equatable {
 @available(OpenSwiftUI_v4_0, *)
 public struct NavigationStack<Data, Root>: View where Root: View {
     var root: Root
+
+    /// The path it was given to follow, if any.
+    var path: NavigationPathAccess?
+
+    @State
+    private var destinations = NavigationDestinations()
 
     /// What links pushed on the root, bottom first.
     @State
@@ -51,16 +164,50 @@ public struct NavigationStack<Data, Root>: View where Root: View {
     }
 
     /// Creates a navigation stack that manages its presented views with a binding to a navigation
-    /// path (WIP: the path is not pushed yet; the stack shows its root).
+    /// path.
     public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) where Data == NavigationPath {
         self.root = root()
+        self.path = NavigationPathAccess(
+            values: { path.wrappedValue.values },
+            append: { path.wrappedValue.values.append($0) },
+            keep: { path.wrappedValue.values.removeLast(path.wrappedValue.values.count - $0) }
+        )
     }
 
-    /// Creates a navigation stack with homogeneous navigation state that you can control (WIP: the
-    /// data is not pushed yet; the stack shows its root).
+    /// Creates a navigation stack with homogeneous navigation state that you can control.
     public init(path: Binding<Data>, @ViewBuilder root: () -> Root)
         where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
         self.root = root()
+        self.path = NavigationPathAccess(
+            values: { path.wrappedValue.map { AnyHashable($0) } },
+            append: { value in if let element = value.base as? Data.Element { path.wrappedValue.append(element) } },
+            keep: { count in path.wrappedValue.removeLast(path.wrappedValue.count - count) }
+        )
+    }
+
+    /// Pushes and pops until the values pushed are the path's.
+    @MainActor
+    private func follow(_ values: [AnyHashable], animated: Bool) {
+        let shown = pushed.filter { !$0.leaving && $0.value != nil }
+        let same = zip(shown, values).prefix { $0.value == $1 }.count
+        if same < shown.count { NavigationPushed.pop(shown[same].id, from: $pushed) }
+        for (index, value) in values.enumerated().dropFirst(same) {
+            // Several at once: only the last is seen to slide in.
+            show(value, at: index, animated: animated && index == values.count - 1)
+        }
+    }
+
+    @MainActor
+    private func show(_ value: AnyHashable, at index: Int, animated: Bool) {
+        let path = path
+        NavigationPushed.push(
+            AnyView(NavigationValueView(
+                value: value, depth: pushed.filter { !$0.leaving }.count + 1, destinations: destinations
+            )), value: value, on: $pushed, animated: animated
+        ) {
+            // Popped by its back button: the path is told. Popped because the path changed, it knows.
+            if let path, path.values().count > index, path.values()[index] == value { path.keep(index) }
+        }
     }
 
     public var body: some View {
@@ -80,6 +227,8 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 isBarLeaving: isBarLeaving(depth: 0),
                 back: nil
             )
+            .onPreferenceChange(NavigationDestinationsKey.self) { [destinations] in destinations.declare($0, at: 0) }
+            .transformPreference(NavigationDestinationsKey.self) { $0 = [:] }
             ForEach(pushed) { entry in
                 let depth = (pushed.firstIndex { $0.id == entry.id } ?? 0) + 1
                 let isTop = !entry.leaving && depth == count
@@ -95,6 +244,8 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                         NavigationPushed.pop(entry.id, from: stack)
                     }
                 )
+                .onPreferenceChange(NavigationDestinationsKey.self) { [destinations] in destinations.declare($0, at: depth) }
+                .transformPreference(NavigationDestinationsKey.self) { $0 = [:] }
                 // A pushed view covers the one under it, as a view controller's view does, and slides
                 // in over it from the trailing edge; popped, it slides back out.
                 .background(.background)
@@ -125,8 +276,16 @@ public struct NavigationStack<Data, Root>: View where Root: View {
         .transformPreference(NavigationLevelTitlesKey.self) { $0 = [:] }
         .environment(\.navigationPush, NavigationPushAction(
             push: { view, animated, onPop in NavigationPushed.push(view, on: stack, animated: animated, onPop: onPop) },
-            pop: { id in NavigationPushed.pop(id, from: stack) }
+            pop: { id in NavigationPushed.pop(id, from: stack) },
+            pushValue: { value in
+                if let path { path.append(value) } else { show(value, at: 0, animated: true) }
+            }
         ))
+        .environment(\.isInListRow, false)
+        .onChange(of: path?.values() ?? []) { _, values in
+            if path != nil { follow(values, animated: true) }
+        }
+        .onAppear { if let path { follow(path.values(), animated: false) } }
         // A container: what it shows is read together, its content before its bar (the order of
         // the navigation controller's views).
         .accessibilityElement(children: .contain)
@@ -325,6 +484,8 @@ private struct BackSwipeEdge: View {
 struct NavigationPushed: Identifiable {
     var id: Int
     var view: AnyView
+    /// The value it is the destination of, when one pushed it.
+    var value: AnyHashable?
     /// Slid in (false the update it is pushed in, when it slides in after).
     var arrived = true
     /// Popped, and sliding out: it leaves the stack once it has.
@@ -368,6 +529,7 @@ struct NavigationPushed: Identifiable {
     @discardableResult
     static func push(
         _ view: AnyView,
+        value: AnyHashable? = nil,
         on stack: Binding<[NavigationPushed]>,
         animated: Bool = true,
         onPop popped: (@MainActor () -> Void)? = nil
@@ -379,7 +541,7 @@ struct NavigationPushed: Identifiable {
             // from there (a view inserted with its final state has nothing to move from).
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
-            withTransaction(still) { stack.wrappedValue.append(NavigationPushed(id: id, view: view, arrived: false)) }
+            withTransaction(still) { stack.wrappedValue.append(NavigationPushed(id: id, view: view, value: value, arrived: false)) }
             Update.enqueueAction(reason: nil) {
                 withAnimation(slide) {
                     if let index = stack.wrappedValue.firstIndex(where: { $0.id == id }) {
@@ -390,7 +552,7 @@ struct NavigationPushed: Identifiable {
         } else {
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
-            withTransaction(still) { stack.wrappedValue.append(NavigationPushed(id: id, view: view)) }
+            withTransaction(still) { stack.wrappedValue.append(NavigationPushed(id: id, view: view, value: value)) }
         }
         _HeadlessNavigation.pops.append((id, { pop(id, from: stack) }))
         onPop[id] = popped
@@ -421,13 +583,17 @@ struct NavigationPushAction {
     var push: @MainActor (AnyView, _ animated: Bool, _ onPop: (@MainActor () -> Void)?) -> Int
     /// Pops a pushed view by its id, and what was pushed over it.
     var pop: @MainActor (Int) -> Void
+    /// Pushes the view a `navigationDestination(for:)` gives for a value, through the stack's path.
+    var pushValue: @MainActor (AnyHashable) -> Void
 
     init(
         push: @escaping @MainActor (AnyView, Bool, (@MainActor () -> Void)?) -> Int,
-        pop: @escaping @MainActor (Int) -> Void
+        pop: @escaping @MainActor (Int) -> Void,
+        pushValue: @escaping @MainActor (AnyHashable) -> Void = { _ in }
     ) {
         self.push = push
         self.pop = pop
+        self.pushValue = pushValue
     }
 }
 
@@ -616,11 +782,15 @@ private struct NavigationStackLayout<Root: View>: View {
         let hasBottomBar = !items.bottom.isEmpty
         let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY)
         let safeBottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
-        let bottom = safeBottom + (hasBottomBar ? BottomBar.height : 0)
+        // A tab bar under the stack is safe area it was given.
+        let bottom = max(safeBottom, safeArea.bottom) + (hasBottomBar ? BottomBar.height : 0)
         ZStack(alignment: .top) {
             root
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
+                // The bars are safe area: the content keeps clear of them, and what ignores the safe
+                // area (a list's background, a colour behind the screen) goes on under them. As padding
+                // does, they add to the size the content asks for.
+                .safeAreaPadding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
                 .accessibilityElement(children: .contain)
             if hasBar {
                 let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)
