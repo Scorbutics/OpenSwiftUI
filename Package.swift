@@ -933,6 +933,22 @@ if !buildForDarwinPlatform {
             ]
         )
     )
+    // The same view with state, for a browser page (motu packages/ios-wasm): a WASI reactor whose
+    // exports the page calls (Sources/HeadlessWasmBrowser/Exports.swift).
+    package.targets.append(
+        .executableTarget(
+            name: "HeadlessWasmBrowser",
+            dependencies: ["OpenSwiftUI", "OpenSwiftUICore"],
+            swiftSettings: sharedSwiftSettings,
+            linkerSettings: [
+                .linkedLibrary("wasi-emulated-signal", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-mman", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-process-clocks", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-getpid", .when(platforms: [.wasi])),
+                .unsafeFlags(["-Xclang-linker", "-mexec-model=reactor"], .when(platforms: [.wasi])),
+            ]
+        )
+    )
 }
 
 if textHarfBuzzCondition {

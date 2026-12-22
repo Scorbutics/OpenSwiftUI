@@ -48,6 +48,12 @@ package enum WASIMainQueue {
         return timer
     }
 
+    /// Seconds until the earliest work is due (0 when some is due now); nil when there is none.
+    package static var nextDue: Double? {
+        guard let deadline = pending.map(\.deadline).min() else { return nil }
+        return max(deadline - Time.systemUptime.seconds, 0)
+    }
+
     /// Runs what is due, in the order it was added; work it adds waits for the next drain.
     package static func drain() {
         guard !pending.isEmpty else { return }

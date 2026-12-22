@@ -327,7 +327,12 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     }
 
     package var nextFrameIn: Double? {
-        steppedFrames ? nextSteppedFrame() : nextFrame()
+        let next = steppedFrames ? nextSteppedFrame() : nextFrame()
+        #if os(WASI)
+        // What waits for the main queue (a state change from a gesture, a timer) runs after a frame.
+        if let due = WASIMainQueue.nextDue { return next.map { min($0, due) } ?? due }
+        #endif
+        return next
     }
 
     /// Whether the last render was a frame at a timestamp (``renderLiveFrame(at:)``).
@@ -337,6 +342,10 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     /// rest at its target asks for frames until it ends, a spring long after it stops moving, but
     /// draws nothing new in them. Only what still moves, or a change not drawn yet, wants a frame.
     private func nextSteppedFrame() -> Double? {
+        // A change made since the frame (a gesture's state change) waits for the next one.
+        if viewGraph.hasPendingTransactions || !propertiesNeedingUpdate.isEmpty {
+            return 0
+        }
         let nextUpdate = viewGraph.nextUpdate.views
         let graph = nextUpdate.time.seconds.isFinite && nextUpdate.isMoving
             ? max(nextUpdate.time.seconds - currentTimestamp.seconds, 0)

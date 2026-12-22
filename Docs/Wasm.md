@@ -40,6 +40,9 @@ Linking and running an executable (`HeadlessWasmExample`) then hit:
 | `Bundle.main` traps (`unreachable` in its initializer) when `argv[0]` is a relative path | Foundation on WASI | Run the module with its absolute path as `argv[0]`: `Scripts/wasm/run_wasi.mjs` does; with wasmtime, pass an absolute path. |
 | Node 22 crashes (segmentation fault in the engine) compiling the 178 MB debug module | Node | `Scripts/wasm/run_wasi.mjs` needs Node 24 or later. |
 | About half the runs trap (`out of bounds memory access` in `swift_retain`, from `IAGGraphReadCachedAttribute`), varying with Swift's per-process hash seed; none with `SWIFT_DETERMINISTIC_HASHING=1`. Compute's `ClosureFunction` retains the context of the closure it is given. `IAGGraphInternAttributeType` and `IAGGraphReadCachedAttribute` take *non-escaping* Swift closures, whose context lives on the caller's stack with no initialized object header: the retain reads stack garbage as refcount bits. A 32-bit refcount word of garbage (here, hash values left on the stack) sets the side-table bit about half the time, and the runtime follows a garbage pointer. On 64-bit native targets the flag is the top bit of a 64-bit word, which stack garbage rarely sets, so the bug mostly goes unnoticed there | Compute | `ClosureFunction` can borrow a context (no retain, no release); those two entry points borrow, since they call the closure only during the call (in the patch). 20 runs after the fix, 10 under wasmtime and 10 under Node, with random hash seeds: no trap, and every output byte-identical. Worth sending upstream: the native retain of a stack context is undefined behaviour too. |
+| `Fatal error: Unexpectedly found nil` in `ConditionalMetadata` (the first `if`/`else` in a view body that the browser module mounts): `genericType(at:)` read a type's generic arguments 16 bytes past its metadata plus 8 per argument, a 64-bit layout | OpenSwiftUICore `AttributeGraphAdditions.swift` | The offset is pointer-sized: `(index + 2) * MemoryLayout<UnsafeRawPointer>.stride`. The value is the same on 64-bit. |
+| `RuntimeError: table index is out of bounds`, then `null function or signature mismatch`, calling a type's metadata accessor from its descriptor (`ConditionalMetadata`'s `_CaseVisitor`). A descriptor's relative function pointer is an absolute table index on WebAssembly, not an offset. The accessor also has the Swift calling convention, which a `@convention(c)` cast does not match on WebAssembly | OpenSwiftUICore `ConditionalMetadata.swift` | On WASI the field is read as the table index and called through `_OpenSwiftUI_callMetadataAccessor2` (`OpenSwiftUI_SPI/Util/MetadataAccessor.c`, a `swiftcall` function pointer). Other platforms are unchanged. |
+| `null function or signature mismatch` in `AnyLocation.==` (`@State` compared with `compareValues`): Compute's `Compare.cpp` stepped over an existential's metadata with a hard-coded `+ 8` | Compute | `sizeof(void *)` (in the patch). |
 
 ### Compute on WASI (`Scripts/wasm/Compute-wasi.patch`)
 
@@ -70,6 +73,22 @@ upstream; until then the script applies it.
 The module reads the font (`OPENSWIFTUI_FONT`, else the first of `PlatformFontFace.searchPaths`)
 and writes its asset catalog through WASI, so the runtime must give it the file system (`--dir /`)
 and the same environment as the native run.
+
+## In a browser
+
+`HeadlessWasmBrowser` is the same engine built as a WASI *reactor*. It has no `main` loop. The
+page calls its exports, which are listed in `Sources/HeadlessWasmBrowser/Exports.swift`:
+- motu's NRP requests (`motu_request`);
+- one live frame at the page's time (`motu_live_frame`);
+- when the next frame is wanted (`motu_next_frame_in`);
+- pointer and keyboard input (`motu_pointer`, `motu_key`);
+- the island's events (`motu_events`).
+
+A frame is a binary display list (`BinaryDisplayList.md`) at `motu_frame_ptr` / `motu_frame_len`.
+
+    Scripts/build_wasm.sh --product HeadlessWasmBrowser
+
+The page, its workers and their tests are in motu's `packages/ios-wasm` (branch `ios-wasm`).
 
 ## Behaviour that differs on WASI
 
