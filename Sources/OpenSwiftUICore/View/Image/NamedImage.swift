@@ -863,7 +863,7 @@ extension Image {
             }
             for candidate in [location, backupLocation].compactMap({ $0 }) where candidate.bundle == nil {
                 if let resolved = HeadlessSymbols.resolve(
-                    name: name,
+                    name: HeadlessSymbols.variant(of: name, environment: context.environment),
                     location: candidate,
                     label: label,
                     decorative: decorative,

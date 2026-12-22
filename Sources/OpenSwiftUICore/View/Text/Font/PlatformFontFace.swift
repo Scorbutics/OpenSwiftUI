@@ -15,6 +15,11 @@ import CHarfBuzz
 /// Which file: `OPENSWIFTUI_FONT` (and `OPENSWIFTUI_FONT_ITALIC`) when set, otherwise the first of
 /// ``PlatformFontFace/searchPaths`` that exists. A variable font is set to the requested weight on its
 /// `wght` axis; a static font is used at the weight it has.
+///
+/// The fonts an app brings (iOS: `UIAppFonts` in its Info.plist) are the files `OPENSWIFTUI_FONTS`
+/// lists, separated by colons, found by the names inside them. A character a font has no glyph for is
+/// taken from the first of ``PlatformFontFace/fallbackPaths`` that has one, as CoreText cascades to
+/// Apple's emoji and CJK fonts; those are not open, so the fallbacks are the open ones Linux installs.
 package final class PlatformFontFace: @unchecked Sendable {
     package let path: String
     /// Above the baseline, below it (positive) and between lines, in em.
@@ -37,6 +42,20 @@ package final class PlatformFontFace: @unchecked Sendable {
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     ]
 
+    /// Fonts for the characters the text's own font has not (`OPENSWIFTUI_FONT_FALLBACK` lists others).
+    package static let fallbackPaths: [String] = {
+        if let listed = ProcessInfo.processInfo.environment["OPENSWIFTUI_FONT_FALLBACK"] {
+            return listed.split(separator: ":").map(String.init)
+        }
+        return [
+            "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ].filter { FileManager.default.fileExists(atPath: $0) }
+    }()
+
     private struct Key: Hashable {
         var path: String
         var weight: CGFloat
@@ -50,7 +69,9 @@ package final class PlatformFontFace: @unchecked Sendable {
     package static func face(weight: CGFloat, italic: Bool, familyName: String?) -> PlatformFontFace? {
         let environment = ProcessInfo.processInfo.environment
         let path: String?
-        if italic, let italicPath = environment["OPENSWIFTUI_FONT_ITALIC"] {
+        if let familyName, let appPath = appFont(named: familyName, weight: weight) {
+            path = appPath
+        } else if italic, let italicPath = environment["OPENSWIFTUI_FONT_ITALIC"] {
             path = italicPath
         } else if let regularPath = environment["OPENSWIFTUI_FONT"] {
             path = regularPath
@@ -58,6 +79,10 @@ package final class PlatformFontFace: @unchecked Sendable {
             path = searchPaths.first { FileManager.default.fileExists(atPath: $0) }
         }
         guard let path else { return nil }
+        return face(path: path, weight: weight)
+    }
+
+    private static func face(path: String, weight: CGFloat) -> PlatformFontFace? {
         let key = Key(path: path, weight: weight)
         lock.lock()
         defer { lock.unlock() }
@@ -84,6 +109,84 @@ package final class PlatformFontFace: @unchecked Sendable {
     }
 
     #if canImport(CHarfBuzz)
+    private struct AppFont {
+        var path: String
+        /// Its PostScript and full names, and its families.
+        var names: Set<String>
+        var families: Set<String>
+        var cssWeight: CGFloat
+    }
+
+    private static let appFonts: [AppFont] = {
+        let listed = ProcessInfo.processInfo.environment["OPENSWIFTUI_FONTS"] ?? ""
+        return listed.split(separator: ":").compactMap { path in
+            guard let blob = hb_blob_create_from_file_or_fail(String(path)) else { return nil }
+            let face = hb_face_create(blob, 0)
+            hb_blob_destroy(blob)
+            defer { hb_face_destroy(face) }
+            func name(_ id: UInt32) -> String? {
+                var size: UInt32 = 256
+                var buffer = [CChar](repeating: 0, count: Int(size))
+                guard hb_ot_name_get_utf8(face, hb_ot_name_id_t(id), nil, &size, &buffer) > 0 else { return nil }
+                return String(cString: buffer)
+            }
+            let font = hb_font_create(face)
+            defer { hb_font_destroy(font) }
+            // Name ids: 1 and 16 the family, 4 the full name, 6 the PostScript name.
+            return AppFont(
+                path: String(path),
+                names: Set([4, 6].compactMap(name)),
+                families: Set([1, 16].compactMap(name)),
+                cssWeight: CGFloat(hb_style_get_value(font, HB_STYLE_TAG_WEIGHT))
+            )
+        }
+    }()
+
+    /// The file of the app's font of this name: a font's own name, else the family's font nearest in weight.
+    package static func appFont(named name: String, weight: CGFloat) -> String? {
+        if let font = appFonts.first(where: { $0.names.contains(name) }) { return font.path }
+        let css = cssWeight(weight)
+        return appFonts.filter { $0.families.contains(name) }.min { abs($0.cssWeight - css) < abs($1.cssWeight - css) }?.path
+    }
+
+    /// Whether the font has a glyph for every scalar of `character` that needs one. An emoji (presented
+    /// as one) is the emoji font's, whatever glyph a text font has for it.
+    private func has(_ character: Character) -> Bool {
+        var glyph: hb_codepoint_t = 0
+        for scalar in character.unicodeScalars {
+            if scalar.value == 0xFE0F { return false }
+            if scalar.properties.isDefaultIgnorableCodePoint || scalar.properties.isWhitespace || scalar.value < 0x20 { continue }
+            if hb_font_get_nominal_glyph(font, scalar.value, &glyph) == 0 { return false }
+        }
+        return true
+    }
+
+    /// `string` cut into runs of one font each: this one, or the fallback that has the characters.
+    package func pieces(of string: Substring) -> [(text: Substring, face: PlatformFontFace)] {
+        // Most text is the font's own.
+        if string.utf8.allSatisfy({ $0 < 0x80 }) { return [(string, self)] }
+        var pieces: [(text: Substring, face: PlatformFontFace)] = []
+        var start = string.startIndex
+        var current: PlatformFontFace?
+        for index in string.indices {
+            let character = string[index]
+            var face = self
+            if !has(character) {
+                let emoji = character.unicodeScalars.contains { $0.value == 0xFE0F }
+                let fallbacks = Self.fallbackPaths.lazy.compactMap { Self.face(path: $0, weight: 0) }
+                // An emoji's selector is not a glyph: what is before it is looked for.
+                face = fallbacks.first { $0.has(emoji ? Character(String(character.unicodeScalars.first!)) : character) } ?? self
+            }
+            if let current, current !== face {
+                pieces.append((string[start ..< index], current))
+                start = index
+            }
+            current = face
+        }
+        if let current { pieces.append((string[start...], current)) }
+        return pieces
+    }
+
     private init?(path: String, weight: CGFloat) {
         let blob = hb_blob_create_from_file_or_fail(path)
         guard let blob else { return nil }
@@ -114,8 +217,13 @@ package final class PlatformFontFace: @unchecked Sendable {
         hb_font_destroy(font)
     }
 
-    /// The advance of `string` once shaped (ligatures and kerning applied), in em.
+    /// The advance of `string` once shaped (ligatures and kerning applied), in em, what this font has
+    /// no glyph for in the font it falls back to.
     package func advance(of string: Substring) -> CGFloat {
+        pieces(of: string).reduce(0) { $0 + $1.face.shapedAdvance(of: $1.text) }
+    }
+
+    package func shapedAdvance(of string: Substring) -> CGFloat {
         guard !string.isEmpty else { return 0 }
         let buffer = hb_buffer_create()
         defer { hb_buffer_destroy(buffer) }
@@ -140,6 +248,12 @@ package final class PlatformFontFace: @unchecked Sendable {
     package func advance(of string: Substring) -> CGFloat {
         CGFloat(string.count) * 0.5
     }
+
+    package func shapedAdvance(of string: Substring) -> CGFloat { advance(of: string) }
+
+    package func pieces(of string: Substring) -> [(text: Substring, face: PlatformFontFace)] { [(string, self)] }
+
+    package static func appFont(named name: String, weight: CGFloat) -> String? { nil }
     #endif
 }
 #endif
