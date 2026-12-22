@@ -172,6 +172,57 @@ struct HeadlessAppScreenTests {
         #expect(try row(.grouped) == 16)
     }
 
+    /// A list as wide as the oracle's screen (motu's ListStyleProbe, capture 51113133664): what it draws,
+    /// by its text, and its separators.
+    private func wideList<S: ListStyle>(_ style: S) -> (text: (String) -> CGRect?, lines: [CGRect], colour: (String) -> _HeadlessSnapshot.RGBA?) {
+        let list = List {
+            Section {
+                Text("One")
+                Button("Press") {}
+            } header: { Text("Head") } footer: { Text("Foot") }
+            Section { Text("Two") }
+        }.listStyle(style)
+        let renderer = _HeadlessRenderer(rootView: AnyView(list), width: 402, height: 874, scale: 3)
+        let items = renderer.render().items
+        func rect(_ i: _HeadlessSnapshot.Item) -> CGRect { CGRect(x: i.frame[0], y: i.frame[1], width: i.frame[2], height: i.frame[3]) }
+        return (
+            { text in items.first { $0.text?.lowercased() == text.lowercased() }.map(rect) },
+            items.filter { $0.kind == .fill && $0.frame[3] < 0.5 && $0.frame[3] > 0 }.map(rect),
+            { text in items.first { $0.text == text }?.glyphs?.first?.color }
+        )
+    }
+
+    @Test
+    func aWideListsMarginsAreTwentyPoints() throws {
+        #expect(try #require(wideList(.insetGrouped).text("One")).minX == 40)
+        #expect(try #require(wideList(.plain).text("One")).minX == 20)
+        #expect(try #require(wideList(.grouped).text("One")).minX == 20)
+    }
+
+    @Test
+    func aPlainListsFooterIsARowAndItsSeparatorsReachTheEdge() throws {
+        let list = wideList(.plain)
+        let press = try #require(list.text("Press")), foot = try #require(list.text("Foot")), two = try #require(list.text("Two"))
+        #expect(abs(foot.midY - press.midY - 44) < 0.5)
+        #expect(abs(two.midY - foot.midY - 44) < 0.5)
+        #expect(!list.lines.isEmpty && list.lines.allSatisfy { $0.minX == 20 && $0.maxX == 402 })
+    }
+
+    @Test
+    func aGroupedSectionIsClosedByFullWidthLines() {
+        let full = wideList(.grouped).lines.filter { $0.minX == 0 && $0.maxX == 402 }
+        #expect(full.count == 4)
+    }
+
+    @Test
+    func aListsButtonIsInTheAccentColourOnlyInGroupedLists() throws {
+        #expect(try #require(wideList(.insetGrouped).colour("Press")).blue > 0.9)
+        #expect(try #require(wideList(.grouped).colour("Press")).blue > 0.9)
+        for black in [wideList(.plain).colour("Press"), wideList(.inset).colour("Press"), wideList(.sidebar).colour("Press")] {
+            #expect(try #require(black).blue == 0)
+        }
+    }
+
     @Test
     func aListsBackgroundGoesOnUnderTheBar() throws {
         let items = renderer(NavigationStack { List { Text("Row") }.navigationTitle("Title") }).render().items

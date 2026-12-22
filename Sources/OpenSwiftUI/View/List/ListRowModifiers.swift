@@ -32,6 +32,9 @@ struct ListSeparatorTrait {
     var visibility: Visibility = .automatic
     var edges: VerticalEdge.Set = .all
     var tint: Color?
+
+    /// Whether the line at an edge is drawn.
+    func isShown(_ edge: VerticalEdge.Set) -> Bool { visibility != .hidden || !edges.contains(edge) }
 }
 
 struct ListRowSeparatorTraitKey: _ViewTraitKey {
