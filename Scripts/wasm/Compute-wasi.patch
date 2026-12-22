@@ -50,6 +50,91 @@ index 1d0c059..cf1dd05 100644
              ]
          ),
          .target(name: "ComputeCxxSwiftSupport"),
+diff --git a/Sources/ComputeCxx/Closure/ClosureFunction.h b/Sources/ComputeCxx/Closure/ClosureFunction.h
+index 392d171..d9e83d0 100644
+--- a/Sources/ComputeCxx/Closure/ClosureFunction.h
++++ b/Sources/ComputeCxx/Closure/ClosureFunction.h
+@@ -16,9 +16,16 @@ class ClosureFunction {
+     using Context = const void *_Nullable;
+     using Function = IAG_SWIFT_CC(swift) Result (*_Nullable)(Args..., Context IAG_SWIFT_CONTEXT);
+ 
++    /// Marks a closure that is called only during the call it is passed to: a non-escaping Swift
++    /// closure, whose context is not a heap object (it lives on the caller's stack, its header not
++    /// initialized) and must not be retained.
++    struct borrowed_t {};
++    static constexpr borrowed_t borrowed = {};
++
+   private:
+     Function _function;
+     Context _context;
++    bool _owned = true;
+ 
+   public:
+     inline ClosureFunction(std::nullptr_t) : _function(nullptr), _context(nullptr) {}
+@@ -27,17 +34,20 @@ class ClosureFunction {
+             _context = swift::retain(_context);
+         }
+     }
++    inline ClosureFunction(Function function, Context context, borrowed_t) noexcept
++        : _function(function), _context(context), _owned(false) {}
+ 
+     inline ~ClosureFunction() {
+-        if (_context) {
++        if (_context && _owned) {
+             swift::release(_context);
+         }
+     }
+ 
+     // Copyable
+ 
+-    ClosureFunction(const ClosureFunction &other) noexcept : _function(other._function), _context(other._context) {
+-        if (_context) {
++    ClosureFunction(const ClosureFunction &other) noexcept
++        : _function(other._function), _context(other._context), _owned(other._owned) {
++        if (_context && _owned) {
+             _context = swift::retain(_context);
+         }
+     };
+@@ -45,13 +55,15 @@ class ClosureFunction {
+     ClosureFunction &operator=(const ClosureFunction &other) noexcept {
+         if (this != &other) {
+             Context new_context = other._context;
+-            if (new_context) {
++            if (new_context && other._owned) {
+                 new_context = swift::retain(new_context);
+             }
+             Context old_context = _context;
++            bool old_owned = _owned;
+             _function = other._function;
+             _context = new_context;
+-            if (old_context) {
++            _owned = other._owned;
++            if (old_context && old_owned) {
+                 swift::release(old_context);
+             }
+         }
+@@ -61,16 +73,19 @@ class ClosureFunction {
+     // Move
+ 
+     ClosureFunction(ClosureFunction &&other) noexcept
+-        : _function(std::exchange(other._function, nullptr)), _context(std::exchange(other._context, nullptr)) {};
++        : _function(std::exchange(other._function, nullptr)), _context(std::exchange(other._context, nullptr)),
++          _owned(other._owned) {};
+ 
+     ClosureFunction &operator=(ClosureFunction &&other) noexcept {
+         if (this != &other) {
+             Context old_context = _context;
++            bool old_owned = _owned;
+             _function = other._function;
+             _context = other._context;
++            _owned = other._owned;
+             other._function = nullptr;
+             other._context = nullptr;
+-            if (old_context) {
++            if (old_context && old_owned) {
+                 swift::release(old_context);
+             }
+         }
 diff --git a/Sources/ComputeCxx/Closure/IAGClosure.cpp b/Sources/ComputeCxx/Closure/IAGClosure.cpp
 index a3cabf4..0acede7 100644
 --- a/Sources/ComputeCxx/Closure/IAGClosure.cpp
@@ -283,7 +368,7 @@ index a227209..7010278 100644
      // Trace
      vector<Trace *, 0, uint32_t> _traces;
 diff --git a/Sources/ComputeCxx/Graph/IAGGraph.cpp b/Sources/ComputeCxx/Graph/IAGGraph.cpp
-index e56d067..d23279e 100644
+index e56d067..265ef35 100644
 --- a/Sources/ComputeCxx/Graph/IAGGraph.cpp
 +++ b/Sources/ComputeCxx/Graph/IAGGraph.cpp
 @@ -151,7 +151,7 @@ uint64_t IAGGraphGetCounter(IAGGraphRef graph, IAGGraphCounterQueryType query) {
@@ -295,7 +380,7 @@ index e56d067..d23279e 100644
                                     void (*body)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
                                     const void *body_context, IAGGraphMainThreadHandler main_thread_handler,
                                     const void *main_thread_handler_context) {
-@@ -174,7 +174,7 @@ void IAGGraphEndDeferringSubgraphInvalidation(IAGGraphRef graph, bool was_deferr
+@@ -174,14 +174,15 @@ void IAGGraphEndDeferringSubgraphInvalidation(IAGGraphRef graph, bool was_deferr
  
  #pragma mark - Attribute types
  
@@ -304,7 +389,16 @@ index e56d067..d23279e 100644
      IAGUnownedGraphContextRef unowned_graph, IAGTypeID type,
      const IAGAttributeType *(*make_attribute_type)(const void *context IAG_SWIFT_CONTEXT)IAG_SWIFT_CC(swift),
      const void *make_attribute_type_context) {
-@@ -411,7 +411,7 @@ void IAGGraphSetIndirectDependency(IAGAttribute attribute, IAGAttribute dependen
+     auto metadata = reinterpret_cast<const IAG::swift::metadata *>(type);
+     IAG::Graph *graph = reinterpret_cast<IAG::Graph *>(unowned_graph);
+     return graph->intern_type(
+-        metadata, IAG::ClosureFunctionVP<const IAGAttributeType *>(make_attribute_type, make_attribute_type_context));
++        metadata, IAG::ClosureFunctionVP<const IAGAttributeType *>(make_attribute_type, make_attribute_type_context,
++                                                           IAG::ClosureFunctionVP<const IAGAttributeType *>::borrowed));
+ }
+ 
+ void IAGGraphVerifyType(IAGAttribute attribute, IAGTypeID type) {
+@@ -411,7 +412,7 @@ void IAGGraphSetIndirectDependency(IAGAttribute attribute, IAGAttribute dependen
  
  #pragma mark - Search
  
@@ -313,7 +407,7 @@ index e56d067..d23279e 100644
                      bool (*predicate)(IAGAttribute attribute, const void *context IAG_SWIFT_CONTEXT)
                          IAG_SWIFT_CC(swift),
                      const void *predicate_context) {
-@@ -429,7 +429,7 @@ bool IAGGraphSearch(IAGAttribute attribute, IAGSearchOptions options,
+@@ -429,7 +430,7 @@ bool IAGGraphSearch(IAGAttribute attribute, IAGSearchOptions options,
  
  #pragma mark - Body
  
@@ -322,7 +416,7 @@ index e56d067..d23279e 100644
                               void (*modify)(void *body, const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
                               const void *modify_context) {
      auto attribute_id = IAG::AttributeID(attribute);
-@@ -630,7 +630,7 @@ void IAGGraphInvalidateAllValues(IAGGraphRef graph) {
+@@ -630,7 +631,7 @@ void IAGGraphInvalidateAllValues(IAGGraphRef graph) {
      graph_context->graph().value_mark_all();
  }
  
@@ -331,7 +425,7 @@ index e56d067..d23279e 100644
                                       void (*callback)(IAGAttribute, const void *context IAG_SWIFT_CONTEXT)
                                           IAG_SWIFT_CC(swift),
                                       const void *callback_context) {
-@@ -684,7 +684,7 @@ void *read_cached_attribute(size_t hash, const IAG::swift::metadata &metadata, c
+@@ -684,7 +685,7 @@ void *read_cached_attribute(size_t hash, const IAG::swift::metadata &metadata, c
  
  } // namespace
  
@@ -340,7 +434,18 @@ index e56d067..d23279e 100644
                                    IAGCachedValueOptions options, IAGAttribute owner, bool *_Nullable changed_out,
                                    uint32_t (*closure)(IAGUnownedGraphContextRef graph_context,
                                                        const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
-@@ -792,7 +792,7 @@ void IAGGraphSetNeedsUpdate(IAGGraphRef graph) {
+@@ -696,7 +697,9 @@ void *IAGGraphReadCachedAttribute(size_t hash, IAGTypeID type, const void *body,
+     IAGChangedValueFlags flags = 0;
+     void *value =
+         read_cached_attribute(hash, *metadata, body, *value_metadata, options, owner_id, &flags,
+-                              IAG::ClosureFunctionCI<uint32_t, IAGUnownedGraphContextRef>(closure, closure_context));
++                              IAG::ClosureFunctionCI<uint32_t, IAGUnownedGraphContextRef>(
++                                  closure, closure_context,
++                                  IAG::ClosureFunctionCI<uint32_t, IAGUnownedGraphContextRef>::borrowed));
+     if (changed_out) {
+         *changed_out = flags & IAGChangedValueFlagsChanged ? true : false;
+     }
+@@ -792,7 +795,7 @@ void IAGGraphSetNeedsUpdate(IAGGraphRef graph) {
      graph_context->set_needs_update();
  }
  
@@ -349,7 +454,7 @@ index e56d067..d23279e 100644
                          const void *body_context) {
      auto attribute_id = IAG::AttributeID(attribute);
      if (!attribute_id || attribute_id.is_nil()) {
-@@ -820,7 +820,7 @@ void IAGGraphWithoutUpdate(void (*body)(const void *context IAG_SWIFT_CONTEXT) I
+@@ -820,7 +823,7 @@ void IAGGraphWithoutUpdate(void (*body)(const void *context IAG_SWIFT_CONTEXT) I
      IAG::Graph::without_update(IAG::ClosureFunctionVV<void>(body, body_context));
  }
  
@@ -358,7 +463,7 @@ index e56d067..d23279e 100644
                                 void (*callback)(const void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
                                 const void *callback_context) {
      auto graph_context = IAG::Graph::Context::from_cf(graph);
-@@ -884,7 +884,7 @@ void *IAGGraphGetOutputValue(IAGTypeID type) {
+@@ -884,7 +887,7 @@ void *IAGGraphGetOutputValue(IAGTypeID type) {
      return graph->output_value_ref(frame.attribute, *metadata);
  }
  

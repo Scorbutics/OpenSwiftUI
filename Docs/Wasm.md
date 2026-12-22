@@ -39,6 +39,7 @@ Linking and running an executable (`HeadlessWasmExample`) then hit:
 | `RuntimeError: unreachable` at `signature_mismatch:…`: the linker replaces a call whose signature differs from the callee's with a trap. Swift calls a function declared with `@_silgen_name` with its own calling convention, which on WebAssembly takes two more parameters (`swiftself`, `swifterror`) than the C function it names. On 64-bit native targets the two agree by accident. 18 such stubs: Compute's 17 `IAG…` entry points and `swift_conformsToProtocol` | Compute, OpenSwiftUICore | Compute defines those 17 functions with the Swift calling convention on WebAssembly (`IAG_SILGEN_CC`, in the patch); OpenSwiftUICore declares `swift_conformsToProtocol` with `@_extern(c)` on WASI. `grep -ao "signature_mismatch:[A-Za-z0-9_$]*" <module>.wasm` lists any that remain: none do. |
 | `Bundle.main` traps (`unreachable` in its initializer) when `argv[0]` is a relative path | Foundation on WASI | Run the module with its absolute path as `argv[0]`: `Scripts/wasm/run_wasi.mjs` does; with wasmtime, pass an absolute path. |
 | Node 22 crashes (segmentation fault in the engine) compiling the 178 MB debug module | Node | `Scripts/wasm/run_wasi.mjs` needs Node 24 or later. |
+| About half the runs trap (`out of bounds memory access` in `swift_retain`, from `IAGGraphReadCachedAttribute`), varying with Swift's per-process hash seed; none with `SWIFT_DETERMINISTIC_HASHING=1`. Compute's `ClosureFunction` retains the context of the closure it is given. `IAGGraphInternAttributeType` and `IAGGraphReadCachedAttribute` take *non-escaping* Swift closures, whose context lives on the caller's stack with no initialized object header: the retain reads stack garbage as refcount bits. A 32-bit refcount word of garbage (here, hash values left on the stack) sets the side-table bit about half the time, and the runtime follows a garbage pointer. On 64-bit native targets the flag is the top bit of a 64-bit word, which stack garbage rarely sets, so the bug mostly goes unnoticed there | Compute | `ClosureFunction` can borrow a context (no retain, no release); those two entry points borrow, since they call the closure only during the call (in the patch). 20 runs after the fix, 10 under wasmtime and 10 under Node, with random hash seeds: no trap, and every output byte-identical. Worth sending upstream: the native retain of a stack context is undefined behaviour too. |
 
 ### Compute on WASI (`Scripts/wasm/Compute-wasi.patch`)
 
@@ -63,7 +64,8 @@ upstream; until then the script applies it.
 
     Scripts/build_wasm.sh --product HeadlessWasmExample
     node Scripts/wasm/run_wasi.mjs .build-wasm/debug/HeadlessWasmExample.wasm > wasm.json
-    wasmtime run --dir / "$PWD/.build-wasm/debug/HeadlessWasmExample.wasm" > wasm.json   # same, with wasmtime
+    python3 Scripts/wasm/run_wasmtime.py .build-wasm/debug/HeadlessWasmExample.wasm > wasm.json   # wasmtime
+    wasmtime run --dir / "$PWD/.build-wasm/debug/HeadlessWasmExample.wasm" > wasm.json      # its CLI, the same
 
 The module reads the font (`OPENSWIFTUI_FONT`, else the first of `PlatformFontFace.searchPaths`)
 and writes its asset catalog through WASI, so the runtime must give it the file system (`--dir /`)
@@ -87,7 +89,10 @@ JSON. Built natively for Linux and for wasm32-wasi from the same commit, with th
 (DejaVu Sans, the first of the search paths on the machine that ran it) and the same HarfBuzz and
 FreeType versions, and compared with `Scripts/wasm/compare_snapshots.py native.json wasm.json`:
 
-**Not identical.** The structure is: the same 4 items in the same order, with the same kinds,
+The wasm module ran under wasmtime 51.0.0 (`Scripts/wasm/run_wasmtime.py`) and Node 24.24
+(`Scripts/wasm/run_wasi.mjs`), 10 runs each: all 20 outputs are byte-identical.
+
+**Not identical to native.** The structure is: the same 4 items in the same order, with the same kinds,
 identities, colours, opacities, text, word breaks (3 and 8 runs), weights, point sizes and image
 file. 29 numbers or strings differ, all of them because `CGFloat` is `Float` on wasm32
 (swift-corelibs-foundation makes it `Float` on 32-bit targets, and `Int` is 32 bits too):
