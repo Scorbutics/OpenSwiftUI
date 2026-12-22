@@ -102,8 +102,8 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 // interactive pop gesture).
                 .overlay(alignment: .leading) {
                     if isTop {
-                        BackSwipeEdge(swipe: $swipe, width: width) {
-                            NavigationPushed.pop(entry.id, from: stack, swiped: $swipe)
+                        BackSwipeEdge(swipe: $swipe, width: width) { settling in
+                            NavigationPushed.pop(entry.id, from: stack, swiped: $swipe, settling: settling)
                         }
                     }
                 }
@@ -260,7 +260,24 @@ private struct NavigationInlineTitleArrival: GeometryEffect {
 private struct BackSwipeEdge: View {
     @Binding var swipe: CGFloat
     var width: CGFloat
-    var pop: @MainActor () -> Void
+    var pop: @MainActor (_ settling: Animation) -> Void
+
+    /// Where, of the width, a lifted finger pops the level, and how fast (points a second) one lifted
+    /// before that does. The oracle's (motu's BackSwipeProbe, XCTest's finger from the edge of a 402-point
+    /// window, capture 50951040719): at 150 points a second, lifted at 169 and 189 it goes back, at 205,
+    /// 221 and 241 it pops (the middle is 201); lifted at 80, it goes back at 300 points a second and
+    /// pops at 600, 1000 and 1500.
+    static var popFraction: CGFloat { 0.5 }
+    static var popVelocity: CGFloat { 500 }
+    /// How far the finger goes before the swipe begins. The level then moves from where it was, so it
+    /// trails the finger by that much (and what the finger did in its first event past it): the oracle's
+    /// swipe has not begun at 14 points and has at 15, its level 15 points behind a finger at 150 points a
+    /// second and 27 behind one at 800 (the same capture).
+    static var slop: CGFloat { 15 }
+
+    /// The drag the level follows, and how far the finger had gone when it began.
+    @State
+    private var grab: (start: CGPoint, distance: CGFloat)?
 
     var body: some View {
         Color.clear
@@ -268,23 +285,39 @@ private struct BackSwipeEdge: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                DragGesture(minimumDistance: Self.slop, coordinateSpace: .global)
                     .onChanged { value in
                         guard width > 0 else { return }
-                        swipe = min(max(value.translation.width / width, 0), 1)
+                        if grab?.start != value.startLocation {
+                            grab = (value.startLocation, value.translation.width)
+                        }
+                        swipe = moved(value)
                     }
                     .onEnded { value in
                         guard width > 0 else { return }
+                        // Where the finger is decides; where the level is, how far it has to go.
                         let fraction = min(max(value.translation.width / width, 0), 1)
+                        let shown = moved(value)
+                        grab = nil
                         let velocity = value.velocity.width
-                        if fraction > 0.5 || velocity > 500 {
-                            pop()
+                        let pops = fraction > Self.popFraction || velocity > Self.popVelocity
+                        let settling = NavigationPushed.settling(
+                            remaining: (pops ? 1 - shown : shown) * width, speed: abs(velocity)
+                        )
+                        if pops {
+                            pop(settling)
                         } else {
-                            withAnimation(NavigationPushed.goBack) { swipe = 0 }
+                            withAnimation(settling) { swipe = 0 }
                         }
                     }
             )
             .accessibilityHidden(true)
+    }
+
+    /// How far a drag has moved the level, as a fraction of the width.
+    private func moved(_ value: DragGesture.Value) -> CGFloat {
+        let from = grab?.start == value.startLocation ? grab?.distance ?? 0 : value.translation.width
+        return min(max((value.translation.width - from) / width, 0), 1)
     }
 }
 
@@ -307,20 +340,25 @@ struct NavigationPushed: Identifiable {
     /// 50736231446: response 0.341 to 0.340, damping 1.000, push and pop alike).
     static let slide = Animation.spring(response: 2 * .pi * (3.0 / 1000).squareRoot(), dampingFraction: 1)
 
-    /// How a back swipe lifted past the middle finishes: from where the finger left the level to the
-    /// trailing edge, the level under it following, on a critically damped spring much quicker than the
-    /// push's. The oracle's levels, sampled each frame after an edge swipe released at 0.81 of the width
-    /// (motu's BackSwipeProbe, XCTest's finger, capture 50898057112), fit a response of 0.127 s and damping 1
-    /// within 0.17 pt, whatever velocity it starts with; the push's 0.344 s spring misses by 16 pt.
-    static let release = Animation.spring(response: 0.127, dampingFraction: 1)
+    /// How a lifted back swipe finishes, popped or going back alike: the level goes from where the finger
+    /// left it to the edge it settles at, the one under it following, on a critically damped spring whose
+    /// response is the time the finger's speed would take over what remains, 0.238 s at most. The oracle's
+    /// levels, sampled each frame after XCTest's finger (motu's BackSwipeProbe, capture 50951040719):
+    /// lifted at 150 to 200 points a second, wherever and whichever way it settles, they fit 0.236 to
+    /// 0.240 s; 99 points from the trailing edge at 800, 0.124 s (99 / 800 = 0.123; captures 50898057112 and
+    /// 50921653622 too: 0.125 to 0.131); 62 points from the leading edge at 300, 0.190 s (0.207). Not
+    /// matched: a flick at 1500 points a second lifted at 80 fits 0.164 s, and this gives 0.238.
+    static func settling(remaining: CGFloat, speed: CGFloat) -> Animation {
+        .spring(response: settlingResponse(remaining: remaining, speed: speed), dampingFraction: 1)
+    }
 
-    /// How a back swipe lifted before the middle (and not flicked) goes back: the level returns to
-    /// where it was, the one under it covered again, on a critically damped spring slower than the
-    /// release's. The oracle's levels after an edge swipe lifted slowly at 0.26 of the width (motu's
-    /// BackSwipeProbe, XCTest's finger, capture 50921653622) fit a response of 0.236 s and damping 1
-    /// within 0.9 pt; the push's 0.344 s misses by 4.7 pt, the release's 0.127 s by 17.6 pt. The same
-    /// capture's swipe past the middle fit `release` again (response 0.125 to 0.131 s).
-    static let goBack = Animation.spring(response: 0.236, dampingFraction: 1)
+    static func settlingResponse(remaining: CGFloat, speed: CGFloat) -> Double {
+        guard speed > 0 else { return slowestResponse }
+        // At least a few frames: a finger lifted on the edge itself has nowhere to go.
+        return min(max(Double(remaining / speed), 0.05), slowestResponse)
+    }
+
+    private static let slowestResponse = 0.238
 
     /// What to call when each pushed view is popped (a bound link's `isActive` set back to false).
     @MainActor
@@ -360,13 +398,13 @@ struct NavigationPushed: Identifiable {
     }
 
     /// Pops `id` and what was pushed over it. A back swipe's pop goes on from where the finger left
-    /// the level: it keeps that shift and slides out the rest of the width, on `release`'s spring, as
+    /// the level: it keeps that shift and slides out the rest of the width, on the `settling` spring, as
     /// the level under it is uncovered.
     @MainActor
-    static func pop(_ id: Int, from stack: Binding<[NavigationPushed]>, swiped: Binding<CGFloat>? = nil) {
+    static func pop(_ id: Int, from stack: Binding<[NavigationPushed]>, swiped: Binding<CGFloat>? = nil, settling: Animation? = nil) {
         guard let index = stack.wrappedValue.firstIndex(where: { $0.id == id && !$0.leaving }) else { return }
         let gone = stack.wrappedValue[index...].map(\.id)
-        withAnimation(swiped == nil ? slide : release, completionCriteria: .logicallyComplete) {
+        withAnimation(settling ?? slide, completionCriteria: .logicallyComplete) {
             for popped in index ..< stack.wrappedValue.count { stack.wrappedValue[popped].leaving = true }
             swiped?.wrappedValue = 0
         } completion: {
