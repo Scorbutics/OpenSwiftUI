@@ -39,6 +39,14 @@ times step a scroll or a push the same way. `render()` is unchanged: still settl
 A snapshot is also one flat buffer per frame (`binaryEncoded()`, read back with
 `_HeadlessSnapshot(binary:)`), laid out in [BinaryDisplayList.md](BinaryDisplayList.md).
 
+## Culling (`cullsToBounds`)
+
+With `renderer.cullsToBounds = true`, a snapshot leaves out drawings wholly outside the view's bounds,
+or outside the bounds of the scroll view they are in. A long list's rows off screen are not laid out
+as text, encoded or drawn, so a frame costs what the screen shows. A shadow's caster is kept as far
+out as its blur reaches (3 radii plus its offset). It is off by default: the oracle compares every
+item a view draws. A host that only draws frames (the browser's app worker) turns it on.
+
 ## Frame timings (`HeadlessFrameTracer.swift`)
 
 With `OPENSWIFTUI_HEADLESS_FRAME_TRACE=1` (or `renderer.tracesFrames = true`) each frame the renderer

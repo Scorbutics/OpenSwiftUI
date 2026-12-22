@@ -65,6 +65,15 @@ public final class _HeadlessRenderer {
         set { host.roundsFittingHeightUp = newValue }
     }
 
+    /// Whether a snapshot leaves out what cannot show: drawings wholly outside the view's bounds, or
+    /// outside the bounds of the scroll view they are in (a long list's rows off screen). A shadow's
+    /// caster is kept as far out as its blur reaches. Off by default: the oracle compares every item.
+    /// On, a frame for a screen costs what the screen shows, not what its scroll views hold.
+    public var cullsToBounds: Bool {
+        get { host.cullsToBounds }
+        set { host.cullsToBounds = newValue }
+    }
+
     /// Lays the view out, runs the animations it starts to their end, and returns what it draws.
     public func render() -> _HeadlessSnapshot {
         host.renderSnapshot()
@@ -136,6 +145,7 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package let safeArea: EdgeInsets
     package private(set) var size: CGSize = .zero
     package var roundsFittingHeightUp = false
+    package var cullsToBounds = false
     /// Whether the view was ever sized to fit (``renderSnapshot()``, ``renderLiveFrame(at:)``).
     private var hasRendered = false
     /// The soonest a render asked to be followed by another (an animation running), in seconds; nil
@@ -225,7 +235,7 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
             if printsTree {
                 print("View \(address(of: self)) at \(currentTimestamp):\n\(list.description)")
             }
-            return _HeadlessSnapshot(list, size: size, scale: scale)
+            return _HeadlessSnapshot(list, size: size, scale: scale, culled: cullsToBounds)
         }
         guard let frameTracer else { return snapshot() }
         return frameTracer.handOff(snapshot)
