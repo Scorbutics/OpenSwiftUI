@@ -46,8 +46,7 @@ extension _HeadlessRenderer {
             azimuth: .zero,
             touchType: .direct
         )
-        let taken = host.eventBindingManager.send([EventID(type: TouchEvent.self, serial: id): event])
-        return !taken.isEmpty
+        return host.send(event, finger: id)
     }
 
     /// The renderer's clock: where ``touch(_:id:at:time:)`` events are placed when no time is given.

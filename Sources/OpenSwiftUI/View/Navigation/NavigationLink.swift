@@ -6,7 +6,7 @@
 //  (motu, oracle/).
 //  Status: WIP. A link at rest is a button showing its label (the oracle: an element with the button
 //  trait, its label in the accent color). Activating it pushes its destination on the enclosing
-//  stack (a value-based link pushes nothing yet), and a link in a list row is drawn as any button.
+//  stack, or appends its value to the stack's path, and a link in a list row is drawn as any button.
 //
 
 public import OpenSwiftUICore
@@ -22,8 +22,11 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     let destination: Destination?
     /// A bound link's: true while its destination is pushed.
     let isActive: Binding<Bool>?
+    /// A value link's: what it appends to the stack's path.
+    let value: NavigationPath.Element?
 
-    init(label: Label, destination: Destination?, isActive: Binding<Bool>? = nil) {
+    init(label: Label, destination: Destination?, isActive: Binding<Bool>? = nil, value: NavigationPath.Element? = nil) {
+        self.value = value
         self.label = label
         self.destination = destination
         self.isActive = isActive
@@ -85,7 +88,7 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     }
 
     private func show(animated: Bool) {
-        // A value-based link pushes what a navigationDestination maps its value to: not yet.
+        if let value { push?.append(value) }
         guard let destination, let push else { return }
         let isActive = isActive
         let state = $pushed
@@ -134,12 +137,12 @@ extension NavigationLink where Label == Text {
 extension NavigationLink where Destination == Never {
     /// Creates a navigation link that presents the view corresponding to a value.
     public init<P>(value: P?, @ViewBuilder label: () -> Label) where P: Hashable {
-        self.init(label: label(), destination: nil)
+        self.init(label: label(), destination: nil, value: value.map { .init($0) })
     }
 
     /// Creates a navigation link that presents the view corresponding to a codable value.
     public init<P>(value: P?, @ViewBuilder label: () -> Label) where P: Decodable, P: Encodable, P: Hashable {
-        self.init(label: label(), destination: nil)
+        self.init(label: label(), destination: nil, value: value.map { .init(codable: $0) })
     }
 }
 
@@ -148,14 +151,14 @@ extension NavigationLink where Label == Text, Destination == Never {
     /// Creates a navigation link that presents the view corresponding to a value, with a text label
     /// that the link generates from a localized string key.
     public init<P>(_ titleKey: LocalizedStringKey, value: P?) where P: Hashable {
-        self.init(label: Text(titleKey), destination: nil)
+        self.init(label: Text(titleKey), destination: nil, value: value.map { .init($0) })
     }
 
     /// Creates a navigation link that presents the view corresponding to a value, with a text label
     /// that the link generates from a title string.
     @_disfavoredOverload
     public init<S, P>(_ title: S, value: P?) where S: StringProtocol, P: Hashable {
-        self.init(label: Text(title), destination: nil)
+        self.init(label: Text(title), destination: nil, value: value.map { .init($0) })
     }
 }
 

@@ -75,7 +75,7 @@ extension View {
 @available(OpenSwiftUI_v4_0, *)
 extension View {
     /// Associates a destination view with a binding that can be used to push the view onto a
-    /// navigation stack.
+    /// navigation stack (WIP: not pushed yet).
     nonisolated public func navigationDestination<V>(
         isPresented: Binding<Bool>,
         @ViewBuilder destination: () -> V
@@ -84,18 +84,19 @@ extension View {
     }
 
     /// Associates a destination view with a presented data type for use within a navigation stack.
-    ///
-    /// At rest, with nothing in the stack's path, nothing is pushed.
     nonisolated public func navigationDestination<D, C>(
         for data: D.Type,
         @ViewBuilder destination: @escaping (D) -> C
     ) -> some View where D: Hashable, C: View {
-        self
+        transformPreference(NavigationDestinationsKey.self) {
+            // Said outside another for the same type, this one wins.
+            $0.views[ObjectIdentifier(D.self)] = { value in (value.base as? D).map { AnyView(destination($0)) } }
+        }
     }
 
     /// Associates a destination view with a bound value for use within a navigation stack.
     ///
-    /// At rest, with the value nil, nothing is pushed.
+    /// WIP: not pushed yet.
     nonisolated public func navigationDestination<D, C>(
         item: Binding<D?>,
         @ViewBuilder destination: @escaping (D) -> C

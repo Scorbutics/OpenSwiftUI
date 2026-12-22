@@ -5,7 +5,10 @@
 //  Status: WIP. A field at rest, as an iPhone draws it (motu oracle, iPhone 16 Pro, iOS 18.5): as
 //  wide as it is offered, 22⅓ points tall, its text on one line at its leading edge, in the middle
 //  of its height; empty, its prompt (else its title) in the placeholder colour. One accessibility
-//  element, labelled with its title. Editing, focus and the field styles' looks are not implemented.
+//  element, labelled with its title. Without UIKit it is edited through _HeadlessTextInput: tapped, it
+//  takes what is typed at its end, a steady caret after it (the caret is not measured against the
+//  oracle; it does not move, and nothing is selected). FocusState and the field styles' looks are not
+//  implemented, nor a field that edits a formatted value: that one is at rest only.
 
 public import Foundation
 public import OpenSwiftUICore
@@ -14,7 +17,8 @@ public import OpenSwiftUICore
 
 @available(OpenSwiftUI_v1_0, *)
 public struct TextField<Label>: View where Label: View {
-    var text: String
+    /// What the field edits; a constant for a field at rest only (a formatted value).
+    var text: Binding<String>
     var prompt: Text?
     var title: Text?
     var label: Label
@@ -27,7 +31,18 @@ public struct TextField<Label>: View where Label: View {
     /// TextField(_:text:axis:) with Axis.vertical, 21⅓).
     static var verticalLineHeight: CGFloat { 21 + 1.0 / 3 }
 
+    #if !canImport(Darwin)
+    @State private var id: Int?
+    @State private var isEditing = false
+    @Environment(\.submitActions) private var submitActions
+    @Environment(\.isEnabled) private var isEnabled
+    #endif
+
     init(text: String, prompt: Text?, title: Text?, label: Label) {
+        self.init(text: .constant(text), prompt: prompt, title: title, label: label)
+    }
+
+    init(text: Binding<String>, prompt: Text?, title: Text?, label: Label) {
         self.text = text
         self.prompt = prompt
         self.title = title
@@ -35,21 +50,63 @@ public struct TextField<Label>: View where Label: View {
     }
 
     public var body: some View {
+        #if canImport(Darwin)
+        field
+        #else
+        field
+            .onTapGesture { if isEnabled { edit() } }
+            .accessibilityAction { if isEnabled { edit() } }
+            // Gone from the screen, it is not edited any more.
+            .onDisappear { if let id, _HeadlessTextInput.field?.id == id { _HeadlessTextInput.end() } }
+        #endif
+    }
+
+    private var field: some View {
         ZStack(alignment: .leading) {
-            if text.isEmpty {
+            if text.wrappedValue.isEmpty {
                 if let placeholder = prompt ?? title {
                     placeholder.foregroundStyle(Self.placeholderColor)
                 }
-            } else {
-                Text(verbatim: text)
             }
+            #if canImport(Darwin)
+            if !text.wrappedValue.isEmpty { Text(verbatim: text.wrappedValue) }
+            #else
+            if isEditing {
+                HStack(alignment: .lastTextBaseline, spacing: 0) {
+                    Text(verbatim: text.wrappedValue)
+                    // As tall as a line and nothing wide: the caret is in the middle of the text's last one.
+                    Text(verbatim: "\u{200B}").overlay {
+                        Capsule().fill(.tint).frame(width: 2, height: 21)
+                    }
+                }
+            } else if !text.wrappedValue.isEmpty {
+                Text(verbatim: text.wrappedValue)
+            }
+            #endif
         }
-        .lineLimit(1)
+        // A field that grows vertically wraps its text; the other keeps it on one line.
+        .lineLimit(axis == .vertical ? nil : 1)
         .frame(maxWidth: .infinity, minHeight: axis == .vertical ? Self.verticalLineHeight : Self.lineHeight, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title ?? prompt ?? Text(verbatim: ""))
+        .accessibilityValue(Text(verbatim: text.wrappedValue))
     }
+
+    #if !canImport(Darwin)
+    private func edit() {
+        let id = self.id ?? _HeadlessTextInput.makeID()
+        self.id = id
+        isEditing = true
+        let state = $isEditing
+        let actions = submitActions
+        _HeadlessTextInput.begin(.init(
+            id: id, text: text, isMultiline: axis == .vertical,
+            submit: { for action in actions where action.triggers.contains(.text) { action.action() } },
+            ended: { state.wrappedValue = false }
+        ))
+    }
+    #endif
 
     /// The colour of a prompt (the documented placeholder text colour: #3C3C43 at 30%).
     static var placeholderColor: Color {
@@ -66,22 +123,22 @@ extension TextField: Sendable {}
 extension TextField where Label == Text {
     /// Creates a text field with a text label generated from a localized title string.
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>) {
-        self.init(text: text.wrappedValue, prompt: nil, title: Text(titleKey), label: Text(titleKey))
+        self.init(text: text, prompt: nil, title: Text(titleKey), label: Text(titleKey))
     }
 
     /// Creates a text field with a text label generated from a title string.
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>) where S: StringProtocol {
-        self.init(text: text.wrappedValue, prompt: nil, title: Text(title), label: Text(title))
+        self.init(text: text, prompt: nil, title: Text(title), label: Text(title))
     }
 
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?) {
-        self.init(text: text.wrappedValue, prompt: prompt, title: Text(titleKey), label: Text(titleKey))
+        self.init(text: text, prompt: prompt, title: Text(titleKey), label: Text(titleKey))
     }
 
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, prompt: Text?) where S: StringProtocol {
-        self.init(text: text.wrappedValue, prompt: prompt, title: Text(title), label: Text(title))
+        self.init(text: text, prompt: prompt, title: Text(title), label: Text(title))
     }
 
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, axis: Axis) {
@@ -134,7 +191,7 @@ extension TextField {
     /// Creates a text field with a prompt and a label view (which an iPhone does not show outside a
     /// form).
     nonisolated public init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) {
-        self.init(text: text.wrappedValue, prompt: prompt, title: nil, label: label())
+        self.init(text: text, prompt: prompt, title: nil, label: label())
     }
 
     nonisolated public init(text: Binding<String>, prompt: Text? = nil, axis: Axis, @ViewBuilder label: () -> Label) {

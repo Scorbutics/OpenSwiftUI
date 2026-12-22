@@ -106,8 +106,12 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package private(set) lazy var eventBindingManager: EventBindingManager = {
         let manager = EventBindingManager()
         manager.host = self
+        manager.delegate = self
         return manager
     }()
+    /// The fingers down, and whether the gestures have ended or failed since the first of them.
+    private var fingers: Set<Int> = []
+    private var gesturesAreOver = false
     package var propertiesNeedingUpdate: ViewRendererHostProperties = .all
     package var renderingPhase: ViewRenderingPhase = .none
     package var externalUpdateCount: Int = .zero
@@ -310,5 +314,27 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
 /// events ``eventBindingManager`` sends, and ``ViewRendererHost`` routes them into the graph.
 extension HeadlessRendererHost: EventGraphHost {
     package var focusedResponder: ResponderNode? { nil }
+}
+
+extension HeadlessRendererHost: EventBindingManagerDelegate {
+    package func didUpdate(phase: GesturePhase<Void>, in eventBindingManager: EventBindingManager) {
+        switch phase {
+        case .ended, .failed: gesturesAreOver = true
+        default: gesturesAreOver = false
+        }
+    }
+
+    /// One finger's touch. A first finger after gestures that ended or failed starts them afresh, as UIKit
+    /// resets the recognizer that holds them: otherwise the touch after one whose gesture took its own view
+    /// away (a link that pushes, a button that is replaced) is lost. Those still possible (the second
+    /// tap of a double one) go on.
+    package func send<Touch: EventType>(_ event: Touch, finger id: Int) -> Bool {
+        if fingers.isEmpty, gesturesAreOver, case .began = event.phase {
+            Update.ensure { eventBindingManager.reset() }
+            gesturesAreOver = false
+        }
+        if event.phase.isTerminal { fingers.remove(id) } else { fingers.insert(id) }
+        return !eventBindingManager.send([EventID(type: Touch.self, serial: id): event]).isEmpty
+    }
 }
 #endif
