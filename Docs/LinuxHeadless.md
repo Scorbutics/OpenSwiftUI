@@ -18,6 +18,24 @@ least half a second and the view renders again. Animations read the time, not th
 frames, so they reach the same end in a few passes. The clock stops after 10 s: an animation that
 never ends (`repeatForever`) is drawn where it is then.
 
+## Frame by frame (`renderFrame(at:)`)
+
+A host that draws its own frames (a browser at 30 FPS) steps the view instead of settling it:
+
+    renderer.update(rootView: AnyView(Card(expanded: true)))
+    for frame in 0..<30 {
+        let snapshot = renderer.renderFrame(at: start + Double(frame) / 30)
+    }
+
+Each call renders ONE frame with the renderer's clock set to the timestamp, what is in motion drawn
+where it is then; nothing settles. A view never rendered is first sized to fit, as `render()` sizes
+it, and keeps that size from then on. The clock never goes back: an earlier timestamp renders at the
+clock as it is. Animations read the time, so frames at the same timestamps draw the same; over its
+first frames an animator sets its clock from the frames it gets (`AnimatorState.update`), so a spring
+starts 1/60 s before the first frame it moves in. Touches (`touch(_:id:at:time:)`) placed at frame
+times step a scroll or a push the same way. `render()` is unchanged: still settled.
+`renderFrame(after:)` moves the clock by an interval instead.
+
 ## Frame timings (`HeadlessFrameTracer.swift`)
 
 With `OPENSWIFTUI_HEADLESS_FRAME_TRACE=1` (or `renderer.tracesFrames = true`) each frame the renderer

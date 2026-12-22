@@ -96,6 +96,22 @@ public final class _HeadlessRenderer {
         host.frameTracer?.takeTimings() ?? []
     }
 
+    /// LIVE, at a time: one frame with the renderer's clock at `timestamp` seconds, what is in motion
+    /// drawn where it is then. Nothing settles, so an animation, a scroll or a push is stepped frame
+    /// by frame: frames at the same timestamps draw the same, however many came before.
+    ///
+    ///     renderer.update(rootView: AnyView(Card(expanded: true)))
+    ///     let start = renderer.currentTime
+    ///     for frame in 0..<30 {
+    ///         let snapshot = renderer.renderFrame(at: start + Double(frame) / 30)
+    ///     }
+    ///
+    /// A view not rendered yet is first sized to fit, as ``render()`` sizes it, and keeps that size
+    /// from then on. The clock never goes back: a `timestamp` before it renders at the clock as it is.
+    public func renderFrame(at timestamp: Double) -> _HeadlessSnapshot {
+        host.renderLiveFrame(at: timestamp)
+    }
+
     /// When the view wants its next frame, in seconds from its last: an animation's next tick, or a
     /// change of its state (0). Nil while nothing moves or changed.
     public var nextFrameIn: Double? {
@@ -115,6 +131,8 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package let safeArea: EdgeInsets
     package private(set) var size: CGSize = .zero
     package var roundsFittingHeightUp = false
+    /// Whether the view was ever sized to fit (``renderSnapshot()``, ``renderLiveFrame(at:)``).
+    private var hasRendered = false
     /// The soonest a render asked to be followed by another (an animation running), in seconds; nil
     /// when nothing is in motion.
     private var pendingUpdate: Double?
@@ -221,6 +239,7 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         size = CGSize(width: width, height: height ?? fitted(fitting.height))
         invalidateProperties([.size, .containerSize])
         pendingUpdate = nil
+        hasRendered = true
     }
 
     private func fitted(_ height: CGFloat) -> CGFloat {
@@ -307,6 +326,25 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         HeadlessFrameTracer.with(frameTracer) {
             pendingUpdate = nil
             render(interval: max(interval, 0), targetTimestamp: nil)
+            return handOff()
+        }
+    }
+
+    /// One frame with the clock at `timestamp` seconds, nothing settled. A view never rendered is
+    /// first sized to fit, as ``renderSnapshot()`` sizes it, at that time; after that its size is
+    /// kept, as a window keeps it while what is in it moves. The clock never goes back: a timestamp
+    /// before it renders at the clock as it is.
+    package func renderLiveFrame(at timestamp: Double) -> _HeadlessSnapshot {
+        HeadlessFrameTracer.with(frameTracer) {
+            if timestamp > currentTimestamp.seconds {
+                // Set, not added to: a frame at a timestamp reads exactly that time.
+                currentTimestamp = Time(seconds: timestamp)
+            }
+            if !hasRendered {
+                sizeToFit()
+            }
+            pendingUpdate = nil
+            render(targetTimestamp: nil)
             return handOff()
         }
     }
