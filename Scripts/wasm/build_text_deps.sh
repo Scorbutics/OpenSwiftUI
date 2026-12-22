@@ -53,6 +53,8 @@ if "ft_wasi_jmp_buf" not in source:
     open(path, "w").write(source.replace(original, wasi))
 PY
 
+# FreeType 2.13.2 asks for CMake 2.8; CMake 4 refuses a minimum under 3.5 unless told to configure anyway.
+export CMAKE_POLICY_VERSION_MINIMUM="${CMAKE_POLICY_VERSION_MINIMUM:-3.5}"
 cat > toolchain.cmake <<CMAKE
 set(CMAKE_SYSTEM_NAME WASI)
 set(CMAKE_SYSTEM_PROCESSOR wasm32)

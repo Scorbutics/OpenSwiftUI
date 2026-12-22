@@ -921,6 +921,19 @@ if renderGTKCondition {
 if !buildForDarwinPlatform {
     package.targets.append(
         .executableTarget(
+            name: "HeadlessWasmBench",
+            dependencies: ["OpenSwiftUI", "OpenSwiftUICore"],
+            swiftSettings: sharedSwiftSettings,
+            linkerSettings: [
+                .linkedLibrary("wasi-emulated-signal", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-mman", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-process-clocks", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-getpid", .when(platforms: [.wasi])),
+            ]
+        )
+    )
+    package.targets.append(
+        .executableTarget(
             name: "HeadlessWasmExample",
             dependencies: ["OpenSwiftUI", "OpenSwiftUICore"],
             swiftSettings: sharedSwiftSettings,
