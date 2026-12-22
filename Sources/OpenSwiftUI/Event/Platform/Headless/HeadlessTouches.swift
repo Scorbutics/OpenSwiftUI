@@ -46,8 +46,12 @@ extension _HeadlessRenderer {
             azimuth: .zero,
             touchType: .direct
         )
-        let taken = host.eventBindingManager.send([EventID(type: TouchEvent.self, serial: id): event])
-        return !taken.isEmpty
+        let events: [EventID: any EventType] = [EventID(type: TouchEvent.self, serial: id): event]
+        guard let tracer = host.frameTracer else {
+            return !host.eventBindingManager.send(events).isEmpty
+        }
+        // Input the next frame counts.
+        return !tracer.input { host.eventBindingManager.send(events) }.isEmpty
     }
 
     /// The renderer's clock: where ``touch(_:id:at:time:)`` events are placed when no time is given.

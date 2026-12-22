@@ -76,6 +76,26 @@ public final class _HeadlessRenderer {
         host.renderLiveFrame(after: interval)
     }
 
+    /// Whether each frame's phases are timed (``frameTimings``): off unless the environment variable
+    /// `OPENSWIFTUI_HEADLESS_FRAME_TRACE` is set. Off, a frame costs one branch per phase more.
+    public var tracesFrames: Bool {
+        get { host.frameTracer != nil }
+        set {
+            guard newValue != tracesFrames else { return }
+            host.frameTracer = newValue ? HeadlessFrameTracer() : nil
+        }
+    }
+
+    /// The frames timed since the last call, oldest first, and the record starts afresh. Empty while
+    /// ``tracesFrames`` is off.
+    ///
+    ///     renderer.tracesFrames = true
+    ///     _ = renderer.renderFrame(after: 1.0 / 30)
+    ///     for frame in renderer.takeFrameTimings() { print(frame.total) }
+    public func takeFrameTimings() -> [_HeadlessFrameTiming] {
+        host.frameTracer?.takeTimings() ?? []
+    }
+
     /// When the view wants its next frame, in seconds from its last: an animation's next tick, or a
     /// change of its state (0). Nil while nothing moves or changed.
     public var nextFrameIn: Double? {
@@ -100,6 +120,10 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     private var pendingUpdate: Double?
 
     package var currentTimestamp: Time = .zero
+    /// Times each frame's phases (``_HeadlessFrameTiming``); nil, the default, unless
+    /// `OPENSWIFTUI_HEADLESS_FRAME_TRACE` is set.
+    package var frameTracer: HeadlessFrameTracer? =
+        HeadlessFrameTracer.isEnabledByEnvironment ? HeadlessFrameTracer() : nil
     /// Where a finger's events go (``_HeadlessRenderer/touch(_:id:at:)``): to the gestures under it, as a
     /// hosting view's gesture recognizer sends them.
     /// Touches reach a gesture only in a host made with `touches` (its graph computes its responders).
@@ -147,19 +171,11 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     }
 
     package func renderSnapshot() -> _HeadlessSnapshot {
-        // The height that fits the width (asked with no height proposed, as a hosting view sizes
-        // itself), then the frame laid out at that size. The first pass only brings the graph up to
-        // date: at the given height, or none. Never an infinite one: a view that divides its space
-        // (a GeometryReader keeping an aspect ratio) would lay out at NaN.
-        size = CGSize(width: width, height: height ?? 0)
-        invalidateProperties([.size, .containerSize])
-        render(updateDisplayList: false, targetTimestamp: nil)
-        let fitting = Update.ensure {
-            viewGraph.sizeThatFits(_ProposedSize(width: width, height: height))
-        }
-        size = CGSize(width: width, height: height ?? fitted(fitting.height))
-        invalidateProperties([.size, .containerSize])
-        pendingUpdate = nil
+        HeadlessFrameTracer.with(frameTracer) { renderSettledSnapshot() }
+    }
+
+    private func renderSettledSnapshot() -> _HeadlessSnapshot {
+        sizeToFit()
         render(targetTimestamp: nil)
         if settleAnimations(), height == nil {
             // At rest the view may fit another height (a row that animated in).
@@ -173,13 +189,38 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
                 settleAnimations()
             }
         }
-        let list = Update.ensure { viewGraph.rootDisplayList?.0 } ?? DisplayList()
         // The display list it settled on, printed as the view renderer prints each one it draws
         // (OPENSWIFTUI_PRINT_TREE, SwiftUI's SWIFTUI_PRINT_TREE): to be set beside the oracle's.
-        if ProcessEnvironment.bool(forKey: "OPENSWIFTUI_PRINT_TREE") ?? false {
-            print("View \(address(of: self)) at \(currentTimestamp):\n\(list.description)")
+        return handOff(printsTree: ProcessEnvironment.bool(forKey: "OPENSWIFTUI_PRINT_TREE") ?? false)
+    }
+
+    /// The display list the graph holds now, as a snapshot: the hand-off of the last frame.
+    private func handOff(printsTree: Bool = false) -> _HeadlessSnapshot {
+        func snapshot() -> _HeadlessSnapshot {
+            let list = Update.ensure { viewGraph.rootDisplayList?.0 } ?? DisplayList()
+            if printsTree {
+                print("View \(address(of: self)) at \(currentTimestamp):\n\(list.description)")
+            }
+            return _HeadlessSnapshot(list, size: size, scale: scale)
         }
-        return _HeadlessSnapshot(list, size: size, scale: scale)
+        guard let frameTracer else { return snapshot() }
+        return frameTracer.handOff(snapshot)
+    }
+
+    /// The height that fits the width (asked with no height proposed, as a hosting view sizes
+    /// itself), set as the size the next render lays the view out at. The pass that asks only brings
+    /// the graph up to date: at the given height, or none. Never an infinite one: a view that divides
+    /// its space (a GeometryReader keeping an aspect ratio) would lay out at NaN.
+    private func sizeToFit() {
+        size = CGSize(width: width, height: height ?? 0)
+        invalidateProperties([.size, .containerSize])
+        render(updateDisplayList: false, targetTimestamp: nil)
+        let fitting = Update.ensure {
+            viewGraph.sizeThatFits(_ProposedSize(width: width, height: height))
+        }
+        size = CGSize(width: width, height: height ?? fitted(fitting.height))
+        invalidateProperties([.size, .containerSize])
+        pendingUpdate = nil
     }
 
     private func fitted(_ height: CGFloat) -> CGFloat {
@@ -263,10 +304,11 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package var nextFrameIn: Double? { nextFrame() }
 
     package func renderLiveFrame(after interval: Double) -> _HeadlessSnapshot {
-        pendingUpdate = nil
-        render(interval: max(interval, 0), targetTimestamp: nil)
-        let list = Update.ensure { viewGraph.rootDisplayList?.0 } ?? DisplayList()
-        return _HeadlessSnapshot(list, size: size, scale: scale)
+        HeadlessFrameTracer.with(frameTracer) {
+            pendingUpdate = nil
+            render(interval: max(interval, 0), targetTimestamp: nil)
+            return handOff()
+        }
     }
 
     /// Runs what the last render set in motion to its end: while the graph asks for another frame,

@@ -197,10 +197,14 @@ extension ViewRendererHost {
             let viewGraph = viewGraph
             currentTimestamp += interval
             let time = currentTimestamp
+            // OpenSwiftUI addition: nil unless a headless host traces its frames.
+            let tracer = HeadlessFrameTracer.active
+            tracer?.beginFrame(at: time)
             viewGraph.flushTransactions()
             Graph.withoutUpdate {
                 updateGraph()
             }
+            tracer?.endInput()
             renderingPhase = .rendering
             var (displayList, version) = (DisplayList(), DisplayList.Version())
             Signpost.renderUpdate.traceInterval(
@@ -226,6 +230,7 @@ extension ViewRendererHost {
                     }
                 } while true
             }
+            tracer?.endUpdate()
             var nextTime = viewGraph.nextUpdate.views.time
             if updateDisplayList {
                 nextTime = renderDisplayList(
@@ -238,6 +243,7 @@ extension ViewRendererHost {
                     maxVersion: DisplayList.Version(forUpdate: ())
                 )
             }
+            tracer?.endFrame()
             renderingPhase = .none
             if nextTime.seconds.isFinite {
                 let delay = max(nextTime.seconds, time.seconds) - time.seconds

@@ -18,6 +18,22 @@ least half a second and the view renders again. Animations read the time, not th
 frames, so they reach the same end in a few passes. The clock stops after 10 s: an animation that
 never ends (`repeatForever`) is drawn where it is then.
 
+## Frame timings (`HeadlessFrameTracer.swift`)
+
+With `OPENSWIFTUI_HEADLESS_FRAME_TRACE=1` (or `renderer.tracesFrames = true`) each frame the renderer
+draws is timed, phase by phase, in wall-clock seconds, and kept as data until it is taken:
+
+    renderer.tracesFrames = true
+    _ = renderer.renderFrame(after: 1.0 / 30)
+    let frames = renderer.takeFrameTimings()     // [_HeadlessFrameTiming], Codable
+
+`input` is the touches sent since the last frame, the clock moving on, the transactions the graph had
+queued (state changes) and the host's own changes; `update` is the graph brought up to date (bodies,
+layout, outputs); `displayList` is the display list handed off, for the frame a render returns the
+`_HeadlessSnapshot` built from it. A settled render is several frames. The fitting-height queries a
+settled render makes between frames are in none of them. Off, the default, a frame costs one branch
+per phase more.
+
 Shapes are data too. A fill that is not a rect, a rounded rect or an ellipse carries its path
 (`Item.path`, SVG path data in root coordinates, `evenOdd` when it says so). A gradient fill carries
 its kind (linear, radial or elliptical as `radial` with an `aspect`, angular), its stops and its
