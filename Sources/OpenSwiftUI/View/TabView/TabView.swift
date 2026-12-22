@@ -105,6 +105,11 @@ private struct TabViewLayout: View {
     @State
     private var visited: Set<Int> = []
 
+    /// The tabs whose content goes on under the bar, past where it is scrolled to, as their scroll views
+    /// tell it.
+    @State
+    private var covered: Set<Int> = []
+
     @Environment(\._headlessWindow)
     private var window
 
@@ -125,6 +130,10 @@ private struct TabViewLayout: View {
         ZStack(alignment: .bottom) {
             ForEach(visited.union([selected]).filter(subviews.indices.contains).sorted(), id: \.self) { index in
                 subviews[index]
+                    .onPreferenceChange(ContentUnderBottomBarKey.self) { isCovered in
+                        if isCovered { covered.insert(index) } else { covered.remove(index) }
+                    }
+                    .transformPreference(ContentUnderBottomBarKey.self) { $0 = false }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
                     .accessibilityElement(children: .contain)
@@ -133,6 +142,11 @@ private struct TabViewLayout: View {
                     .accessibilityHidden(index != selected)
             }
             if !isPaged {
+                // Content under the bar shows through it blurred; at the content's end, and over what
+                // does not scroll, the bar has no background (motu's TabBarProbe, capture 51113133664).
+                if covered.contains(selected) {
+                    BarBackground(edge: .top).frame(height: barHeight)
+                }
                 TabBar(
                     items: subviews.map { TabBarItem.Content(values: $0.containerValues) }.filter { !$0.values.isHidden },
                     selected: selected,

@@ -97,11 +97,20 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var clips: [Clip]?
     }
 
+    /// How a backdrop shows what is under it: blurred by a Gaussian of `blur` points that sees only what
+    /// is under the item (mirrored at its edges), its colours `saturation` times as far from their grey.
+    public struct Backdrop: Codable, Equatable, Sendable {
+        public var blur: CGFloat
+        public var saturation: CGFloat
+    }
+
     public struct Item: Codable, Equatable, Sendable {
         public enum Kind: String, Codable, Sendable {
             case fill
             case text
             case image
+            /// What is drawn under the item so far, seen through it (``Item/backdrop``): a bar's blur.
+            case backdrop
             case other
         }
 
@@ -138,6 +147,8 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         /// Set on an image drawn from an asset catalog's image set: its file (PNG or JPEG), drawn
         /// stretched to the item's frame, as the template's colour (``color``) when it is one.
         public var image: String?
+        /// Set on a ``Kind/backdrop``.
+        public var backdrop: Backdrop?
     }
 
     package init(_ list: DisplayList, size: CGSize, scale: CGFloat) {
@@ -205,10 +216,15 @@ private struct HeadlessSnapshotVisitor {
                 for index in items.indices[start...] {
                     items[index].multiply(by: color)
                 }
-            case .platformGroup:
+            case let .platformGroup(factory):
                 // Off UIKit the only platform group is a scroll view's (ScrollView.swift): what it
                 // shows is clipped to its bounds, as its UIScrollView clips on iOS.
-                let bounds = Path(CGRect(origin: .zero, size: item.frame.size))
+                let outsets = (factory as? any PlatformGroupClipping)?.clipOutsets ?? .zero
+                let bounds = Path(CGRect(
+                    x: -outsets.leading, y: -outsets.top,
+                    width: item.frame.width + outsets.leading + outsets.trailing,
+                    height: item.frame.height + outsets.top + outsets.bottom
+                ))
                 clips.append(.init(path: bounds.headlessSVG(transform: inner), evenOdd: nil))
                 append(list: list, transform: inner, opacity: opacity)
                 clips.removeLast()
@@ -272,6 +288,19 @@ private struct HeadlessSnapshotVisitor {
                 entry.outline = .path
                 entry.path = path.headlessSVG(transform: local)
                 entry.evenOdd = fillStyle.isEOFilled ? true : nil
+            }
+        case let .backdrop(effect):
+            var backdrop = _HeadlessSnapshot.Backdrop(blur: 0, saturation: 1)
+            for filter in effect.filters {
+                switch filter {
+                case let .blur(style): backdrop.blur = style.radius
+                case let .saturation(amount): backdrop.saturation = CGFloat(amount)
+                default: break
+                }
+            }
+            if backdrop.blur > 0 {
+                entry.kind = .backdrop
+                entry.backdrop = backdrop
             }
         case let .text(text, _):
             entry.kind = .text

@@ -103,6 +103,13 @@ extension RendererLeafView where Self: PlatformViewFactory {
 
 // MARK: - PlatformGroupFactory
 
+/// A platform group that shows more than its own bounds: a scroll view's content goes on under the bars
+/// and the window's edges its viewport touches.
+package protocol PlatformGroupClipping {
+    /// How far past each edge of the group its content shows.
+    var clipOutsets: EdgeInsets { get }
+}
+
 package protocol PlatformGroupFactory: AnyViewFactory {
     func makePlatformGroup() -> AnyObject?
 

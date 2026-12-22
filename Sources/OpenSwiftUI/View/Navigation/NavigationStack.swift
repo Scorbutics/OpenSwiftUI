@@ -678,27 +678,32 @@ private struct NavigationLevel<Content: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
-            NavigationStackLayout(
-                root: content.transformEnvironment(\.self) { environment in
-                    // A pushed view is presented: dismissing it pops it.
-                    guard let back else { return }
-                    let pop = back.action
-                    environment.dismiss = DismissAction { MainActor.assumeIsolated { pop() } }
-                    environment.isPresented = true
-                    environment.presentationMode = Binding(
-                        get: { PresentationMode(isPresented: true) },
-                        set: { mode in if !mode.isPresented { MainActor.assumeIsolated { pop() } } }
-                    )
-                },
-                title: title,
-                items: NavigationBarItems(toolbar),
-                back: isBackHidden ? nil : back,
-                isBarHidden: barAppearance[.navigationBar]?.visibility == .hidden,
-                search: search.flatMap { $0.isInDrawer ? $0 : nil },
-                isBarLeaving: isBarLeaving,
-                frame: proxy.frame(in: .global),
-                safeArea: proxy.safeAreaInsets
-            )
+            let root = content.transformEnvironment(\.self) { environment in
+                // A pushed view is presented: dismissing it pops it.
+                guard let back else { return }
+                let pop = back.action
+                environment.dismiss = DismissAction { MainActor.assumeIsolated { pop() } }
+                environment.isPresented = true
+                environment.presentationMode = Binding(
+                    get: { PresentationMode(isPresented: true) },
+                    set: { mode in if !mode.isPresented { MainActor.assumeIsolated { pop() } } }
+                )
+            }
+            NavigationScrolled { scrolled, barScroll in
+                NavigationStackLayout(
+                    root: root,
+                    title: title,
+                    items: NavigationBarItems(toolbar),
+                    back: isBackHidden ? nil : back,
+                    isBarHidden: barAppearance[.navigationBar]?.visibility == .hidden,
+                    search: search.flatMap { $0.isInDrawer ? $0 : nil },
+                    isBarLeaving: isBarLeaving,
+                    frame: proxy.frame(in: .global),
+                    safeArea: proxy.safeAreaInsets,
+                    barScroll: barScroll,
+                    scrolled: scrolled
+                )
+            }
         }
         .ignoresSafeArea()
         .onPreferenceChange(NavigationTitleKey.self) { title = $0 }
@@ -736,8 +741,32 @@ struct NavigationBackButtonHiddenKey: PreferenceKey {
 @available(*, unavailable)
 extension NavigationStack: Sendable {}
 
+/// Keeps how far a level's content is scrolled, as its scroll view tells it, apart from the level: a
+/// finger's every move changes this and what is under it alone.
+private struct NavigationScrolled<Content: View>: View {
+    @ViewBuilder
+    var content: (CGFloat, BarScroll) -> Content
+
+    @State
+    private var scrolled: CGFloat = 0
+
+    @State
+    private var barScroll = BarScroll()
+
+    var body: some View {
+        let told = $scrolled
+        barScroll.moved = { if told.wrappedValue != $0 { told.wrappedValue = $0 } }
+        return content(scrolled, barScroll)
+    }
+}
+
 /// The stack laid out in its window: where the bar is, and what it leaves the root.
-private struct NavigationStackLayout<Root: View>: View {
+///
+/// Scrolled, the content takes the large title's height first, point for point, its title clipped where
+/// the bar's 44 points end; then the title is inline, and the bar draws its background over what goes on
+/// under it (the oracle, motu's ScrollEdgeProbe, capture 51113133664: a bar of 100⅓ points, blurred, its
+/// title in the middle, a line under it).
+private struct NavigationStackLayout<Root: View>: View, Animatable {
     var root: Root
     var title: NavigationTitleStorage?
     var items: NavigationBarItems
@@ -754,6 +783,14 @@ private struct NavigationStackLayout<Root: View>: View {
     var frame: CGRect
     /// The safe area the stack was given, for a window the renderer does not describe.
     var safeArea: EdgeInsets
+    /// How the content's scroll view tells the bar where it is, and how far it is scrolled.
+    var barScroll: BarScroll
+    var scrolled: CGFloat
+
+    var animatableData: CGFloat {
+        get { scrolled }
+        set { scrolled = newValue }
+    }
 
     @Environment(\._headlessWindow)
     private var window
@@ -776,9 +813,11 @@ private struct NavigationStackLayout<Root: View>: View {
         // The bar begins where the status bar ends (the oracle: at 56.33 in the window, whether the
         // stack fills the screen or begins lower on it), or at the stack's top below it.
         let barTop = max(0, window.statusBarHeight - frame.minY)
-        let barHeight = NavigationBar.barHeight + (isLarge ? NavigationBar.largeTitleHeight : 0)
-            + (search != nil ? NavigationBar.drawerHeight : 0)
         let hasBar = !isBarHidden && (titleText != nil || !items.isEmpty || search != nil || back != nil)
+        let largeHeight = isLarge ? NavigationBar.largeTitleHeight : 0
+        let collapse = hasBar ? min(max(scrolled, 0), largeHeight) : 0
+        let barHeight = NavigationBar.barHeight + largeHeight - collapse
+            + (search != nil ? NavigationBar.drawerHeight : 0)
         let hasBottomBar = !items.bottom.isEmpty
         let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY)
         let safeBottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
@@ -786,6 +825,8 @@ private struct NavigationStackLayout<Root: View>: View {
         let bottom = max(safeBottom, safeArea.bottom) + (hasBottomBar ? BottomBar.height : 0)
         ZStack(alignment: .top) {
             root
+                .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
+                .environment(\.navigationBarCollapse, collapse)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // The bars are safe area: the content keeps clear of them, and what ignores the safe
                 // area (a list's background, a colour behind the screen) goes on under them. As padding
@@ -794,9 +835,15 @@ private struct NavigationStackLayout<Root: View>: View {
                 .accessibilityElement(children: .contain)
             if hasBar {
                 let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)
+                if scrolled > largeHeight {
+                    BarBackground(edge: .bottom)
+                        .frame(height: barTop + barHeight)
+                        .opacity(arrival)
+                        .modifier(NavigationLevelTranslation(dx: -shift))
+                }
                 NavigationBar(
                     title: titleText, isLarge: isLarge, items: items, back: back, search: search,
-                    titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width
+                    titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width, collapse: collapse
                 )
                 .opacity(arrival)
                 .padding(.top, barTop)
@@ -850,6 +897,8 @@ private struct NavigationBar: View {
     /// (NavigationBarTransit); the bar's width.
     var titleAway: CGFloat = 0
     var width: CGFloat = 0
+    /// How much of the large title's height the scrolled content has taken: all of it, the title is inline.
+    var collapse: CGFloat = 0
 
     static let barHeight: CGFloat = 44
     /// The drawer under the bar that holds a search field (the oracle, capture 50331892333:
@@ -862,15 +911,21 @@ private struct NavigationBar: View {
     static let margin: CGFloat = 16
 
     var body: some View {
+        let largeHeight = isLarge ? Self.largeTitleHeight - collapse : 0
         ZStack(alignment: .topLeading) {
-            Color.clear.frame(height: Self.barHeight + (isLarge ? Self.largeTitleHeight : 0))
-            if let title, isLarge {
-                title
-                    .font(.largeTitle.weight(.bold))
-                    .lineLimit(1)
-                    .padding(.leading, Self.margin)
-                    .padding(.top, Self.barHeight + Self.largeTitleTop)
-                    .accessibilityAddTraits(.isHeader)
+            Color.clear.frame(height: Self.barHeight + largeHeight)
+            if let title, largeHeight > 0 {
+                if collapse > 0 {
+                    // Going up under the bar's 44 points, which cut it.
+                    largeTitle(title)
+                        .padding(.top, Self.largeTitleTop - collapse)
+                        .frame(height: largeHeight, alignment: .top)
+                        .clipped()
+                        .padding(.top, Self.barHeight)
+                } else {
+                    largeTitle(title)
+                        .padding(.top, Self.barHeight + Self.largeTitleTop)
+                }
             } else if let title {
                 title
                     .font(.headline)
@@ -900,10 +955,18 @@ private struct NavigationBar: View {
             if let search {
                 NavigationSearchFieldView(field: search)
                     .padding(.horizontal, Self.margin)
-                    .padding(.top, Self.barHeight + (isLarge ? Self.largeTitleHeight : 0))
+                    .padding(.top, Self.barHeight + largeHeight)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func largeTitle(_ title: Text) -> some View {
+        title
+            .font(.largeTitle.weight(.bold))
+            .lineLimit(1)
+            .padding(.leading, Self.margin)
+            .accessibilityAddTraits(.isHeader)
     }
 
     /// How far apart a bar's items are (the oracle: ToolbarItemGroup's two texts, 8 apart).

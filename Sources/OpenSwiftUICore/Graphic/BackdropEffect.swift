@@ -63,15 +63,21 @@ extension BackdropEffect: ProtobufMessage {
 
 // MARK: - BackdropView
 
-struct BackdropView: RendererLeafView {
-    nonisolated static func _makeView(
+package struct BackdropView: RendererLeafView {
+    package var effect: BackdropEffect
+
+    package init(effect: BackdropEffect = BackdropEffect(color: .clear)) {
+        self.effect = effect
+    }
+
+    nonisolated package static func _makeView(
         view: _GraphValue<BackdropView>,
         inputs: _ViewInputs
     ) -> _ViewOutputs {
         makeLeafView(view: view, inputs: inputs)
     }
 
-    func content() -> DisplayList.Content.Value {
-        .backdrop(BackdropEffect(color: .clear))
+    package func content() -> DisplayList.Content.Value {
+        .backdrop(effect)
     }
 }
