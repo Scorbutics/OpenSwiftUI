@@ -161,6 +161,49 @@ let fps = 30.0
 func say(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
 say("HeadlessWasmBench: \(platform), \(passes) passes, cull=\(cull), \(Int(width))x\(Int(height))@\(Int(scale))")
 
+// MARK: - A sampler (native only, HEADLESS_BENCH_SAMPLE=<file>): a stack every 5 ms of CPU time while a
+// scenario's first frame renders, written as raw return addresses with the process's mappings, for
+// llvm-symbolizer. Diagnosis only: backtrace() in a signal handler is not async-signal-safe.
+#if !os(WASI) && canImport(Glibc)
+import Glibc
+
+nonisolated(unsafe) var samples = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 64 * 20000)
+nonisolated(unsafe) var sampleDepths = UnsafeMutablePointer<Int32>.allocate(capacity: 20000)
+nonisolated(unsafe) var sampleCount = 0
+nonisolated(unsafe) var sampling = false
+let sampleFile = ProcessInfo.processInfo.environment["HEADLESS_BENCH_SAMPLE"]
+
+func startSampler() {
+    guard sampleFile != nil else { return }
+    var action = sigaction()
+    action.__sigaction_handler.sa_handler = { _ in
+        guard sampling, sampleCount < 20000 else { return }
+        sampleDepths[sampleCount] = backtrace(samples + sampleCount * 64, 64)
+        sampleCount += 1
+    }
+    action.sa_flags = SA_RESTART
+    sigaction(SIGPROF, &action, nil)
+    var timer = itimerval(it_interval: timeval(tv_sec: 0, tv_usec: 5000), it_value: timeval(tv_sec: 0, tv_usec: 5000))
+    setitimer(__itimer_which_t(ITIMER_PROF.rawValue), &timer, nil)
+}
+
+func writeSamples() {
+    guard let sampleFile else { return }
+    var text = (try? String(contentsOfFile: "/proc/self/maps", encoding: .utf8)) ?? ""
+    text += "SAMPLES\n"
+    for i in 0 ..< sampleCount {
+        text += (0 ..< Int(sampleDepths[i])).map { String(UInt(bitPattern: samples[i * 64 + $0]), radix: 16) }.joined(separator: " ") + "\n"
+    }
+    try? text.write(toFile: sampleFile, atomically: true, encoding: .utf8)
+    say("HeadlessWasmBench: \(sampleCount) samples in \(sampleFile)")
+}
+#else
+func startSampler() {}
+func writeSamples() {}
+nonisolated(unsafe) var sampling = false
+#endif
+
+startSampler()
 for pass in 0 ..< passes {
     for scenario in scenarios {
         let made = Date()
@@ -170,7 +213,9 @@ for pass in 0 ..< passes {
         )
         renderer.tracesFrames = true
         renderer.cullsToBounds = cull
+        sampling = pass == 0 && scenario.name == "scroll"
         _ = renderer.renderFrame(at: renderer.currentTime)
+        sampling = false
         _ = renderer.takeFrameTimings()
         let firstFrame = Date().timeIntervalSince(made)
         let start = renderer.currentTime
@@ -204,3 +249,4 @@ for pass in 0 ..< passes {
         ))
     }
 }
+writeSamples()
