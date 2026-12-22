@@ -74,6 +74,30 @@ The module reads the font (`OPENSWIFTUI_FONT`, else the first of `PlatformFontFa
 and writes its asset catalog through WASI, so the runtime must give it the file system (`--dir /`)
 and the same environment as the native run.
 
+## Release builds
+
+    Scripts/build_wasm.sh --product HeadlessWasmBrowser -c release
+
+- **Compiler crash.** Swift 6.3.3 aborts in cross-module optimization (`forAbstract` at
+  `ASTContext.cpp:5924`, in the `CrossModuleOptimization` pass) while compiling `OpenSwiftUICore` for
+  wasm32 with `-O`. The script passes `-Xswiftc -disable-cmo` for release builds.
+- **Output.** The release `HeadlessWasmExample` prints the same snapshot as the debug one, byte for
+  byte.
+- **Browser tests.** motu's `packages/ios-wasm` tests pass with the stripped release
+  `HeadlessWasmBrowser`.
+- **Size of `HeadlessWasmBrowser`:**
+
+  | Build | Size |
+  | --- | --- |
+  | debug | 178 MB |
+  | release, as built (with `-g`) | 163 MB |
+  | release, `llvm-objcopy --strip-debug` (keeps the `name` section) | 95 MB |
+  | release, `llvm-objcopy --strip-all` | 74 MB (25 MB with `gzip -9`) |
+
+  Of the stripped 74 MB, code is 32 MB and data is 40 MB. About 30 MB of the data is ICU's data
+  (`icudt76l`), which Foundation's internationalization layer links in. That is the next thing to
+  cut.
+
 ## In a browser
 
 `HeadlessWasmBrowser` is the same engine built as a WASI *reactor*. It has no `main` loop. The

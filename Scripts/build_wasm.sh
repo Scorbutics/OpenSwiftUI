@@ -74,6 +74,15 @@ fi
 
 if [ "$#" -gt 0 ]; then BUILD_ARGS=("$@"); else BUILD_ARGS=(--product OpenSwiftUI); fi
 
+# Swift 6.3.3 aborts in its cross-module optimization pass (`forAbstract` at ASTContext.cpp) on
+# OpenSwiftUICore for wasm32 in release builds: turn the pass off there (Docs/Wasm.md).
+for ((i = 0; i < ${#BUILD_ARGS[@]}; i++)); do
+    case "${BUILD_ARGS[i]}" in
+        -c|--configuration) [ "${BUILD_ARGS[i+1]:-}" = release ] && BUILD_ARGS+=(-Xswiftc -disable-cmo) ;;
+        -c=release|--configuration=release) BUILD_ARGS+=(-Xswiftc -disable-cmo) ;;
+    esac
+done
+
 # 3. The build. wasi-libc's emulated signal, mman, process clocks and getpid are compiled in here;
 # an executable links their libraries itself (Docs/Wasm.md), since -Xlinker also reaches host tools.
 swift build --swift-sdk "$SWIFT_SDK_ID" --scratch-path "$WASM_SCRATCH" \
