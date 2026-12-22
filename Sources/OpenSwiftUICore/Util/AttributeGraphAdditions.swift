@@ -241,9 +241,10 @@ extension Metadata {
 
     // TODO: Optimize this implementation
     package func genericType(at index: Int) -> any Any.Type {
+        // After the kind and the type descriptor, one pointer-sized word each: 16 + 8 × index on a
+        // 64-bit target, 8 + 4 × index on wasm32 (OpenSwiftUI addition: was 64-bit only).
         UnsafeRawPointer(rawValue)
-            .advanced(by: index &* 8)
-            .advanced(by: 16)
+            .advanced(by: (index &+ 2) &* MemoryLayout<UnsafeRawPointer>.stride)
             .assumingMemoryBound(to: Any.Type.self)
             .pointee
     }

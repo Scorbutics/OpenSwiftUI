@@ -7,6 +7,7 @@
 //  ID: 2319071E64CA2FA820BFB26F46C6ECC6 (SwiftUICore)
 
 import OpenAttributeGraphShims
+import OpenSwiftUI_SPI
 
 // MARK: - ConditionalProtocolDescriptor
 
@@ -80,11 +81,29 @@ package struct ConditionalTypeDescriptor<P> where P: ConditionalProtocolDescript
             typealias Accessor =  @convention(c) (UInt, Metadata, Metadata) -> Metadata
             let nominal = Metadata(_ConditionalContent<Void, Void>.Storage.self).nominalDescriptor!
             let accessorRelativePointer = nominal.advanced(by: 12)
-            let accessor = unsafeBitCast(
-                accessorRelativePointer.advanced(by:Int(accessorRelativePointer.assumingMemoryBound(to: Int32.self).pointee)),
-                to: Accessor.self
-            )
+            #if os(WASI)
+            // On WebAssembly a descriptor's function pointers are absolute (function table indices),
+            // not relative: code has no address in linear memory to be relative to.
+            let accessorPointer = UnsafeRawPointer(bitPattern: UInt(accessorRelativePointer.assumingMemoryBound(to: UInt32.self).pointee))!
+            #else
+            let accessorPointer = accessorRelativePointer.advanced(by:Int(accessorRelativePointer.assumingMemoryBound(to: Int32.self).pointee))
+            #endif
+            #if os(WASI)
+            // OpenSwiftUI addition: the accessor uses the Swift calling convention. A call through
+            // the C function type above assumes C's, which traps on WebAssembly: called from C, as
+            // swiftcall.
+            let type = Metadata(unsafeBitCast(
+                _callMetadataAccessor2(
+                    accessorPointer,
+                    unsafeBitCast(metadata.genericType(at: 0), to: UnsafeRawPointer.self),
+                    unsafeBitCast(metadata.genericType(at: 1), to: UnsafeRawPointer.self)
+                ),
+                to: Any.Type.self
+            ))
+            #else
+            let accessor = unsafeBitCast(accessorPointer, to: Accessor.self)
             let type = accessor(0, Metadata(metadata.genericType(at: 0)), Metadata(metadata.genericType(at: 1)))
+            #endif
             storage = .either(type.type, f: falseDescriptor, t: trueDescriptor)
             count = falseDescriptor.count + trueDescriptor.count
         } else if descriptor == optionalTypeDescriptor {

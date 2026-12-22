@@ -148,6 +148,28 @@ index a3cabf4..0acede7 100644
      const void *retained_context = context ? IAG::swift::retain(context) : nullptr;
      return IAGClosureStorage((void *)thunk, retained_context);
  }
+diff --git a/Sources/ComputeCxx/Comparison/Compare.cpp b/Sources/ComputeCxx/Comparison/Compare.cpp
+index c7d340b..c036c90 100644
+--- a/Sources/ComputeCxx/Comparison/Compare.cpp
++++ b/Sources/ComputeCxx/Comparison/Compare.cpp
+@@ -174,7 +174,7 @@ bool Compare::operator()(ValueLayout layout, const unsigned char *lhs, const uns
+         case ValueLayoutEntryKind::CaptureRef: {
+             bool is_capture_ref = kind == ValueLayoutEntryKind::CaptureRef;
+ 
+-            size_t item_end = offset + 8;
++            size_t item_end = offset + sizeof(void *);
+ 
+             // The buffer at offset stores a pointer to the heap object.
+             const void *lhs_object;
+@@ -185,7 +185,7 @@ bool Compare::operator()(ValueLayout layout, const unsigned char *lhs, const uns
+             if (lhs_object != rhs_object) {
+                 auto heap_object_options = options & ~IAGComparisonOptionsTraceCompareFailed;
+                 if (!compare_heap_objects(lhs_object, rhs_object, heap_object_options, is_capture_ref)) {
+-                    failed(options, lhs, rhs, offset, 8, nullptr);
++                    failed(options, lhs, rhs, offset, sizeof(void *), nullptr);
+                     return false;
+                 }
+             }
 diff --git a/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp b/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp
 index 8666b66..8e58ff5 100644
 --- a/Sources/ComputeCxx/Comparison/LayoutDescriptor.cpp
