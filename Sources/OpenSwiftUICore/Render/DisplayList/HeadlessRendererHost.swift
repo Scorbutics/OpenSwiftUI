@@ -114,6 +114,11 @@ public final class _HeadlessRenderer {
 
     /// When the view wants its next frame, in seconds from its last: an animation's next tick, or a
     /// change of its state (0). Nil while nothing moves or changed.
+    ///
+    /// After ``renderFrame(at:)``, an animation whose value has come to rest at its target (within
+    /// 1e-4 of the change, two frames in a row) wants no frame, though it runs to its end: an
+    /// interpolating spring keeps running long after it stops moving. A host stepping frames stops
+    /// there; the next change asks again.
     public var nextFrameIn: Double? {
         host.nextFrameIn
     }
@@ -193,6 +198,7 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     }
 
     private func renderSettledSnapshot() -> _HeadlessSnapshot {
+        steppedFrames = false
         sizeToFit()
         render(targetTimestamp: nil)
         if settleAnimations(), height == nil {
@@ -320,10 +326,30 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         }
     }
 
-    package var nextFrameIn: Double? { nextFrame() }
+    package var nextFrameIn: Double? {
+        steppedFrames ? nextSteppedFrame() : nextFrame()
+    }
+
+    /// Whether the last render was a frame at a timestamp (``renderLiveFrame(at:)``).
+    private var steppedFrames = false
+
+    /// ``nextFrame()`` for a host that steps frames itself: an animation whose value has come to
+    /// rest at its target asks for frames until it ends, a spring long after it stops moving, but
+    /// draws nothing new in them. Only what still moves, or a change not drawn yet, wants a frame.
+    private func nextSteppedFrame() -> Double? {
+        let nextUpdate = viewGraph.nextUpdate.views
+        let graph = nextUpdate.time.seconds.isFinite && nextUpdate.isMoving
+            ? max(nextUpdate.time.seconds - currentTimestamp.seconds, 0)
+            : nil
+        switch (graph, pendingUpdate) {
+        case let (a?, b?): return min(a, b)
+        case let (a, b): return a ?? b
+        }
+    }
 
     package func renderLiveFrame(after interval: Double) -> _HeadlessSnapshot {
         HeadlessFrameTracer.with(frameTracer) {
+            steppedFrames = false
             pendingUpdate = nil
             render(interval: max(interval, 0), targetTimestamp: nil)
             return handOff()
@@ -345,6 +371,11 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
             }
             pendingUpdate = nil
             render(targetTimestamp: nil)
+            // What the frame asked for itself is in the graph's next update; the host's own changes
+            // it applied asked for an update too (`graphDidChange`), which is done. Left: changes
+            // still waiting for a frame.
+            pendingUpdate = viewGraph.hasPendingTransactions || !propertiesNeedingUpdate.isEmpty ? 0 : nil
+            steppedFrames = true
             return handOff()
         }
     }

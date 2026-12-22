@@ -34,6 +34,11 @@ final public class OpenSwiftUIGlue: CoreGlue {
         ViewGraph.current.nextUpdate.views.interval(interval, reason: reason)
     }
 
+    override final public func nextRestingUpdate(nextTime: Time, interval: Double, reason: UInt32?) {
+        ViewGraph.current.nextUpdate.views.atRest(nextTime)
+        ViewGraph.current.nextUpdate.views.interval(interval, reason: reason)
+    }
+
     override final public func hasTestHost() -> Bool {
         _TestApp.host != nil
     }

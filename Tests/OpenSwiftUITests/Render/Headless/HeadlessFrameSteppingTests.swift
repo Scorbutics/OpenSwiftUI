@@ -129,5 +129,49 @@ struct HeadlessFrameSteppingTests {
         renderer.update(rootView: AnyView(SpringSlide(moved: true)))
         #expect(try x(renderer.render()) == 100)
     }
+
+    @Test
+    func noFrameIsWantedOnceTheSpringHasComeToRest() throws {
+        let start = 1.0
+        let renderer = springing(at: start)
+        // At rest before the change: nothing wanted. The change wants a frame at once.
+        let rest = _HeadlessRenderer(rootView: AnyView(SpringSlide(moved: false)), width: 200, scale: 2)
+        _ = rest.renderFrame(at: 0)
+        #expect(rest.nextFrameIn == nil)
+        #expect(renderer.nextFrameIn == 0)
+        // Stepped at 30 FPS: frames are wanted while it moves, then none once it is at its target.
+        var stoppedAt: Double?
+        var lastX = 0.0
+        for time in frames(from: start, count: 90) {
+            lastX = try x(renderer.renderFrame(at: time))
+            if renderer.nextFrameIn == nil {
+                stoppedAt = time
+                break
+            }
+        }
+        let stop = try #require(stoppedAt, "frames still wanted 3 s after a 0.5 s spring")
+        #expect(stop - start > 0.5 && stop - start < 2)
+        // Within 1e-4 of the 100 pt it moved: below a hundredth of a point.
+        #expect(abs(lastX - 100) < 0.01)
+        // Nothing moves: a later frame draws the same and still wants none.
+        #expect(abs(try x(renderer.renderFrame(at: stop + 1)) - lastX) < 0.01)
+        #expect(renderer.nextFrameIn == nil)
+        // A new change wants frames again.
+        renderer.update(rootView: AnyView(SpringSlide(moved: false)))
+        #expect(renderer.nextFrameIn == 0)
+        _ = renderer.renderFrame(at: stop + 2)
+        _ = renderer.renderFrame(at: stop + 2 + 1.0 / 30)
+        #expect(renderer.nextFrameIn != nil)
+    }
+
+    @Test
+    func aDelayedAnimationStillWantsFramesWhileItWaits() throws {
+        let start = 1.0
+        let renderer = springing(at: start, .interpolatingSpring(duration: 0.5, bounce: 0.3).delay(0.5))
+        for time in frames(from: start, count: 12) {
+            #expect(try x(renderer.renderFrame(at: time)) == 0)
+            #expect(renderer.nextFrameIn != nil, "at \(time - start) s")
+        }
+    }
 }
 #endif
