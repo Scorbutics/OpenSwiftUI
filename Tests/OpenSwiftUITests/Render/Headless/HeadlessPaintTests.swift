@@ -351,4 +351,24 @@ struct HeadlessPaintTests {
         #expect(abs((layout(roundingUp: true).last?[3] ?? 0) - 10.333333333333336) < 0.001)
     }
 }
+// MARK: - UIKit's system colours
+
+@MainActor
+struct HeadlessSystemColorTests {
+    @Test(arguments: [
+        ("systemRed", [255, 59, 48, 255]), ("placeholderText", [60, 60, 67, 77]), ("systemFill", [120, 120, 128, 51]),
+        ("systemBackground", [255, 255, 255, 255]), ("systemGroupedBackground", [242, 242, 247, 255]),
+        ("secondarySystemGroupedBackground", [255, 255, 255, 255]), ("separator", [60, 60, 67, 74]),
+        ("systemGray6", [242, 242, 247, 255]),
+    ] as [(String, [Int])])
+    func isTheEnginesOwn(name: String, components: [Int]) throws {
+        let c = try #require(Color(_headlessSystem: name))._headlessComponents
+        #expect([c.red, c.green, c.blue, c.alpha].map { Int(($0 * 255).rounded()) } == components)
+    }
+
+    @Test
+    func aNameThatIsNoSystemColourGivesNone() {
+        #expect(Color(_headlessSystem: "systemPlaid") == nil)
+    }
+}
 #endif

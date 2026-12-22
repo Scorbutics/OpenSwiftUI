@@ -32,6 +32,19 @@ public struct SeparatorShapeStyle: ShapeStyle {
 }
 
 extension SeparatorShapeStyle {
+    /// The separator's color where there is no material behind it.
+    static func color(in environment: EnvironmentValues) -> Color {
+        let colorScheme = environment.colorScheme
+        let colorSchemeContrast = environment.colorSchemeContrast
+        return Color(
+            .sRGB,
+            red: colorScheme != .light ? 84 / 255 : 60 / 255,
+            green: colorScheme != .light ? 84 / 255 : 60 / 255,
+            blue: colorScheme != .light ? 88 / 255 : 67 / 255,
+            opacity: ((colorScheme != .light) ? 0.6 : 0.29) + ((colorSchemeContrast != .standard) ? 0.08 : 0.0)
+        )
+    }
+
     public func _apply(to shape: inout _ShapeStyle_Shape) {
         let environment = shape.environment
         #if os(macOS)
@@ -48,16 +61,7 @@ extension SeparatorShapeStyle {
             shape.role = .separator
             ForegroundMaterialStyle(material: backgroundMaterial)._apply(to: &shape)
         } else {
-            let colorScheme = environment.colorScheme
-            let colorSchemeContrast = environment.colorSchemeContrast
-            let color = Color(
-                .sRGB,
-                red: colorScheme != .light ? 84 / 255 : 60 / 255,
-                green: colorScheme != .light ? 84 / 255 : 60 / 255,
-                blue: colorScheme != .light ? 88 / 255 : 67 / 255,
-                opacity: ((colorScheme != .light) ? 0.6 : 0.29) + ((colorSchemeContrast != .standard) ? 0.08 : 0.0)
-            )
-            color._apply(to: &shape)
+            Self.color(in: environment)._apply(to: &shape)
         }
         #endif
     }
