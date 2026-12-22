@@ -215,6 +215,54 @@ struct HeadlessNavigationPushTests {
         #expect(start >= 389)
     }
 
+    /// The oracle's bar as a level is pushed: it stays where it is; the pushed level's inline title fades
+    /// in and slides from its leading edge at the trailing margin, the root's large title fades out, over
+    /// 0.35 s on the curve (0.25, 0.1, 0.25, 1) (motu's NavigationMotionProbe, captures 50736231446 and
+    /// 50921653622: the bar's layers' animations; the inline title from +206.67 points on 402).
+    @Test
+    func aPushCrossFadesTheBarAsTheOraclesDoes() throws {
+        let r = renderer(NavigationStack {
+            Text("Body").navigationTitle("Root")
+                .toolbar { ToolbarItem { NavigationLink("Open") { Text("Details").navigationTitle("Level").navigationBarTitleDisplayMode(.inline) } } }
+        })
+        func item(_ text: String) -> _HeadlessSnapshot.Item? { r.renderFrame(after: 0).items.first { $0.text == text } }
+        let rootTitle = try #require(item("Root"))
+        let id = try #require(r.accessibilityNodes().first { $0.label == "Open" && $0.actionable }?.id)
+        #expect(r.performAccessibilityAction(on: id))
+        // The slide begins on a frame after the push's commit: the bar's times count from it.
+        let start = try #require(item("Details")).frame[0]
+        var began = r.currentTime
+        while item("Details")?.frame[0] == start, r.currentTime < 1 {
+            began = r.currentTime
+            _ = r.renderFrame(after: 0.004)
+        }
+        let curve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.25, y: 0.1), endControlPoint: UnitPoint(x: 0.25, y: 1))
+        var restX: CGFloat?
+        for time in [0.05, 0.1, 0.15, 0.2, 0.25, 0.3] {
+            _ = r.renderFrame(after: began + time - r.currentTime)
+            let shown = CGFloat(curve.value(at: time / 0.35))
+            let level = try #require(item("Level"), "the pushed title at \(time) s")
+            #expect(abs(CGFloat(level.opacity) - shown) < 0.04, "pushed title at \(time) s: \(level.opacity), the oracle's \(shown)")
+            // Where it rests: its leading edge at the middle less half its width.
+            let rest = (390 - level.frame[2]) / 2
+            restX = rest
+            // How much of its way in it still has to go, as the other motions here are compared: within
+            // 0.03 (the start is found to 4 ms, the title then moving 500 points a second).
+            let distance = 390 / 2 - 16 + level.frame[2] / 2
+            let away = (level.frame[0] - rest) / distance
+            #expect(abs(away - (1 - shown)) < 0.03, "pushed title at \(time) s: \(away) of its way away, the oracle's \(1 - shown)")
+            // The root's large title fades where it is, though its level moves.
+            if let root = item("Root") {
+                #expect(abs(CGFloat(root.opacity) - (1 - shown)) < 0.04, "root title at \(time) s: \(root.opacity), the oracle's \(1 - shown)")
+                #expect(abs(root.frame[0] - rootTitle.frame[0]) < 0.5, "root title moved to \(root.frame[0])")
+            }
+        }
+        for _ in 0 ..< 60 { _ = r.renderFrame(after: 0.016) }
+        let level = try #require(item("Level"))
+        #expect(level.opacity == 1)
+        #expect(abs(level.frame[0] - (restX ?? 0)) < 0.5)
+    }
+
     /// A finger from the screen's leading edge to `to`, slowly (no fling), lifted or not.
     private func edgeSwipe(_ r: _HeadlessRenderer, to: CGFloat, lift: Bool = true) {
         r.touch(.began, id: 7, at: CGPoint(x: 2, y: 420))
