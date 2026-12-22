@@ -300,6 +300,23 @@ index 3b3cfae..aff6f5f 100644
  
      _num_reusable_bytes += reusable ? mapped_pages_size : -mapped_pages_size;
  }
+diff --git a/Sources/ComputeCxx/Data/Zone.cpp b/Sources/ComputeCxx/Data/Zone.cpp
+index 2c20f06..8ee375f 100644
+--- a/Sources/ComputeCxx/Data/Zone.cpp
++++ b/Sources/ComputeCxx/Data/Zone.cpp
+@@ -104,8 +104,10 @@ ptr<void> zone::alloc_bytes_recycle(uint32_t size, uint32_t alignment_mask) {
+ 
+         // check if there will be some bytes remaining within the same page
+         ptr<bytes_info> aligned_end = aligned_bytes.advanced<void>(size).aligned<bytes_info>();
+-        if (aligned_bytes.page_ptr() == aligned_end.page_ptr()) {
+-            uint32_t remaining_size = usable_size - (aligned_end - aligned_bytes);
++        // (a size that isn't a multiple of 4 can put the aligned end past them: nothing remains then)
++        uint32_t aligned_size = aligned_end - aligned_bytes;
++        if (aligned_bytes.page_ptr() == aligned_end.page_ptr() && aligned_size < usable_size) {
++            uint32_t remaining_size = usable_size - aligned_size;
+             if (remaining_size >= sizeof(bytes_info)) {
+                 bytes_info *remaining_bytes = aligned_end.get();
+                 remaining_bytes->next = _free_bytes;
 diff --git a/Sources/ComputeCxx/Graph/Context.cpp b/Sources/ComputeCxx/Graph/Context.cpp
 index 0b1bd96..f99d9a8 100644
 --- a/Sources/ComputeCxx/Graph/Context.cpp
