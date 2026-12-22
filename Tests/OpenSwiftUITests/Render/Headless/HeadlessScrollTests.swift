@@ -143,9 +143,7 @@ struct HeadlessScrollTests {
     /// The oracle's finger pulling a 600-point-high scroll view down past its top edge, and how far the
     /// content went past it (motu's ScrollMotionProbe, capture 50755749498, drag 1).
     static let oracleBand: [(finger: CGFloat, past: CGFloat)] = [
-        // (Its first sample, finger 10 and 5.33 past, is not here: the oracle's scroll view follows a finger
-        // from its first 5 points, the fork's drag from its first 10.)
-        (50, 26.33), (90, 45.67), (150, 72.67), (210, 97), (290, 126),
+        (10, 5.33), (50, 26.33), (90, 45.67), (150, 72.67), (210, 97), (290, 126),
     ]
 
     @Test
@@ -167,6 +165,26 @@ struct HeadlessScrollTests {
             #expect(abs(lifted - past * scale) < 1, "finger \(finger * scale): past the edge by \(lifted), the oracle's \(past * scale)")
             r.touch(.ended, id: 1, at: CGPoint(x: 150, y: 100 + finger * scale), time: t + 0.05)
         }
+    }
+
+    /// The oracle's scroll view follows a finger from its first 5 points, the whole translation (motu's
+    /// ScrollMotionProbe, captures 50755749498 and 50921653622: a finger 5 points down, the content 2.67
+    /// past the top edge, as the band has it for 5 points).
+    @Test
+    func aFiveFingerMoveScrollsAsTheOraclesDoes() throws {
+        let r = renderer()
+        let first = try #require(top(of: 0, in: r))
+        r.touch(.began, id: 1, at: CGPoint(x: 150, y: 100), time: r.currentTime)
+        _ = r.renderFrame(after: 0.05)
+        r.touch(.moved, id: 1, at: CGPoint(x: 150, y: 105), time: r.currentTime)
+        _ = r.renderFrame(after: 0.05)
+        let moved = try #require(top(of: 0, in: r)) - first
+        // The band for 5 points in this 500-point viewport: (1 − 1/(5·0.55/500 + 1))·500.
+        let banded = (1 - 1 / (5 * 0.55 / 500 + 1)) * 500
+        // Within a point, as the band's table: this renderer's scale is 1, its positions whole points
+        // (the fork's former 10-point start left the content where it was, 2.7 points off).
+        #expect(abs(moved - banded) < 1, "a 5-point move: past the edge by \(moved), the band's \(banded)")
+        r.touch(.ended, id: 1, at: CGPoint(x: 150, y: 105), time: r.currentTime + 0.05)
     }
 
     /// A fling's content slows as the oracle's does: its travel shrinks by e^(−k·0.1) each 0.1 s, k the

@@ -87,7 +87,10 @@ private struct ScrollingContent<Content: View>: View {
         }
         .modifier(ScrollViewPlatformGroup())
         .highPriorityGesture(
-            DragGesture(minimumDistance: 10)
+            // From the finger's first 5 points, as the oracle's scroll view: its content moves on the
+            // first 5-point step of a finger and follows the whole translation (motu's ScrollMotionProbe,
+            // captures 50755749498 and 50921653622: finger 5, content 2.67 past the edge, banded).
+            DragGesture(minimumDistance: 5)
                 .onChanged { value in
                     if start == nil {
                         // A finger stops a fling or a bounce where it shows the content.
