@@ -51,7 +51,8 @@ struct HeadlessBinaryDisplayListTests {
       {"kind": "fill", "frame": [0.5, 1.25, 100, 50.333333333333336], "identity": 7, "opacity": 0.5,
        "color": {"red": 1, "green": 0.5, "blue": 0.25, "alpha": 1}, "outline": "roundedRect", "cornerRadius": 12,
        "clips": [{"path": "M0 0L10 0L10 10Z", "evenOdd": true}, {"path": "M1 1L2 2Z", "evenOdd": false}, {"path": "M3 3Z"}],
-       "shadow": {"color": {"red": 0, "green": 0, "blue": 0, "alpha": 0.3}, "radius": 4, "offset": [0, 2]}},
+       "shadow": {"color": {"red": 0, "green": 0, "blue": 0, "alpha": 0.3}, "radius": 4, "offset": [0, 2],
+                  "clips": [{"path": "M0 0L5 0L5 5Z", "evenOdd": false}, {"path": "M2 2Z"}]}},
       {"kind": "fill", "frame": [0, 0, 40, 30], "identity": -3, "opacity": 1, "outline": "path",
        "path": "M0 0Q20 30 40 0Z", "evenOdd": false,
        "gradient": {"kind": "radial", "stops": [{"location": 0, "color": {"red": 1, "green": 1, "blue": 1, "alpha": 1}},
@@ -61,10 +62,12 @@ struct HeadlessBinaryDisplayListTests {
        "path": "M0 0L1 1Z", "evenOdd": true, "symbol": "star.fill",
        "gradient": {"kind": "linear", "stops": [], "start": [0, 0], "end": [40, 0]}},
       {"kind": "fill", "frame": [5, 6, 7, 8], "identity": 10, "opacity": 1,
+       "shadow": {"color": {"red": 1, "green": 0, "blue": 0, "alpha": 1}, "radius": 0, "offset": [1, 1], "clips": []},
        "gradient": {"kind": "angular", "stops": [{"location": 1, "color": {"red": 0.1, "green": 0.2, "blue": 0.3, "alpha": 0.4}}],
                     "center": [3.5, 4], "startAngle": -1.5707963267948966, "endAngle": 4.71238898038469}},
       {"kind": "text", "frame": [16, 20, 120.5, 22], "identity": 11, "opacity": 1, "text": "Hello, wörld 👋",
-       "glyphs": [{"x": 0, "baseline": 17.5, "text": "Hello,", "pointSize": 17, "weight": 0.3, "italic": false},
+       "glyphs": [{"x": 0, "baseline": 17.5, "text": "Hello,", "pointSize": 17, "weight": 0.3, "italic": false,
+                   "font": "/app/Fonts/Brand-Semibold.ttf"},
                   {"x": 50.25, "baseline": 17.5, "text": "wörld 👋", "pointSize": 17, "weight": 0, "italic": true,
                    "color": {"red": 0, "green": 0.478, "blue": 1, "alpha": 1}}]},
       {"kind": "text", "frame": [0, 0, 0, 0], "identity": 12, "opacity": 1, "text": "", "glyphs": []},
@@ -83,7 +86,7 @@ struct HeadlessBinaryDisplayListTests {
         // its frame's four numbers, and no string.
         var twice = snapshot
         twice.items.append(snapshot.items[4])
-        #expect(twice.binaryEncoded().count == bytes.count + 96 + 2 * 56 + 4 * 8)
+        #expect(twice.binaryEncoded().count == bytes.count + 96 + 2 * 64 + 4 * 8)
     }
 
     @Test
@@ -120,7 +123,7 @@ struct HeadlessBinaryDisplayListTests {
             Double(bitPattern: (0..<8).reduce(UInt64(0)) { $0 | UInt64(bytes[offset + $1]) << (8 * $1) })
         }
         #expect(Array(bytes[0..<4]) == Array("OSDL".utf8))
-        #expect(bytes[4] == 1 && bytes[5] == 0)
+        #expect(bytes[4] == 2 && bytes[5] == 0)
         #expect(f64(8) == 402 && f64(16) == 874.3333333333334 && f64(24) == 3)
         #expect(u32(32) == snapshot.items.count)
         #expect(u32(68) == bytes.count)
@@ -140,8 +143,11 @@ struct HeadlessBinaryDisplayListTests {
         #expect(throws: _HeadlessBinaryDisplayListError.notADisplayList) { try _HeadlessSnapshot(binary: [UInt8](repeating: 0, count: 80)) }
         #expect(throws: _HeadlessBinaryDisplayListError.truncated) { try _HeadlessSnapshot(binary: bytes.dropLast()) }
         var newer = bytes
-        newer[4] = 2
-        #expect(throws: _HeadlessBinaryDisplayListError.unsupportedVersion(2)) { try _HeadlessSnapshot(binary: newer) }
+        newer[4] = 3
+        #expect(throws: _HeadlessBinaryDisplayListError.unsupportedVersion(3)) { try _HeadlessSnapshot(binary: newer) }
+        var older = bytes
+        older[4] = 1
+        #expect(throws: _HeadlessBinaryDisplayListError.unsupportedVersion(1)) { try _HeadlessSnapshot(binary: older) }
     }
 }
 #endif
