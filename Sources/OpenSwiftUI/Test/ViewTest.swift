@@ -226,9 +226,15 @@ extension _ViewTest {
         let interval = 0.001
         while true {
             let date = Date(timeIntervalSinceNow: interval)
+            #if os(WASI)
+            // No run loop on WASI: what waits for the main queue runs now.
+            _ = date
+            WASIMainQueue.drain()
+            #else
             if !RunLoop.current.run(mode: count & 1 == 0 ? defaultMode : commonMode, before: date) {
                 Thread.sleep(forTimeInterval: interval)
             }
+            #endif
             count += 1
         }
     }
@@ -243,9 +249,15 @@ extension _ViewTest {
             times -= 1
             // let modes = [defaultMode, commonMode]
             let date = Date(timeIntervalSinceNow: interval)
+            #if os(WASI)
+            // No run loop on WASI: what waits for the main queue runs now.
+            _ = date
+            WASIMainQueue.drain()
+            #else
             if !RunLoop.current.run(mode: defaultMode, before: date) {
                 Thread.sleep(forTimeInterval: interval)
             }
+            #endif
         }
     }
 
@@ -260,9 +272,15 @@ extension _ViewTest {
         while CoreTesting.needsRender || CoreTesting.neeedsRunLoopTurn {
             // let modes = [defaultMode, commonMode]
             let date = Date(timeIntervalSinceNow: interval)
+            #if os(WASI)
+            // No run loop on WASI: what waits for the main queue runs now.
+            _ = date
+            WASIMainQueue.drain()
+            #else
             if !RunLoop.current.run(mode: defaultMode, before: date) {
                 Thread.sleep(forTimeInterval: interval)
             }
+            #endif
             render(host: host, seconds: seconds, options: options)
             times &-= 1
             if times <= 1 {

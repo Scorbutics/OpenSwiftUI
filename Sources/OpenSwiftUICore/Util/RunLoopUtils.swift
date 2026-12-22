@@ -17,21 +17,36 @@ package func autoreleasepool<Result>(invoking body: () throws -> Result) rethrow
     try body()
 }
 
+#if !os(WASI) // WASI's CoreFoundation has no run loop.
 extension CFRunLoopMode {
     package static let defaultMode: CFRunLoopMode! = kCFRunLoopDefaultMode
     package static let commonModes: CFRunLoopMode! = kCFRunLoopCommonModes
 }
 #endif
+#endif
 
 package func onNextMainRunLoop(do body: @escaping () -> Void) {
+    #if os(WASI)
+    WASIMainQueue.async(body)
+    #else
     RunLoop.main.perform(inModes: [.common], block: body)
+    #endif
 }
 
+#if !os(WASI)
 private var observer: CFRunLoopObserver?
+#endif
 private var observerActions: [() -> Void] = []
 
 extension RunLoop {
     package static func addObserver(_ action: @escaping () -> Void) {
+        #if os(WASI)
+        // No run loop to observe: the actions run from the WASI main queue, after the next frame.
+        if observerActions.isEmpty {
+            WASIMainQueue.async { RunLoop.flushObservers() }
+        }
+        observerActions.append(action)
+        #else
         let currentRunloop = CFRunLoopGetCurrent()
         if observer == nil {
             observer = CFRunLoopObserverCreate(
@@ -55,6 +70,7 @@ extension RunLoop {
             }
         }
         observerActions.append(action)
+        #endif
     }
 
     package static func flushObservers() {
@@ -69,6 +85,7 @@ extension RunLoop {
         }
     }
 
+    #if !os(WASI)
     package static func runAllowingEarlyExit(until deadline: Date, stopCondition: () -> Bool) {
         repeat {
             let diff = deadline.timeIntervalSinceReferenceDate - CFAbsoluteTimeGetCurrent()
@@ -87,4 +104,5 @@ extension RunLoop {
     package static func runAllowingEarlyExit(until deadline: Date) {
         runAllowingEarlyExit(until: deadline) { false }
     }
+    #endif
 }

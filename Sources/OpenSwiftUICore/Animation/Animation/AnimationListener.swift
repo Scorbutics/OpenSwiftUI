@@ -6,7 +6,9 @@
 //  Status: Complete
 //  ID: 390609F81ACEBEAF00AD8179BD31E870 (SwiftUICore)
 
+#if canImport(Dispatch)
 import Dispatch
+#endif
 
 // MARK: - AnimationListener
 
@@ -100,6 +102,7 @@ private final class AllFinishedListener: AnimationListener, @unchecked Sendable 
 // MARK: - Transaction + AnimationListener
 
 extension Transaction {
+#if !os(WASI)
     private static var pendingListeners = AtomicBox(wrappedValue: PendingListeners())
 
     private struct PendingListeners {
@@ -156,6 +159,34 @@ extension Transaction {
             }
         }
     }
+#else
+    // OpenSwiftUI addition: WASI has no main queue to come back on 10 ms later. The listeners wait
+    // for the end of the next frame a host renders (`ViewRendererHost.render`).
+    private static var pendingListeners = AtomicBox(wrappedValue: [WeakListener]())
+
+    private struct WeakListener {
+        weak var listener: AnimationListener?
+    }
+
+    private static func addPendingListener(_ listener: AnimationListener) {
+        pendingListeners.access { $0.append(.init(listener: listener)) }
+    }
+
+    package static func dispatchPendingAnimationListeners() {
+        let pending = pendingListeners.access { pending in
+            defer { pending = [] }
+            return pending
+        }
+        guard !pending.isEmpty else {
+            return
+        }
+        Update.ensure {
+            for pendingListener in pending {
+                pendingListener.listener?.finalizeTransaction()
+            }
+        }
+    }
+#endif
 
     private struct AnimationListenerKey: TransactionKey {
         static var defaultValue: AnimationListener? { nil }

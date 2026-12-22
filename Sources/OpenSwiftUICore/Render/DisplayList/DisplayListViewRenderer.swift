@@ -379,9 +379,15 @@ extension DisplayList {
                 let duration = renderer.nextTime - time
                 let delay = max(duration, 1e-6)
                 if delay != .infinity {
+                    #if os(WASI)
+                    WASIMainQueue.async { [weak host] in
+                        host?.requestUpdate(after: delay)
+                    }
+                    #else
                     DispatchQueue.main.async { [weak host] in
                         host?.requestUpdate(after: delay)
                     }
+                    #endif
                 }
             }
             return content

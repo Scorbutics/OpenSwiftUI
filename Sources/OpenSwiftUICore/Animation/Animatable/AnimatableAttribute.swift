@@ -389,6 +389,14 @@ final package class AnimatorState<V> where V: VectorArithmetic {
 
     private var previousAnimationValue: V = .zero
 
+    /// OpenSwiftUI addition: how many frames in a row the animation's value has been at its target
+    /// (within ``restTolerance`` of it). Two make it at rest: one could be a spring crossing it.
+    private var framesAtTarget = 0
+
+    /// The squared distance from the target, relative to the squared change animated, within which
+    /// the value is at its target: 1e-4 of the change.
+    private static var restTolerance: Double { 1e-8 }
+
     private var reason: UInt32? = nil
 
     private enum Phase {
@@ -502,6 +510,7 @@ final package class AnimatorState<V> where V: VectorArithmetic {
         in transaction: Transaction,
         environment: Attribute<EnvironmentValues>?
     ) {
+        framesAtTarget = 0
         if phase == .pending, !Semantics.MergeCoincidentAnimations.isEnabled {
             animation = newAnimation
             interval = newInterval
@@ -606,6 +615,10 @@ final package class AnimatorState<V> where V: VectorArithmetic {
             environment: environment
         )
         state = context.state
+        var remaining = interval
+        remaining -= newValue
+        let atTarget = remaining.magnitudeSquared <= interval.magnitudeSquared * Self.restTolerance
+        framesAtTarget = atTarget ? framesAtTarget + 1 : 0
         value += newValue
         value -= interval
         previousAnimationValue = newValue
@@ -617,7 +630,16 @@ final package class AnimatorState<V> where V: VectorArithmetic {
     }
 
     package func nextUpdate() {
-        CoreGlue.shared.nextUpdate(
+        guard framesAtTarget >= 2 else {
+            CoreGlue.shared.nextUpdate(
+                nextTime: nextTime,
+                interval: quantizedFrameInterval,
+                reason: reason
+            )
+            return
+        }
+        // At rest, still running to its end: the same request, told apart for a headless host.
+        CoreGlue.shared.nextRestingUpdate(
             nextTime: nextTime,
             interval: quantizedFrameInterval,
             reason: reason

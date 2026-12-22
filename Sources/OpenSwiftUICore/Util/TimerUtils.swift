@@ -7,6 +7,7 @@
 
 package import Foundation
 
+#if !os(WASI) // Foundation's Timer needs a run loop: see WASIMainQueue.schedule(after:).
 /// Schedules a block to be executed after a specified time interval.
 ///
 /// This function creates a timer that executes the provided closure after the specified time interval.
@@ -33,3 +34,4 @@ package func withDelay(_ timeInterval: TimeInterval, do body: @escaping () -> Vo
     RunLoop.main.add(timer, forMode: .common)
     return timer
 }
+#endif

@@ -142,11 +142,18 @@ final package class FileArchiveWriter: ArchiveWriter {
     }
 
     package convenience init(url: URL) throws {
+        #if os(WASI)
+        // WASILibc does not import the open(2) flags: a new or emptied file, opened for writing.
+        guard FileManager.default.createFile(atPath: url.path, contents: nil),
+              let handle = try? FileHandle(forWritingTo: url) else { throw Error.unableToOpen }
+        self.init(file: handle)
+        #else
         let descriptor = url.path.utf8CString.withUnsafeBufferPointer {
             open($0.baseAddress!, O_WRONLY | O_CREAT | O_TRUNC, mode_t(0o666))
         }
         guard descriptor >= 0 else { throw Error.unableToOpen }
         self.init(file: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true))
+        #endif
     }
 
     override package func finalize() throws {

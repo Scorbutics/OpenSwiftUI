@@ -37,6 +37,9 @@ package final class PlatformFontFace: @unchecked Sendable {
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     ]
 
+    /// The first of ``searchPaths`` that exists, looked for once.
+    private static let installedFont: String? = searchPaths.first { FileManager.default.fileExists(atPath: $0) }
+
     private struct Key: Hashable {
         var path: String
         var weight: CGFloat
@@ -47,15 +50,18 @@ package final class PlatformFontFace: @unchecked Sendable {
 
     /// The face for these traits, or `nil` when no font file is available (text then measures with
     /// an approximation, as before there were faces).
+    ///
+    /// Text measurement asks for a face for every run it measures: the font variables are read with
+    /// `getenv` (not `ProcessInfo.environment`, which copies the whole environment into a dictionary
+    /// at every call: most of a long list's first layout), and the search paths are looked through once.
     package static func face(weight: CGFloat, italic: Bool, familyName: String?) -> PlatformFontFace? {
-        let environment = ProcessInfo.processInfo.environment
         let path: String?
-        if italic, let italicPath = environment["OPENSWIFTUI_FONT_ITALIC"] {
-            path = italicPath
-        } else if let regularPath = environment["OPENSWIFTUI_FONT"] {
-            path = regularPath
+        if italic, let italicPath = getenv("OPENSWIFTUI_FONT_ITALIC") {
+            path = String(cString: italicPath)
+        } else if let regularPath = getenv("OPENSWIFTUI_FONT") {
+            path = String(cString: regularPath)
         } else {
-            path = searchPaths.first { FileManager.default.fileExists(atPath: $0) }
+            path = installedFont
         }
         guard let path else { return nil }
         let key = Key(path: path, weight: weight)
