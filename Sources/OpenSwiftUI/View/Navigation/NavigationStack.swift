@@ -677,6 +677,11 @@ private struct NavigationLevel<Content: View>: View {
     private var isBackHidden = false
 
     var body: some View {
+        // Each level is edited on its own: its bar's edit button and its list share the mode.
+        level.modifier(EditModeScopeModifier(isActive: true))
+    }
+
+    private var level: some View {
         GeometryReader { proxy in
             let root = content.transformEnvironment(\.self) { environment in
                 // A pushed view is presented: dismissing it pops it.
@@ -845,6 +850,8 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                     title: titleText, isLarge: isLarge, items: items, back: back, search: search,
                     titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width, collapse: collapse
                 )
+                // However wide its items are, the bar is its stack's width, and does not widen the page.
+                .frame(width: frame.width)
                 .opacity(arrival)
                 .padding(.top, barTop)
                 .accessibilityElement(children: .contain)
@@ -871,13 +878,52 @@ private struct NavigationBackButton: View {
 
     var body: some View {
         Button(action: { back.action() }) {
-            HStack(spacing: 3) {
-                Image(systemName: "chevron.backward").fontWeight(.semibold)
-                    .accessibilityHidden(true)  // the oracle reads a back button by its title
-                (back.title ?? Text("Back")).lineLimit(1)
+            // As much as the bar's title leaves room for: the level's title, else "Back", else the chevron
+            // alone (UINavigationItem.backButtonTitle's documentation).
+            ViewThatFits(in: .horizontal) {
+                look(back.title ?? Text("Back"))
+                look(Text("Back"))
+                look(nil)
             }
         }
+        .accessibilityLabel(back.title ?? Text("Back"))
         .padding(.leading, -8)
+    }
+
+    private func look(_ title: Text?) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: "chevron.backward").fontWeight(.semibold)
+                .accessibilityHidden(true)  // the oracle reads a back button by its title
+            if let title {
+                title.lineLimit(1).fixedSize()
+            }
+        }
+    }
+}
+
+/// Gives the back button what is left between the bar's leading edge and the title in its middle.
+private struct NavigationBackRoom: Layout {
+    /// How far the button is from the bar's edge, and at least from the title.
+    var margin: CGFloat
+    static let gap: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let button = subviews.first else { return .zero }
+        return button.sizeThatFits(ProposedViewSize(width: room(proposal, subviews), height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+
+    private func room(_ proposal: ProposedViewSize, _ subviews: Subviews) -> CGFloat? {
+        guard let width = proposal.width, width.isFinite else { return nil }
+        guard subviews.count > 1 else { return width }
+        let title = subviews[1].sizeThatFits(.unspecified).width
+        // `width` is the bar's between its margins.
+        return max(0, (width + 2 * margin - title) / 2 - margin - Self.gap)
     }
 }
 
@@ -943,7 +989,14 @@ private struct NavigationBar: View {
             if !items.leading.isEmpty || !items.trailing.isEmpty || back != nil {
                 HStack(spacing: 0) {
                     if let back {
-                        NavigationBackButton(back: back)
+                        NavigationBackRoom(margin: Self.margin) {
+                            NavigationBackButton(back: back)
+                            // Measured, not seen: the title in the middle of the bar.
+                            if largeHeight == 0, let title {
+                                title.font(.headline).lineLimit(1).hidden()
+                            }
+                        }
+                        .layoutPriority(1)
                     }
                     row(items.leading)
                     Spacer(minLength: 0)

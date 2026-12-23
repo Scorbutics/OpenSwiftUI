@@ -46,7 +46,11 @@ extension _HeadlessRenderer {
             azimuth: .zero,
             touchType: .direct
         )
+        // A gesture that waited for another touch may have ended since the last one was lifted.
+        if phase == .began { host.touchTracker.resetIfOver(host.eventBindingManager) }
+        host.touchTracker.follow(id, isDown: phase == .began || phase == .moved)
         let taken = host.eventBindingManager.send([EventID(type: TouchEvent.self, serial: id): event])
+        host.touchTracker.resetIfOver(host.eventBindingManager)
         return !taken.isEmpty
     }
 

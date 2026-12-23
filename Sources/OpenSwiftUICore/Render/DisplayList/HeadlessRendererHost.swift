@@ -83,6 +83,30 @@ public final class _HeadlessRenderer {
     }
 }
 
+// MARK: - HeadlessTouchTracker
+
+/// When a sequence of touches is over: every finger lifted, and the gestures under them ended or failed. The
+/// gestures then start anew, as UIKit resets a gesture recognizer; without it the next touch goes to the
+/// gestures of the last one, and nowhere if what they were on is covered (a sheet it opened).
+package final class HeadlessTouchTracker: EventBindingManagerDelegate {
+    private var fingers: Set<Int> = []
+    private var isOver = false
+
+    package func follow(_ finger: Int, isDown: Bool) {
+        if isDown { fingers.insert(finger) } else { fingers.remove(finger) }
+    }
+
+    package func didUpdate(phase: GesturePhase<Void>, in eventBindingManager: EventBindingManager) {
+        isOver = phase.isTerminal
+    }
+
+    package func resetIfOver(_ manager: EventBindingManager) {
+        guard isOver, fingers.isEmpty else { return }
+        isOver = false
+        manager.reset()
+    }
+}
+
 // MARK: - HeadlessRendererHost
 
 final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDelegate {
@@ -106,8 +130,11 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package private(set) lazy var eventBindingManager: EventBindingManager = {
         let manager = EventBindingManager()
         manager.host = self
+        manager.delegate = touchTracker
         return manager
     }()
+
+    package let touchTracker = HeadlessTouchTracker()
     package var propertiesNeedingUpdate: ViewRendererHostProperties = .all
     package var renderingPhase: ViewRenderingPhase = .none
     package var externalUpdateCount: Int = .zero
@@ -264,6 +291,9 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
     package var nextFrameIn: Double? { nextFrame() }
 
     package func renderLiveFrame(after interval: Double) -> _HeadlessSnapshot {
+        // Drawn live from its first frame, it has its size from the start: what a view makes once (a UIKit
+        // view, from a GeometryReader's size) would else be made for no size at all.
+        guard size != .zero else { return renderSnapshot() }
         pendingUpdate = nil
         render(interval: max(interval, 0), targetTimestamp: nil)
         let list = Update.ensure { viewGraph.rootDisplayList?.0 } ?? DisplayList()

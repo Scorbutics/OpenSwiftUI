@@ -74,7 +74,7 @@ public struct InlinePickerStyle: PickerStyle {
                 .pickerStyle(SectionPickerStyle(), if: ShouldUseListSectionInlinePickerStyle.self)
                 .pickerStyle(WheelPickerStyle())
             #elseif !canImport(Darwin)
-            // The headless list is a view of its own, with no style context: its rows know they are rows.
+            // The headless list is a view of its own, with no style context: its rows know they are rows; nor is an open menu.
             InListRowReader { isInListRow in
                 if isInListRow {
                     ResolvedPicker(configuration: base.configuration)
@@ -118,11 +118,14 @@ private struct InListRowReader<Content>: View where Content: View {
     @Environment(\.isInListRow)
     private var isInListRow
 
+    @Environment(\.openMenu)
+    private var openMenu
+
     @ViewBuilder
     var content: (Bool) -> Content
 
     var body: some View {
-        content(isInListRow)
+        content(isInListRow || openMenu != nil)
     }
 }
 #endif

@@ -40,12 +40,20 @@ public struct TabView<SelectionValue, Content>: View where SelectionValue: Hasha
     }
 
     public var body: some View {
+        // What it is given, read before the view under it goes past it.
+        GeometryReader { given in
+            tabs(safeArea: given.safeAreaInsets)
+        }
+    }
+
+    private func tabs(safeArea: EdgeInsets) -> some View {
         GeometryReader { proxy in
             Group(subviews: content) { subviews in
                 TabViewLayout(
                     subviews: subviews,
                     selected: selectedIndex(in: subviews),
                     frame: proxy.frame(in: .global),
+                    safeArea: safeArea,
                     select: { index in
                         if let selection, let value = subviews[index].containerValues.tag(for: SelectionValue.self) {
                             selection.wrappedValue = value
@@ -98,7 +106,13 @@ private struct TabViewLayout: View {
     var subviews: SubviewsCollection
     var selected: Int
     var frame: CGRect
+    /// The safe area the tab view was given: a bar it is under, besides the window's own.
+    var safeArea: EdgeInsets
     var select: @MainActor (Int) -> Void
+
+    /// How far a finger has moved the pages of a paged one.
+    @State
+    private var swipe: CGFloat = 0
 
     /// The tabs shown so far: each keeps its state while another is selected, as the tab bar
     /// controller keeps its view controllers.
@@ -124,11 +138,11 @@ private struct TabViewLayout: View {
         )
         // The content's safe area: the window's below the status bar, as far as the view reaches
         // into it (the oracle centres a tab's text in the frame below it), and the bar's.
-        let top = max(0, window.safeArea.top - frame.minY)
+        let top = max(0, window.safeArea.top - frame.minY, safeArea.top)
         let home = max(0, min(window.safeArea.bottom, frame.maxY - (window.size.height - window.safeArea.bottom)))
         let barHeight = isPaged ? home : TabBar.height + home
         ZStack(alignment: .bottom) {
-            ForEach(visited.union([selected]).filter(subviews.indices.contains).sorted(), id: \.self) { index in
+            ForEach(visited.union(shown).filter(subviews.indices.contains).sorted(), id: \.self) { index in
                 subviews[index]
                     .onPreferenceChange(ContentUnderBottomBarKey.self) { isCovered in
                         if isCovered { covered.insert(index) } else { covered.remove(index) }
@@ -137,11 +151,18 @@ private struct TabViewLayout: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
                     .accessibilityElement(children: .contain)
-                    .opacity(index == selected ? 1 : 0)
+                    .modifier(TabPlace(
+                        isSelected: index == selected,
+                        // Pages are side by side.
+                        page: isPaged ? CGFloat(index - selected) * frame.width + swipe : nil
+                    ))
                     .allowsHitTesting(index == selected)
                     .accessibilityHidden(index != selected)
             }
-            if !isPaged {
+            if isPaged {
+                PageIndex(count: subviews.count, selected: selected) { turn(to: $0) }
+                    .padding(.bottom, home)
+            } else {
                 // Content under the bar shows through it blurred; at the content's end, and over what
                 // does not scroll, the bar has no background (motu's TabBarProbe, capture 51113133664).
                 if covered.contains(selected) {
@@ -161,6 +182,117 @@ private struct TabViewLayout: View {
             }
         }
         .frame(width: frame.width, height: frame.height)
+        .modifier(TabPaging(gesture: isPaged ? paging : nil))
+        .onChange(of: selected) { old, _ in if isPaged { visited.insert(old) } }
+    }
+
+    /// The tab selected, and the page a finger is bringing in beside it.
+    private var shown: Set<Int> {
+        guard isPaged, swipe != 0 else { return [selected] }
+        return [selected, swipe < 0 ? selected + 1 : selected - 1]
+    }
+
+    /// The pages follow a finger that moves across them, and rest at the one it was thrown to (WIP: the
+    /// spring is not measured against the oracle).
+    private var paging: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                let x = value.translation.width
+                // One that scrolls a page down or up does not turn it.
+                guard swipe != 0 || abs(x) > abs(value.translation.height) else { return }
+                let isPast = x > 0 ? selected == 0 : selected >= subviews.count - 1
+                swipe = isPast ? x / 3 : x
+            }
+            .onEnded { value in
+                guard swipe != 0 else { return }
+                let end = value.predictedEndTranslation.width
+                turn(to: selected + (end < -frame.width / 2 ? 1 : end > frame.width / 2 ? -1 : 0))
+            }
+    }
+
+    private func turn(to page: Int) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 1)) {
+            swipe = 0
+            if page != selected, subviews.indices.contains(page) { select(page) }
+        }
+    }
+}
+
+/// A tab is shown or not; a page is where it is.
+private struct TabPlace: ViewModifier {
+    var isSelected: Bool
+    var page: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let page {
+            content.offset(x: page)
+        } else {
+            content.opacity(isSelected ? 1 : 0)
+        }
+    }
+}
+
+private struct TabPaging<G: Gesture>: ViewModifier {
+    var gesture: G?
+
+    func body(content: Content) -> some View {
+        if let gesture {
+            content.clipped().contentShape(Rectangle()).simultaneousGesture(gesture)
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - PageIndex
+
+/// A dot for each page, the selected one bright, as UIPageControl's documentation describes it: touched
+/// past its middle it turns to the next page, before it to the previous one (WIP: its sizes and colours are
+/// not measured against the oracle).
+private struct PageIndex: View {
+    var count: Int
+    var selected: Int
+    var turn: @MainActor (Int) -> Void
+
+    @Environment(\.pageIndexDisplayMode)
+    private var displayMode
+
+    @Environment(\.pageIndexBackgroundDisplayMode)
+    private var background
+
+    private static let dot: CGFloat = 8
+    private static let gap: CGFloat = 9
+    private static let height: CGFloat = 26
+
+    private var isShown: Bool {
+        switch displayMode.role {
+        case .automatic: count > 1
+        case .always: true
+        case .never: false
+        }
+    }
+
+    var body: some View {
+        if isShown {
+            let width = CGFloat(count) * (Self.dot + Self.gap) + Self.gap
+            HStack(spacing: Self.gap) {
+                ForEach(0 ..< count, id: \.self) { index in
+                    Circle()
+                        .fill(Color.white.opacity(index == selected ? 1 : 0.3))
+                        .frame(width: Self.dot, height: Self.dot)
+                }
+            }
+            .frame(width: width, height: Self.height)
+            .background {
+                if background == .always { Capsule().fill(Color.gray.opacity(0.5)) }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { location in turn(location.x < width / 2 ? selected - 1 : selected + 1) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Page \(selected + 1) of \(count)"))
+            .accessibilityAction { turn(selected + 1) }
+            .padding(.bottom, 12)
+        }
     }
 }
 

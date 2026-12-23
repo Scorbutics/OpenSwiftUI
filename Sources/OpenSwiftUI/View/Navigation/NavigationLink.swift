@@ -49,7 +49,17 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     /// variable equals a given tag value (WIP: drawn at rest, as its label).
     @available(*, deprecated, message: "use NavigationLink(value:label:)")
     public init<V>(destination: Destination, tag: V, selection: Binding<V?>, @ViewBuilder label: () -> Label) where V: Hashable {
-        self.init(label: label(), destination: destination)
+        // Active while the selection is its tag.
+        self.init(label: label(), destination: destination, isActive: Binding(
+            get: { selection.wrappedValue == tag },
+            set: { isActive in
+                if isActive {
+                    selection.wrappedValue = tag
+                } else if selection.wrappedValue == tag {
+                    selection.wrappedValue = nil
+                }
+            }
+        ))
     }
 
     /// Creates a navigation link that presents the destination view.
@@ -79,21 +89,31 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // The whole row follows it, even where the link itself is hidden behind the row's content.
+            .preference(key: ListRowLinkKey.self, value: ListRowLink(follow: leads ? { follow() } : nil))
         } else {
             button { label }
         }
     }
 
+    /// Whether it leads somewhere: a link with a nil value does not.
+    private var leads: Bool {
+        guard let value else { return true }
+        return value != nil
+    }
+
+    private func follow() {
+        if let isActive {
+            isActive.wrappedValue = true
+            // A constant binding stays false, and the link still pushes (as the oracle's does).
+            if pushed == nil { show(animated: true) }
+        } else {
+            show(animated: true)
+        }
+    }
+
     private func button<L: View>(@ViewBuilder label: () -> L) -> some View {
-        Button(action: {
-            if let isActive {
-                isActive.wrappedValue = true
-                // A constant binding stays false, and the link still pushes (as the oracle's does).
-                if pushed == nil { show(animated: true) }
-            } else {
-                show(animated: true)
-            }
-        }, label: label)
+        Button(action: follow, label: label)
         .disabled(value.map { $0 == nil } ?? false)
         .onAppear { if isActive?.wrappedValue == true, pushed == nil { show(animated: false) } }
         .onChange(of: isActive?.wrappedValue ?? false) { _, active in

@@ -114,8 +114,8 @@ public struct Menu<Label, Content>: View where Label: View, Content: View {
         #else
         // No platform menu to open (OpenSwiftUI addition, motu oracle: iPhone draws a menu at rest
         // as its label in a button, in the accent colour): the label, as a button that does the
-        // primary action.
-        Button(action: primaryAction ?? {}) { label }
+        // primary action, or opens the menu over the window (HeadlessMenu.swift).
+        HeadlessMenu(label: label, content: content, primaryAction: primaryAction)
         #endif
     }
 

@@ -225,20 +225,42 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
     #if os(macOS) || canImport(Darwin)
     var body: some View { EmptyView() }
     #else
+    @State
+    private var isPresented = false
+
+    @Environment(\.openMenu)
+    private var openMenu
+
+    private var selected: Subview? {
+        children.first { child in
+            configuration.multiSelection.contains { child.base.traits.tag(for: SelectionValue.self) == $0.wrappedValue }
+        }
+    }
+
+    var body: some View {
+        if openMenu != nil {
+            // In a menu, a menu of its options.
+            HeadlessMenu(
+                label: configuration.label,
+                content: PickerContentView(selection: configuration.multiSelection, items: children),
+                primaryAction: nil
+            )
+        } else {
+            control
+        }
+    }
+
     /// The phone's menu button at rest, as the oracle measures it: the selected option in the
     /// accent colour, then the up-and-down chevrons (small) 4 pt after it, inset 12 pt across and 7 pt
     /// down. It is one button element, read as the picker's label then the selected option.
-    var body: some View {
-        let index = configuration.selectedBoundIndices(children: children).first?.wrappedValue
+    private var control: some View {
         ZStack {
             configuration.label
                 .fixedSize()
                 .frame(width: 0, height: 0)
                 .opacity(0)
             HStack(spacing: 4) {
-                if let index, children.indices.contains(index) {
-                    children[index]
-                }
+                if let selected { selected }
                 Image(systemName: "chevron.up.chevron.down")
                     .imageScale(.small)
                     .accessibilityHidden(true)
@@ -250,6 +272,12 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
         .contentShape(.accessibility, Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+        .contentShape(Rectangle())
+        .onTapGesture { isPresented = true }
+        .accessibilityAction { isPresented = true }
+        .opensMenu(isPresented: $isPresented) {
+            PickerContentView(selection: configuration.multiSelection, items: children)
+        }
     }
     #endif
 }

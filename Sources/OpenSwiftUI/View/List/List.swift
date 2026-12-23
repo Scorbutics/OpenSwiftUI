@@ -469,22 +469,59 @@ struct ListRow: View {
     let bottom: Separator
     let pixelLength: CGFloat
 
+    @Environment(\.editMode)
+    private var editMode
+
+    /// While editing: its delete button is shown, its red one having been touched.
+    @State
+    private var isDeleting = false
+
+    @State
+    private var link = ListRowLink()
+
     var body: some View {
         let insets = subview[ListRowInsetsTraitKey.self]
+        let isEditing = editMode?.wrappedValue.isEditing == true
         let separator = subview[ListRowSeparatorTraitKey.self]
         let tint = separator.tint ?? ListMetrics.separator
-        ListCellLayout(
-            hasCards: style.hasCards,
-            insets: insets,
-            top: ListMetrics.rowVerticalInset,
-            bottom: ListMetrics.rowVerticalInset,
-            minHeight: ListMetrics.minRowHeight
-        ) {
-            subview
+        HStack(spacing: 0) {
+            if isEditing, deletion?.onDelete != nil {
+                deleteControl
+            }
+            ListCellLayout(
+                hasCards: style.hasCards,
+                insets: insets,
+                top: ListMetrics.rowVerticalInset,
+                bottom: ListMetrics.rowVerticalInset,
+                minHeight: ListMetrics.minRowHeight
+            ) {
+                subview
+            }
+            .background {
+                // To a screen reader the row's one action is its link's, hidden though it is.
+                if let follow = link.follow, !isEditing {
+                    // Read after the row's content, whose label a second action would take away.
+                    Color.clear.accessibilityElement().accessibilityAction { follow() }
+                        .accessibilitySortPriority(-1)
+                }
+            }
+            // A row is one element, the whole cell (the oracle: a row's text reads with the row's frame).
+            .contentShape(.accessibility, Rectangle())
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(link.follow == nil ? [] : .isButton)
+            if isEditing, subview[OnMoveTraitKey.self] != nil, !subview[IsMoveDisabledTraitKey.self] {
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.tertiary)
+                    .padding(.trailing, ListMetrics.margin(listWidth: 0))
+                    .accessibilityHidden(true)
+            }
+            if isEditing, isDeleting { deleteButton }
         }
-        // A row is one element, the whole cell (the oracle: a row's text reads with the row's frame).
-        .contentShape(.accessibility, Rectangle())
-        .accessibilityElement(children: .combine)
+        .contentShape(Rectangle())
+        .gesture(TapGesture().onEnded { link.follow?() }, including: link.follow == nil || isEditing ? .subviews : .all)
+        .onPreferenceChange(ListRowLinkKey.self) { link = $0 }
+        .transformPreference(ListRowLinkKey.self) { $0 = ListRowLink() }
+        .onChange(of: isEditing) { _, _ in isDeleting = false }
         .background {
             if let background = subview[ListRowBackgroundTraitKey.self] {
                 background
@@ -500,6 +537,38 @@ struct ListRow: View {
         }
     }
 
+    private var deletion: DeleteInteraction? { subview.base.traits.deleteInteraction }
+
+    /// The red button before a row that can be deleted, while its list is edited: it shows the row's delete
+    /// button (UITableView's documented editing; how it looks is not measured).
+    private var deleteControl: some View {
+        Button {
+            withAnimation { isDeleting.toggle() }
+        } label: {
+            Circle().fill(Color.red)
+                .frame(width: 22, height: 22)
+                .overlay { Capsule().fill(Color.white).frame(width: 11, height: 2) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Remove"))
+        .padding(.leading, ListMetrics.margin(listWidth: 0))
+    }
+
+    private var deleteButton: some View {
+        Button {
+            withAnimation { deletion?.delete() }
+        } label: {
+            Text("Delete")
+                .foregroundStyle(.white)
+                .frame(width: 74)
+                .frame(maxHeight: .infinity)
+                .background { Color.red }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func line(_ separator: Separator, _ insets: EdgeInsets?, _ tint: Color) -> some View {
         let leading = separator == .cell ? 0 : insets?.leading
         return ListCellLayout(
@@ -509,6 +578,21 @@ struct ListRow: View {
         ) {
             Rectangle().fill(tint).frame(height: pixelLength)
         }
+    }
+}
+
+/// What touching a row does, as the navigation link in it says.
+struct ListRowLink: Equatable {
+    var follow: (() -> Void)?
+
+    static func == (lhs: ListRowLink, rhs: ListRowLink) -> Bool { (lhs.follow == nil) == (rhs.follow == nil) }
+}
+
+struct ListRowLinkKey: PreferenceKey {
+    static var defaultValue: ListRowLink { ListRowLink() }
+
+    static func reduce(value: inout ListRowLink, nextValue: () -> ListRowLink) {
+        if value.follow == nil { value = nextValue() }
     }
 }
 

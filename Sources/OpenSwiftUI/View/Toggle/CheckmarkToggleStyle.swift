@@ -21,6 +21,11 @@ struct CheckmarkToggleStyle: ToggleStyle {
     @Environment(\.listRowInsets)
     private var listRowInsets: EdgeInsets
 
+    #if !canImport(Darwin)
+    @Environment(\.openMenu)
+    private var openMenu
+    #endif
+
     @ScaledMetric
     private var checkmarkWidth: CGFloat = 24
     #endif
@@ -31,14 +36,27 @@ struct CheckmarkToggleStyle: ToggleStyle {
         } else: {
             #if os(macOS)
             Toggle(configuration).toggleStyle(.checkbox)
-            #elseif os(iOS) || os(visionOS) || !canImport(Darwin)
+            #elseif os(iOS) || os(visionOS)
             defaultContent(configuration: configuration)
+            #elseif !canImport(Darwin)
+            headlessContent(configuration: configuration)
             #else
             _openSwiftUIPlatformUnimplementedFailure()
             #endif
         }
         .buttonStyle(.automatic)
     }
+
+    #if !canImport(Darwin)
+    @ViewBuilder
+    private func headlessContent(configuration: Configuration) -> some View {
+        if openMenu != nil {
+            MenuToggleStyle().makeBody(configuration: configuration)
+        } else {
+            defaultContent(configuration: configuration)
+        }
+    }
+    #endif
 
     private func menuContent(configuration: Configuration) -> some View {
         Button {
