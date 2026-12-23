@@ -62,6 +62,12 @@ struct HeadlessCatalogImageTests {
     }
 
     @Test
+    func aResourceIsItsCatalogsAsset() throws {
+        let item = try #require(images(Image(ImageResource(name: "catalog_dog", bundle: .main))).first)
+        #expect(item.frame[2] == 30 && item.image?.hasSuffix("dog@3x.png") == true)
+    }
+
+    @Test
     func aResizableCatalogImageFillsItsFrame() throws {
         let item = try #require(images(Image("catalog_dog").resizable().frame(width: 100, height: 100)).first)
         #expect(item.frame[2] == 100 && item.frame[3] == 100)

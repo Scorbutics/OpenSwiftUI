@@ -1075,7 +1075,6 @@ extension Picker where Label == OpenSwiftUI.Label<Text, Image> {
     }
 }
 
-#if canImport(DeveloperToolsSupport)
 
 // MARK: - Picker + ImageResource
 
@@ -1391,7 +1390,6 @@ extension Picker where Label == OpenSwiftUI.Label<Text, Image> {
         )
     }
 }
-#endif
 
 // MARK: - Picker + PickerBuilder
 

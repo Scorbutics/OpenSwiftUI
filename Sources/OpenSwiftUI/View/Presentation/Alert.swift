@@ -32,6 +32,7 @@ extension View {
     }
 
     /// Presents an alert when a given condition is true, using a string variable as a title.
+    @_disfavoredOverload
     nonisolated public func alert<S, A>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -77,6 +78,7 @@ extension View {
 
     /// Presents an alert with a message when a given condition is true using a string variable as
     /// a title.
+    @_disfavoredOverload
     nonisolated public func alert<S, A, M>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -124,6 +126,7 @@ extension View {
 
     /// Presents an alert using the given data to produce the alert's content and a string variable
     /// as a title.
+    @_disfavoredOverload
     nonisolated public func alert<S, A, T>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -173,6 +176,7 @@ extension View {
 
     /// Presents an alert with a message using the given data to produce the alert's content and a
     /// string variable as a title.
+    @_disfavoredOverload
     nonisolated public func alert<S, A, M, T>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -245,6 +249,7 @@ extension View {
 
     /// Presents a confirmation dialog when a given condition is true, using a string variable as a
     /// title.
+    @_disfavoredOverload
     nonisolated public func confirmationDialog<S, A>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -288,6 +293,7 @@ extension View {
 
     /// Presents a confirmation dialog with a message when a given condition is true, using a string
     /// variable for the title.
+    @_disfavoredOverload
     nonisolated public func confirmationDialog<S, A, M>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -333,6 +339,7 @@ extension View {
 
     /// Presents a confirmation dialog using data to produce the dialog's content and a string
     /// variable for the title.
+    @_disfavoredOverload
     nonisolated public func confirmationDialog<S, A, T>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -379,6 +386,7 @@ extension View {
 
     /// Presents a confirmation dialog with a message using data to produce the dialog's content and
     /// a string variable for the title.
+    @_disfavoredOverload
     nonisolated public func confirmationDialog<S, A, M, T>(
         _ title: S,
         isPresented: Binding<Bool>,

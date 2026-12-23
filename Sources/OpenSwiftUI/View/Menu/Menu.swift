@@ -335,7 +335,6 @@ extension Menu where Label == OpenSwiftUI.Label<Text, Image> {
     }
 }
 
-#if canImport(DeveloperToolsSupport)
 @available(OpenSwiftUI_v5_0, *)
 @available(watchOS, unavailable)
 extension Menu where Label == OpenSwiftUI.Label<Text, Image> {
@@ -404,7 +403,6 @@ extension Menu where Label == OpenSwiftUI.Label<Text, Image> {
         }
     }
 }
-#endif
 
 @_spi(Private)
 @available(OpenSwiftUI_v5_0, *)

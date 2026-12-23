@@ -254,17 +254,17 @@ extension Color.Resolved {
         self.init(linearWhite: linearWhite, opacity: opacity)
     }
 
-    package var red: Float {
+    public var red: Float {
         get { sRGBFromLinear(linearRed) }
         set { linearRed = sRGBToLinear(newValue) }
     }
 
-    package var green: Float {
+    public var green: Float {
         get { sRGBFromLinear(linearGreen) }
         set { linearGreen = sRGBToLinear(newValue) }
     }
 
-    package var blue: Float {
+    public var blue: Float {
         get { sRGBFromLinear(linearBlue) }
         set { linearBlue = sRGBToLinear(newValue) }
     }

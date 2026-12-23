@@ -189,7 +189,6 @@ extension Label where Title == Text, Icon == Image {
     }
 }
 
-#if canImport(DeveloperToolsSupport)
 // MARK: - Label + ImageResource
 
 @available(OpenSwiftUI_v5_0, *)
@@ -222,7 +221,6 @@ extension Label where Title == Text, Icon == Image {
         }
     }
 }
-#endif
 
 // MARK: - Label + LabelStyleConfiguration
 
