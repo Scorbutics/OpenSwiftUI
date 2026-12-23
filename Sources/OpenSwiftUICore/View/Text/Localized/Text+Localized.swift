@@ -358,8 +358,9 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation {
         let localizedString = _LocalizeString(bundle, key, table, environment.locale)
         if Semantics.MarkdownSupportForLocalizedStringKey.isEnabled {
             let markdown = _LocalizeAttributedString(bundle, key, table, environment.locale)
-            // Text without Markdown keeps the plain route.
-            if markdown.string != localizedString || markdown.hasAttributes {
+            // Text without Markdown keeps the plain route, unless what is put in it is attributed.
+            let isAttributed = arguments.contains { if case .attributedString = $0.storage { true } else { false } }
+            if isAttributed || markdown.string != localizedString || markdown.hasAttributes {
                 guard hasFormatting else {
                     result.append(markdown, in: environment, with: options)
                     return

@@ -183,3 +183,31 @@ public struct RotateSymbolEffect: DiscreteSymbolEffect, IndefiniteSymbolEffect, 
 extension SymbolEffect where Self == RotateSymbolEffect {
     public static var rotate: RotateSymbolEffect { RotateSymbolEffect() }
 }
+
+/// A symbol effect that replaces one symbol with another.
+public struct ReplaceSymbolEffect: ContentTransitionSymbolEffect, Equatable {
+    var variant = _SymbolEffectVariant()
+    public var downUp: ReplaceSymbolEffect { var e = self; e.variant.direction = -1; return e }
+    public var upUp: ReplaceSymbolEffect { var e = self; e.variant.direction = 1; return e }
+    public var offUp: ReplaceSymbolEffect { var e = self; e.variant.direction = 1; return e }
+    public var byLayer: ReplaceSymbolEffect { var e = self; e.variant.byLayer = true; return e }
+    public var wholeSymbol: ReplaceSymbolEffect { var e = self; e.variant.byLayer = false; return e }
+
+    /// Replaces the parts two related symbols do not share, or as `fallback` does when they are not related.
+    public func magic(fallback: ReplaceSymbolEffect) -> MagicReplace { MagicReplace(fallback: fallback) }
+
+    public struct MagicReplace: ContentTransitionSymbolEffect, Equatable {
+        var fallback: ReplaceSymbolEffect
+    }
+}
+
+extension SymbolEffect where Self == ReplaceSymbolEffect {
+    public static var replace: ReplaceSymbolEffect { ReplaceSymbolEffect() }
+}
+
+/// A transition that applies the default animation to a symbol, in a context-sensitive manner.
+public struct AutomaticSymbolEffect: TransitionSymbolEffect, ContentTransitionSymbolEffect, Equatable {}
+
+extension SymbolEffect where Self == AutomaticSymbolEffect {
+    public static var automatic: AutomaticSymbolEffect { AutomaticSymbolEffect() }
+}

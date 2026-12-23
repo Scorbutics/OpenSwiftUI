@@ -246,7 +246,7 @@ protocol AppGraphObserver: AnyObject {
 
 // MARK: - AppBodyAccessor
 
-private struct AppBodyAccessor<Application>: BodyAccessor where Application: App {
+struct AppBodyAccessor<Application>: BodyAccessor where Application: App {
     typealias Container = Application
 
     typealias Body = Application.Body

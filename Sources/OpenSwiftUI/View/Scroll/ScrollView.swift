@@ -106,6 +106,9 @@ private struct ScrollingContent<Content: View>: View {
     @Environment(\.scrollConfiguration)
     private var configuration
 
+    @Environment(\.self)
+    private var environment
+
     @Environment(\.navigationBarScroll)
     private var navigationBar
 
@@ -125,8 +128,11 @@ private struct ScrollingContent<Content: View>: View {
             collapse: isVertical && viewport.insets.top > 0 ? collapse : 0
         ) {
             content
+                .padding(configuration.contentMargins)
                 .transformEnvironment(\.self) { [isVertical, viewport, collapse] environment in
                     environment.scrollConfiguration.defaultAnchor = nil
+                    environment.scrollConfiguration.targetBehavior = nil
+                    environment.scrollConfiguration.contentMargins = EdgeInsets()
                     if viewport.size != .zero {
                         environment.containerRelativeSize = CGSize(
                             width: viewport.size.width,
@@ -153,6 +159,9 @@ private struct ScrollingContent<Content: View>: View {
             tellBars(touching: $0.insets)
         }
         .transformPreference(ContentUnderBottomBarKey.self) { [isUnderBottomBar] in $0 = $0 || isUnderBottomBar }
+        // A finger scrolls from anywhere in the viewport, between its rows and below them too.
+        // (Behind the content: a shape of the scroll view's own would be its rows' accessibility frame.)
+        .background { Color.clear.contentShape(Rectangle()).accessibilityHidden(true) }
         .highPriorityGesture(
             // From the finger's first 5 points, as the oracle's scroll view: its content moves on the
             // first 5-point step of a finger and follows the whole translation (motu's ScrollMotionProbe,
@@ -187,13 +196,14 @@ private struct ScrollingContent<Content: View>: View {
                 .onEnded { value in
                     let from = start ?? CGSize(width: offsetX, height: offsetY)
                     start = nil
+                    let target = target(from: from, value)
                     if axes.contains(.horizontal) {
                         let raw = from.width - value.translation.width
-                        release($offsetX, raw: raw, velocity: -value.velocity.width, bounds: bounds(.horizontal), shown: shownX)
+                        release($offsetX, raw: raw, velocity: -value.velocity.width, target: target?.x, bounds: bounds(.horizontal), shown: shownX)
                     }
                     if axes.contains(.vertical) {
                         let raw = from.height - value.translation.height
-                        release($offsetY, raw: raw, velocity: -value.velocity.height, bounds: bounds(.vertical), shown: shownY)
+                        release($offsetY, raw: raw, velocity: -value.velocity.height, target: target?.y, bounds: bounds(.vertical), shown: shownY)
                     }
                 }
         )
@@ -217,18 +227,47 @@ private struct ScrollingContent<Content: View>: View {
             : ScrollMotion.Bounds(upper: extent.upper.height, viewport: extent.viewport.height)
     }
 
+    /// Where a `scrollTargetBehavior` has the content come to rest, for a finger lifted as `value` after a
+    /// drag that began with the content at `from`: nil without a behavior.
+    private func target(from: CGSize, _ value: DragGesture.Value) -> CGPoint? {
+        guard let behavior = configuration.targetBehavior else { return nil }
+        func rest(_ axis: Axis, _ from: CGFloat, _ translation: CGFloat, _ velocity: CGFloat) -> CGFloat {
+            guard axes.contains(axis == .horizontal ? .horizontal : .vertical) else { return from }
+            let bounds = bounds(axis), here = ScrollMotion.banded(from - translation, in: bounds)
+            return ScrollMotion(from: here, velocity: -velocity, bounds: bounds)?.rest ?? here
+        }
+        let original = ScrollTarget(rect: CGRect(origin: CGPoint(x: from.width, y: from.height), size: extent.viewport))
+        var target = ScrollTarget(rect: CGRect(
+            x: rest(.horizontal, from.width, value.translation.width, value.velocity.width),
+            y: rest(.vertical, from.height, value.translation.height, value.velocity.height),
+            width: extent.viewport.width, height: extent.viewport.height
+        ))
+        behavior.updateTarget(&target, context: ScrollTargetBehaviorContext(
+            originalTarget: original,
+            velocity: CGVector(dx: -value.velocity.width, dy: -value.velocity.height),
+            contentSize: extent.content, containerSize: extent.viewport, axes: axes, environment: environment
+        ))
+        return target.rect.origin
+    }
+
     /// The finger lifted: the offset where the finger left it, then on as UIScrollView moves it.
     /// `velocity` is the content's (the finger's, reversed), in points a second.
     private func release(
         _ offset: Binding<CGFloat>,
         raw: CGFloat,
         velocity: CGFloat,
+        target: CGFloat? = nil,
         bounds: ScrollMotion.Bounds,
         shown: ScrollMotion.Shown
     ) {
         let here = ScrollMotion.banded(raw, in: bounds)
         offset.wrappedValue = here
         tellBars()
+        // To another rest: at the velocity that decays there.
+        var velocity = velocity
+        if let target, here >= 0, here <= bounds.upper {
+            velocity = (min(max(target, 0), bounds.upper) - here) * CGFloat(ScrollMotion.decayRate)
+        }
         guard let motion = ScrollMotion(from: here, velocity: velocity, bounds: bounds, shown: shown) else { return }
         withAnimation(Animation(motion)) {
             offset.wrappedValue = motion.rest

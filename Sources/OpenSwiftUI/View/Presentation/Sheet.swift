@@ -75,4 +75,13 @@ extension View {
     nonisolated public func presentationDetents(_ detents: Set<PresentationDetent>) -> some View {
         self
     }
+
+    /// Sets the available detents for the enclosing sheet, giving you programmatic control of the
+    /// currently selected detent.
+    nonisolated public func presentationDetents(
+        _ detents: Set<PresentationDetent>,
+        selection: Binding<PresentationDetent>
+    ) -> some View {
+        self
+    }
 }

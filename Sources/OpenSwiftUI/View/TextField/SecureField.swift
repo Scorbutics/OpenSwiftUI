@@ -49,7 +49,7 @@ public struct SecureField<Label>: View where Label: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text.isEmpty ? (title ?? prompt ?? Text(verbatim: "")) : Text(verbatim: bullets))
-        .headlessTextInput(edit)
+        .headlessTextInput(submits: .text, edit)
     }
 }
 

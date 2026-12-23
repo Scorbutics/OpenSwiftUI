@@ -100,6 +100,13 @@ extension TabView {
     }
 }
 
+/// What an app that has UIKit says of every tab bar (`UITabBar.appearance().isHidden`), told by its host.
+@_spi(Headless)
+@MainActor
+public enum _HeadlessTabBar {
+    public static var isHiddenByDefault: @MainActor () -> Bool = { false }
+}
+
 // MARK: - TabViewLayout
 
 private struct TabViewLayout: View {
@@ -130,7 +137,21 @@ private struct TabViewLayout: View {
     @Environment(\.tabViewIsPaged)
     private var isPaged
 
+    /// What each tab asks of the bar (`toolbar(_:for: .tabBar)`).
+    @State
+    private var visibilities: [Int: Visibility] = [:]
+
+    /// Whether the bar is hidden: by the tab shown, or by the app for every tab bar.
+    private var isBarHidden: Bool {
+        switch visibilities[selected] ?? .automatic {
+        case .hidden: true
+        case .visible: false
+        case .automatic: _HeadlessTabBar.isHiddenByDefault()
+        }
+    }
+
     var body: some View {
+        let isBarHidden = isBarHidden
         let window = window ?? _HeadlessWindow(
             size: CGSize(width: frame.maxX, height: frame.maxY),
             safeArea: EdgeInsets(),
@@ -140,7 +161,7 @@ private struct TabViewLayout: View {
         // into it (the oracle centres a tab's text in the frame below it), and the bar's.
         let top = max(0, window.safeArea.top - frame.minY, safeArea.top)
         let home = max(0, min(window.safeArea.bottom, frame.maxY - (window.size.height - window.safeArea.bottom)))
-        let barHeight = isPaged ? home : TabBar.height + home
+        let barHeight = isPaged || isBarHidden ? home : TabBar.height + home
         ZStack(alignment: .bottom) {
             ForEach(visited.union(shown).filter(subviews.indices.contains).sorted(), id: \.self) { index in
                 subviews[index]
@@ -148,6 +169,8 @@ private struct TabViewLayout: View {
                         if isCovered { covered.insert(index) } else { covered.remove(index) }
                     }
                     .transformPreference(ContentUnderBottomBarKey.self) { $0 = false }
+                    .onPreferenceChange(TabBarAppearanceKey.self) { visibilities[index] = $0[.tabBar]?.visibility }
+                    .transformPreference(TabBarAppearanceKey.self) { $0 = [:] }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
                     .accessibilityElement(children: .contain)
@@ -162,7 +185,7 @@ private struct TabViewLayout: View {
             if isPaged {
                 PageIndex(count: subviews.count, selected: selected) { turn(to: $0) }
                     .padding(.bottom, home)
-            } else {
+            } else if !isBarHidden {
                 // Content under the bar shows through it blurred; at the content's end, and over what
                 // does not scroll, the bar has no background (motu's TabBarProbe, capture 51113133664).
                 if covered.contains(selected) {

@@ -92,6 +92,7 @@ private struct MenuLayer<Content: View>: View {
                 .clipShape(RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius, style: .continuous))
                 .shadow(color: .black.opacity(0.2), radius: 32)
                 .environment(\.openMenu, dismiss)
+                .environment(\.afterButtonAction, dismiss)
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
             }
@@ -281,6 +282,7 @@ private struct Submenu<Label: View, Content: View>: View {
                 )
             }
             .buttonStyle(.plain)
+            .environment(\.afterButtonAction, nil)
             if isOpen {
                 MenuHairline()
                 MenuRows(content: content)

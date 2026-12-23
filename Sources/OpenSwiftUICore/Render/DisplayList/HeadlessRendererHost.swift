@@ -70,6 +70,10 @@ public final class _HeadlessRenderer {
         host.renderSnapshot()
     }
 
+    /// Whether what the last ``render()`` set in motion has no end (`repeatForever`): it drew it where it was
+    /// after ten seconds.
+    public var isEndless: Bool { host.isEndless }
+
     /// LIVE: one frame, `interval` seconds after the last — the clock moves by that much and the view
     /// is rendered once, at the size it has, what is in motion drawn where it is then. Nothing settles.
     public func renderFrame(after interval: Double) -> _HeadlessSnapshot {
@@ -295,6 +299,9 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
 
     package var nextFrameIn: Double? { nextFrame() }
 
+    /// Whether the last render was still in motion when its clock had run ``settleLimit``.
+    package private(set) var isEndless = false
+
     package func renderLiveFrame(after interval: Double) -> _HeadlessSnapshot {
         // Drawn live from its first frame, it has its size from the start: what a view makes once (a UIKit
         // view, from a GeometryReader's size) would else be made for no size at all.
@@ -319,6 +326,7 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
             moved = true
             render(interval: step, targetTimestamp: nil)
         }
+        isEndless = nextFrame() != nil
         pendingUpdate = nil
         return moved
     }

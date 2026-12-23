@@ -184,17 +184,20 @@ struct ResolvedButtonStyle: StyleableView {
 }
 
 /// A button's action as a screen reader performs it, followed by what the environment says follows
-/// a button's action (an alert's buttons dismiss it).
+/// a button's action (an alert's buttons dismiss it, a menu's close it unless told not to).
 private struct ButtonAccessibilityAction: ViewModifier {
     var trigger: () -> Void
 
     @Environment(\.afterButtonAction)
     private var afterAction
 
+    @Environment(\.menuActionDismissBehavior)
+    private var behavior
+
     func body(content: Content) -> some View {
         content.accessibilityAction {
             trigger()
-            afterAction?()
+            if behavior != .disabled { afterAction?() }
         }
     }
 }

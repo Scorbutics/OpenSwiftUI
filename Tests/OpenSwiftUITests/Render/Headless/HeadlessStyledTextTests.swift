@@ -38,6 +38,8 @@ struct HeadlessStyledTextTests {
         var red = AttributedString("red")
         red.foregroundColor = .red
         #expect(dump(Text(red)) == dump(Text(verbatim: "red").foregroundColor(.red)))
+        // Put in a text, it keeps it.
+        #expect(dump(Text("a \(red) word")) == dump(Text(AttributedString("a ") + red + AttributedString(" word"))))
     }
 
     @Test(arguments: [

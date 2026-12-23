@@ -49,6 +49,7 @@ struct AssetImageSet {
         /// 1, 2, 3; nil for a single-scale (vector) entry.
         var scale: CGFloat?
         var dark: Bool
+        var light = false
         var other: Bool
     }
 
@@ -65,7 +66,7 @@ struct AssetImageSet {
         else { return nil }
         entries = images.compactMap { image in
             guard let name = image["filename"] as? String,
-                  ["png", "jpg", "jpeg"].contains((name as NSString).pathExtension.lowercased())
+                  ["png", "jpg", "jpeg", "svg"].contains((name as NSString).pathExtension.lowercased())
             else { return nil }
             let luminosity = (image["appearances"] as? [[String: Any]] ?? [])
                 .first { $0["appearance"] as? String == "luminosity" }?["value"] as? String
@@ -74,6 +75,7 @@ struct AssetImageSet {
                 idiom: image["idiom"] as? String ?? "universal",
                 scale: (image["scale"] as? String).flatMap { Double($0.dropLast()) }.map { CGFloat($0) },
                 dark: luminosity == "dark",
+                light: luminosity == "light",
                 other: luminosity != nil && luminosity != "dark" && luminosity != "light"
             )
         }
@@ -92,8 +94,8 @@ struct AssetImageSet {
         let phone = entries.filter { $0.idiom == "iphone" }
         let universal = entries.filter { $0.idiom == "universal" }
         let candidates = !phone.isEmpty ? phone : !universal.isEmpty ? universal : entries
-        let appearance = candidates.filter { !$0.other && $0.dark == dark }
-        let pool = appearance.isEmpty ? candidates.filter { !$0.other && !$0.dark } : appearance
+        let appearance = candidates.filter { !$0.other && (dark ? $0.dark : $0.light) }
+        let pool = appearance.isEmpty ? candidates.filter { !$0.other && !$0.dark && !$0.light } : appearance
         let sorted = pool.sorted { ($0.scale ?? 1) < ($1.scale ?? 1) }
         return sorted.first { ($0.scale ?? 1) == scale }
             ?? sorted.first { ($0.scale ?? 1) > scale }
@@ -171,6 +173,7 @@ enum AssetCatalogImages {
         if b.count >= 24, b[0 ..< 8].elementsEqual([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
             return CGSize(width: be(16, 4), height: be(20, 4))
         }
+        if file.pathExtension.lowercased() == "svg" { return svgSize(of: String(decoding: head, as: UTF8.self)) }
         // JPEG: the segments up to a start of frame (SOF0…SOF15 but DHT, JPG and DAC).
         guard b.count >= 4, b[0] == 0xFF, b[1] == 0xD8 else { return nil }
         var i = 2
@@ -185,6 +188,35 @@ enum AssetCatalogImages {
             i += 2 + length
         }
         return nil
+    }
+
+    /// An SVG's width and height in user units (CSS pixels, a point each), from its root's `width` and
+    /// `height`, else its `viewBox`.
+    static func svgSize(of text: String) -> CGSize? {
+        guard let start = text.range(of: "<svg"), let end = text[start.upperBound...].firstIndex(of: ">") else { return nil }
+        let root = text[start.upperBound ..< end]
+        func attribute(_ name: String) -> Substring? {
+            var rest = root
+            while let found = rest.range(of: name) {
+                let before = found.lowerBound > root.startIndex ? root[root.index(before: found.lowerBound)] : " "
+                let after = root[found.upperBound...].drop { $0.isWhitespace }
+                rest = root[found.upperBound...]
+                guard before.isWhitespace, after.first == "=" else { continue }
+                let value = after.dropFirst().drop { $0.isWhitespace }
+                guard let quote = value.first, quote == "\"" || quote == "'" else { continue }
+                return value.dropFirst().prefix { $0 != quote }
+            }
+            return nil
+        }
+        func length(_ name: String) -> CGFloat? {
+            guard let value = attribute(name), !value.hasSuffix("%") else { return nil }
+            return Double(value.prefix { $0.isNumber || $0 == "." }).map { CGFloat($0) }
+        }
+        let box = (attribute("viewBox") ?? "").split { $0 == " " || $0 == "," || $0.isNewline }.compactMap { Double($0) }
+        guard let width = length("width") ?? (box.count == 4 ? CGFloat(box[2]) : nil),
+              let height = length("height") ?? (box.count == 4 ? CGFloat(box[3]) : nil),
+              width > 0, height > 0 else { return nil }
+        return CGSize(width: width, height: height)
     }
 }
 #endif

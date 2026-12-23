@@ -553,12 +553,26 @@ extension View {
     /// Conditionally prevents interactive dismissal of presentations like popovers, sheets, and
     /// inspectors.
     nonisolated public func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View {
-        self
+        preference(key: InteractiveDismissDisabledKey.self, value: isDisabled)
+    }
+}
+
+/// Whether anything a sheet shows keeps a swipe from dismissing it.
+struct InteractiveDismissDisabledKey: PreferenceKey {
+    static var defaultValue: Bool { false }
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
     }
 }
 
 @available(OpenSwiftUI_v4_0, *)
 extension View {
+    /// Sets the visibility of the drag indicator on top of a sheet.
+    nonisolated public func presentationContentInteraction(_ behavior: PresentationContentInteraction) -> some View {
+        self
+    }
+
     /// Sets the visibility of the drag indicator on top of a sheet.
     nonisolated public func presentationDragIndicator(_ visibility: Visibility) -> some View {
         self
@@ -594,4 +608,21 @@ extension View {
     ) -> some View {
         self
     }
+}
+
+/// A behavior that you can use to influence how a presentation responds to swipe gestures. Nothing resizes a
+/// sheet by a swipe here.
+@available(OpenSwiftUI_v4_0, *)
+public struct PresentationContentInteraction: Equatable, Sendable {
+    private enum Kind { case automatic, resizes, scrolls }
+
+    private let kind: Kind
+
+    public static var automatic: PresentationContentInteraction { .init(kind: .automatic) }
+
+    /// A behavior that resizes the presentation first.
+    public static var resizes: PresentationContentInteraction { .init(kind: .resizes) }
+
+    /// A behavior that scrolls the content first.
+    public static var scrolls: PresentationContentInteraction { .init(kind: .scrolls) }
 }

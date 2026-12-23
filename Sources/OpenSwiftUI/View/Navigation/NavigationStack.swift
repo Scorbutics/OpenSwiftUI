@@ -1082,6 +1082,7 @@ private struct NavigationSearchFieldView: View {
         .accessibilityLabel(prompt)
         .accessibilityValue(field.text.isEmpty ? prompt : Text(verbatim: field.text))
         .accessibilityAddTraits(.isSearchField)
+        .headlessTextInput(field.edit)
         .padding(.top, Self.top)
         .frame(height: NavigationBar.drawerHeight, alignment: .top)
     }

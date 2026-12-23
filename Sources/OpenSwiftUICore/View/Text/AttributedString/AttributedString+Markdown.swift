@@ -295,7 +295,7 @@ extension NSAttributedString {
     }
 
     /// The string with its format specifiers replaced by the arguments, each in
-    /// the attributes of its specifier.
+    /// the attributes of its specifier; an attributed one in its own over those.
     package func formatted(locale: Locale, arguments: [any CVarArg]) -> NSAttributedString {
         let specifier = try! NSRegularExpression(
             pattern: #"%(?:%|(?:(\d+)\$)?[-+ #0']*\d*(?:\.\d+)?(?:hh|h|ll|l|q|L|z|t|j)?[@dDiuUxXoOfFeEgGaAcCsSp])"#
@@ -303,7 +303,7 @@ extension NSAttributedString {
         let result = NSMutableAttributedString(attributedString: self)
         let source = string as NSString
         var next = 0
-        var replacements: [(NSRange, String)] = []
+        var replacements: [(NSRange, String)] = [], attributed: [Int: NSAttributedString] = [:]
         for match in specifier.matches(in: string, range: NSRange(location: 0, length: source.length)) {
             var format = source.substring(with: match.range)
             guard format != "%%" else {
@@ -319,10 +319,19 @@ extension NSAttributedString {
                 next += 1
             }
             guard arguments.indices.contains(index) else { continue }
+            if let argument = arguments[index] as? NSAttributedString {
+                attributed[replacements.count] = argument
+                replacements.append((match.range, argument.string))
+                continue
+            }
             replacements.append((match.range, String(format: format, locale: locale, arguments: [arguments[index]])))
         }
-        for (range, replacement) in replacements.reversed() {
+        for (index, (range, replacement)) in replacements.enumerated().reversed() {
             result.replaceCharacters(in: range, with: replacement)
+            guard let argument = attributed[index] else { continue }
+            argument.enumerateAttributes(in: NSRange(location: 0, length: argument.length)) { attributes, run, _ in
+                result.addAttributes(attributes, range: NSRange(location: range.location + run.location, length: run.length))
+            }
         }
         return result
     }

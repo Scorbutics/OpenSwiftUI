@@ -205,6 +205,7 @@ struct SheetLayer<Content: View>: View {
                 .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
+                .modifier(SwipedAway(dismiss: dismiss))
         }
         .ignoresSafeArea()
     }
@@ -227,7 +228,26 @@ struct SheetLayer<Content: View>: View {
             .padding(.top, PresentedLayer.sheetTopGap)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
+            .modifier(SwipedAway(dismiss: dismiss))
         }
+    }
+}
+
+/// A sheet pulled down goes, unless its content disables that. WIP: it does not follow the finger, and how
+/// far is far enough is not measured.
+private struct SwipedAway: ViewModifier {
+    var dismiss: DismissAction
+
+    @State private var isDisabled = false
+
+    static var distance: CGFloat { 300 }
+
+    func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(InteractiveDismissDisabledKey.self) { isDisabled = $0 }
+            .gesture(DragGesture().onEnded { drag in
+                if !isDisabled, drag.translation.height > Self.distance { dismiss() }
+            })
     }
 }
 

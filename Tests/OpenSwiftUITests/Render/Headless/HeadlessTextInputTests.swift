@@ -29,6 +29,44 @@ private struct Form: View {
     }
 }
 
+private struct BoxedStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        HStack {
+            Text("Box")
+            configuration
+        }
+    }
+}
+
+private struct Searching: View {
+    @State private var query = ""
+    @State private var searches = 0
+
+    var body: some View {
+        NavigationStack {
+            Text(verbatim: "found \(query) \(searches)")
+                .searchable(text: $query)
+                .onSubmit(of: .search) { searches += 1 }
+        }
+    }
+}
+
+private struct Submitted: View {
+    @State private var name = ""
+    @State private var submitted = 0
+    var blocks: Bool
+
+    var body: some View {
+        VStack {
+            TextField("Name", text: $name)
+                .textFieldStyle(BoxedStyle())
+                .submitScope(blocks)
+            Text(verbatim: "\(name) \(submitted)")
+        }
+        .onSubmit { submitted += 1 }
+    }
+}
+
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
 struct HeadlessTextInputTests {
@@ -37,6 +75,27 @@ struct HeadlessTextInputTests {
         renderer.enableAccessibility()
         _ = renderer.render()
         return renderer
+    }
+
+    /// A stack's search field takes a text, and searches for it.
+    @Test
+    func aSearchFieldIsTypedIn() throws {
+        let renderer = renderer(Searching())
+        let field = try #require(renderer.accessibilityNodes().first { $0.editable == true }?.id)
+        #expect(renderer.type("pear", into: field))
+        _ = renderer.render()
+        #expect(renderer.accessibilityNodes().contains { $0.label == "found pear 1" })
+    }
+
+    /// An app's own style draws around the field, which still takes text; a submit scope keeps what is submitted in it.
+    @Test(arguments: [(false, "Ada 1"), (true, "Ada 0")])
+    func aFieldInAnAppsStyleIsTypedInAndSubmits(blocks: Bool, shown: String) throws {
+        let renderer = renderer(Submitted(blocks: blocks))
+        #expect(renderer.render().items.contains { $0.text == "Box" })
+        let field = try #require(renderer.accessibilityNodes().first { $0.editable == true }?.id)
+        #expect(renderer.type("Ada", into: field))
+        _ = renderer.render()
+        #expect(renderer.accessibilityNodes().contains { $0.label == shown })
     }
 
     @Test

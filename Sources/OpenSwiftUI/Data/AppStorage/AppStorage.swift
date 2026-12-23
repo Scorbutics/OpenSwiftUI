@@ -3,10 +3,16 @@
 //  OpenSwiftUI
 //
 //  Written from the public interface and documentation of SwiftUI's AppStorage (MIT).
-//  Status: a value per key in UserDefaults; a write updates the views of the property that wrote it.
+//  Status: a value per key in UserDefaults; a write through any AppStorage updates the views that read the key.
+//  (A write made on the UserDefaults itself is seen at the next update: Foundation tells of none on Linux.)
 //
 
 import Foundation
+#if OPENSWIFTUI_OPENCOMBINE
+public import OpenCombine
+#else
+public import Combine
+#endif
 
 /// A property wrapper type that reflects a value from `UserDefaults` and invalidates a view on a
 /// change in value in that user default.
@@ -17,23 +23,23 @@ public struct AppStorage<Value>: DynamicProperty {
     @usableFromInline
     let location: AppStorageLocation<Value>
 
-    /// Bumped by each write: the views that read the value depend on it.
-    @State private var revision = 0
+    /// The key's writes: the views that read the value depend on it.
+    @ObservedObject private var writes: AppStorageWrites
 
     @usableFromInline
     init(location: AppStorageLocation<Value>) {
         self.location = location
+        self._writes = ObservedObject(wrappedValue: .to(location.key))
     }
 
     /// The value from the user default, or the default value when the user default holds none.
     public var wrappedValue: Value {
         get {
-            _ = revision
-            return location.value
+            location.value
         }
         nonmutating set {
+            writes.objectWillChange.send()
             location.value = newValue
-            revision &+= 1
         }
     }
 
@@ -45,6 +51,25 @@ public struct AppStorage<Value>: DynamicProperty {
 
 @available(*, unavailable)
 extension AppStorage: Sendable {}
+
+/// Tells the views of every `AppStorage` of a key that it is written: one for each key, whichever store the
+/// key is in (a `UserDefaults` does not say its suite's name, and an app makes one of the same suite at each use).
+@usableFromInline
+final class AppStorageWrites: ObservableObject {
+    @usableFromInline
+    let objectWillChange = ObservableObjectPublisher()
+
+    private static let all = AtomicBox<[String: AppStorageWrites]>(wrappedValue: [:])
+
+    static func to(_ key: String) -> AppStorageWrites {
+        all.access { all in
+            if let writes = all[key] { return writes }
+            let writes = AppStorageWrites()
+            all[key] = writes
+            return writes
+        }
+    }
+}
 
 /// Where an `AppStorage` reads and writes: a key in a store, the default value, and how a value is
 /// kept in the store.

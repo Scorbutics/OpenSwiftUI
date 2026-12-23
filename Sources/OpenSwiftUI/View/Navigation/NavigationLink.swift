@@ -45,6 +45,12 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
         self.init(label: label(), destination: destination, isActive: isActive)
     }
 
+    /// Creates a navigation link that presents the destination view when active.
+    @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
+    public init(isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) {
+        self.init(label: label(), destination: destination(), isActive: isActive)
+    }
+
     /// Creates a navigation link that presents the destination view when a bound selection
     /// variable equals a given tag value (WIP: drawn at rest, as its label).
     @available(*, deprecated, message: "use NavigationLink(value:label:)")

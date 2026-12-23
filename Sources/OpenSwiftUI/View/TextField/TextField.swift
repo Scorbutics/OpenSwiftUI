@@ -38,6 +38,16 @@ public struct TextField<Label>: View where Label: View {
     }
 
     public var body: some View {
+        StyledTextField(field: TextField<_TextFieldStyleLabel>(self), plain: plain)
+    }
+
+    init<L>(_ field: TextField<L>) where Label == _TextFieldStyleLabel {
+        self.init(text: field.text, prompt: field.prompt, title: field.title, label: _TextFieldStyleLabel())
+        axis = field.axis
+        edit = field.edit
+    }
+
+    private var plain: some View {
         ZStack(alignment: .leading) {
             if text.isEmpty {
                 if let placeholder = prompt ?? title {
@@ -52,7 +62,7 @@ public struct TextField<Label>: View where Label: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title ?? prompt ?? Text(verbatim: ""))
-        .headlessTextInput(edit)
+        .headlessTextInput(submits: axis == .vertical ? nil : .text, edit)
     }
 
     /// The colour of a prompt (the documented placeholder text colour: #3C3C43 at 30%).
@@ -243,27 +253,76 @@ extension TextField {
 
 // MARK: - TextFieldStyle
 
-/// A specification for the appearance and interaction of a text field. WIP: every style draws as
-/// the default one.
+/// A specification for the appearance and interaction of a text field. An app's own style draws around the
+/// field. WIP: every style of SwiftUI's draws as the default one.
 @available(OpenSwiftUI_v1_0, *)
-public protocol TextFieldStyle {}
+public protocol TextFieldStyle {
+    associatedtype _Body: View
+
+    @ViewBuilder
+    func _body(configuration: TextField<Self._Label>) -> _Body
+
+    typealias _Label = _TextFieldStyleLabel
+}
+
+@available(OpenSwiftUI_v1_0, *)
+public struct _TextFieldStyleLabel: View {
+    public var body: some View { EmptyView() }
+}
+
+private protocol SystemTextFieldStyle: TextFieldStyle {}
+
+private struct TextFieldStyleKey: EnvironmentKey {
+    static var defaultValue: ((TextField<_TextFieldStyleLabel>) -> AnyView)? { nil }
+}
+
+extension EnvironmentValues {
+    /// What an app's own style makes of a field.
+    fileprivate var textFieldStyle: ((TextField<_TextFieldStyleLabel>) -> AnyView)? {
+        get { self[TextFieldStyleKey.self] }
+        set { self[TextFieldStyleKey.self] = newValue }
+    }
+}
+
+/// A field as the style in its environment draws it. The field the style is given draws itself.
+private struct StyledTextField<Plain: View>: View {
+    var field: TextField<_TextFieldStyleLabel>
+    var plain: Plain
+
+    @Environment(\.textFieldStyle)
+    private var style
+
+    var body: some View {
+        if let style {
+            style(field).environment(\.textFieldStyle, nil)
+        } else {
+            plain
+        }
+    }
+}
 
 /// The default text field style, based on the text field's context.
 @available(OpenSwiftUI_v1_0, *)
-public struct DefaultTextFieldStyle: TextFieldStyle, Sendable {
+public struct DefaultTextFieldStyle: SystemTextFieldStyle, Sendable {
     public init() {}
+
+    public func _body(configuration: TextField<Self._Label>) -> some View { configuration }
 }
 
 /// A text field style with no decoration.
 @available(OpenSwiftUI_v1_0, *)
-public struct PlainTextFieldStyle: TextFieldStyle, Sendable {
+public struct PlainTextFieldStyle: SystemTextFieldStyle, Sendable {
     public init() {}
+
+    public func _body(configuration: TextField<Self._Label>) -> some View { configuration }
 }
 
 /// A text field style with a system-defined rounded border.
 @available(OpenSwiftUI_v1_0, *)
-public struct RoundedBorderTextFieldStyle: TextFieldStyle, Sendable {
+public struct RoundedBorderTextFieldStyle: SystemTextFieldStyle, Sendable {
     public init() {}
+
+    public func _body(configuration: TextField<Self._Label>) -> some View { configuration }
 }
 
 extension TextFieldStyle where Self == DefaultTextFieldStyle {
@@ -282,6 +341,6 @@ extension TextFieldStyle where Self == RoundedBorderTextFieldStyle {
 extension View {
     /// Sets the style for text fields within this view.
     nonisolated public func textFieldStyle<S>(_ style: S) -> some View where S: TextFieldStyle {
-        self
+        environment(\.textFieldStyle, style is any SystemTextFieldStyle ? nil : { AnyView(style._body(configuration: $0)) })
     }
 }
