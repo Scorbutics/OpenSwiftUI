@@ -277,7 +277,22 @@ struct HeadlessNavigationPushTests {
         }
     }
 
-    private func pushedStack() throws -> (_HeadlessRenderer, (String) -> CGFloat?, CGFloat) {
+    /// XCTest's finger from the leading edge to `to` at `speed` points a second, sampled 60 times a second,
+    /// lifted as it arrives.
+    private func flick(_ r: _HeadlessRenderer, to: CGFloat, speed: CGFloat) {
+        r.touch(.began, id: 7, at: CGPoint(x: 0, y: 420))
+        _ = r.renderFrame(after: 0.05)
+        var x: CGFloat = 0
+        while x < to {
+            let next = min(x + speed / 60, to)
+            _ = r.renderFrame(after: Double((next - x) / speed))
+            x = next
+            r.touch(.moved, id: 7, at: CGPoint(x: x, y: 420))
+        }
+        r.touch(.ended, id: 7, at: CGPoint(x: to, y: 420))
+    }
+
+    private func pushedStack(width: CGFloat = 390) throws -> (_HeadlessRenderer, (String) -> CGFloat?, CGFloat) {
         _HeadlessNavigation.reset()
         let r = _HeadlessRenderer(
             rootView: AnyView(NavigationStack {
@@ -286,7 +301,7 @@ struct HeadlessNavigationPushTests {
                     NavigationLink("Open") { Text("Details").frame(maxWidth: .infinity, alignment: .leading) }
                 }
             }),
-            width: 390, height: 844, scale: 1, touches: true
+            width: width, height: 844, scale: 1, touches: true
         )
         r.enableAccessibility()
         _ = r.render()
@@ -303,9 +318,10 @@ struct HeadlessNavigationPushTests {
         let (r, x, rootRest) = try pushedStack()
         #expect(x("Details") == 0)
         edgeSwipe(r, to: 120, lift: false)
-        // The level under the finger, and the one under it uncovered as much.
+        // The level with the finger, from where the swipe began (its first event 15 points or more along:
+        // 17.7 at this pace), and the one under it uncovered as much.
         let moved = try #require(x("Details"))
-        #expect(abs(moved - 118) < 1, "the level at \(moved)")
+        #expect(abs(moved - (118 - 17.7)) < 1, "the level at \(moved)")
         let root = try #require(x("Root"))
         #expect(abs(root - (rootRest - 0.3 * 390 * (1 - moved / 390))) < 1, "the level under at \(root)")
         r.touch(.moved, id: 7, at: CGPoint(x: 260, y: 420))
@@ -327,9 +343,9 @@ struct HeadlessNavigationPushTests {
     @Test
     func aSwipeLiftedPastTheMiddleFinishesAsTheOraclesDoes() throws {
         let (r, x, rootRest) = try pushedStack()
-        edgeSwipe(r, to: 316, lift: false)
+        // The oracle's finger: 0.81 of the width, at 800 points a second.
+        flick(r, to: 316, speed: 800)
         let left = try #require(x("Details"))
-        r.touch(.ended, id: 7, at: CGPoint(x: 316, y: 420))
         var began = r.currentTime
         while x("Details") == left, r.currentTime < 3 {
             began = r.currentTime
@@ -379,6 +395,54 @@ struct HeadlessNavigationPushTests {
         for _ in 0 ..< 60 { _ = r.renderFrame(after: 0.016) }
         #expect(x("Details") == 0)
         #expect(_HeadlessNavigation.back())
+    }
+
+    /// The oracle's swipes (motu's BackSwipeProbe, XCTest's finger on a 402-point window, capture
+    /// 50951040719): where the finger lifted, how fast it went, whether the level popped, and the response
+    /// its samples fit (nil: a flick's, whose frames were dropped or whose response this does not match), and how far behind the finger its
+    /// level was (nil: sampled between two of the finger's events).
+    static let oracleSwipes: [(to: CGFloat, speed: CGFloat, pops: Bool, response: Double?, trail: CGFloat?)] = [
+        (120, 200, false, 0.240, 16), (330, 800, true, 0.124, 26.7), (169, 150, false, 0.238, 15),
+        (189, 150, false, 0.238, 15), (205, 150, true, 0.238, 15.3), (221, 150, true, 0.236, nil),
+        (241, 150, true, 0.240, 14.3), (80, 300, false, 0.196, nil), (80, 600, true, 0.234, nil),
+        (80, 1000, true, nil, nil), (80, 1500, true, nil, nil),
+    ]
+
+    @Test(arguments: oracleSwipes.indices)
+    func aSwipePopsAndSettlesAsTheOraclesDoes(index: Int) throws {
+        let (to, speed, pops, response, trail) = Self.oracleSwipes[index]
+        let (r, x, _) = try pushedStack(width: 402)
+        flick(r, to: to, speed: speed)
+        let left = try #require(x("Details"))
+        // The level trails the finger by where it was when the swipe began: 15 to 16 points behind the
+        // oracle's slow fingers, 27 behind the one at 800 points a second.
+        if let trail { #expect(abs(to - left - trail) < 2, "the level \(to - left) behind, the oracle's \(trail)") }
+        let edge: CGFloat = pops ? 402 : 0
+        func done() -> Double? { x("Details").map { Double(($0 - left) / (edge - left)) } }
+        if let response {
+            while done() == 0, r.currentTime < 8 { _ = r.renderFrame(after: 0.002) }
+            // How long the spring takes from here to 90 % of the way, on the oracle's response.
+            let omega = 2 * Double.pi / response
+            func when(_ p: Double) -> Double {
+                var low = 0.0, high = 2.0
+                for _ in 0 ..< 60 {
+                    let t = (low + high) / 2
+                    if 1 - (1 + omega * t) * exp(-omega * t) < p { low = t } else { high = t }
+                }
+                return low
+            }
+            let first = try #require(done())
+            let began = r.currentTime - when(first)
+            for p in [0.3, 0.5, 0.7, 0.9] where p > first {
+                _ = r.renderFrame(after: began + when(p) - r.currentTime)
+                let at = try #require(done(), "gone at \(p)")
+                // Lifted at 300 points a second the oracle's level had 62 points to go back, from a swipe begun
+                // at 19 of the finger's points, not 15: 3 points less than here, so a little quicker.
+                #expect(abs(at - p) < (speed == 300 ? 0.06 : 0.05), "lifted at \(to), \(speed) pt/s: \(at) of the way, the oracle's \(p)")
+            }
+        }
+        for _ in 0 ..< 60 { _ = r.renderFrame(after: 0.016) }
+        #expect((x("Details") == nil) == pops, "lifted at \(to), \(speed) pt/s")
     }
 
     @Test

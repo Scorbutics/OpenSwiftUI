@@ -12,23 +12,26 @@
 public import Foundation
 @_spi(Headless) public import OpenSwiftUICore
 
-// MARK: - NavigationPath
-
-/// A list of the values pushed on a stack. WIP: always empty, as nothing is pushed yet.
-@available(OpenSwiftUI_v4_0, *)
-public struct NavigationPath: Equatable {
-    public init() {}
-
-    public var count: Int { 0 }
-
-    public var isEmpty: Bool { true }
-}
-
 // MARK: - NavigationStack
 
 @available(OpenSwiftUI_v4_0, *)
 public struct NavigationStack<Data, Root>: View where Root: View {
     var root: Root
+
+    /// The path the stack presents, as its app gave it.
+    @Binding
+    private var path: Data
+
+    /// The path of a stack given none, which value links append to.
+    @State
+    private var ownPath: [AnyHashable] = []
+
+    /// Reads and makes the app's path; nil for a stack given none.
+    private var access: NavigationPathAccess<Data>?
+
+    /// What `navigationDestination(for:)` inside the stack said to show for a value.
+    @State
+    private var destinations = NavigationDestinations()
 
     /// What links pushed on the root, bottom first.
     @State
@@ -48,20 +51,36 @@ public struct NavigationStack<Data, Root>: View where Root: View {
 
     public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
         self.root = root()
+        _path = .constant(NavigationPath())
     }
 
     /// Creates a navigation stack that manages its presented views with a binding to a navigation
-    /// path (WIP: the path is not pushed yet; the stack shows its root).
+    /// path.
     public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) where Data == NavigationPath {
         self.root = root()
+        _path = path
+        access = NavigationPathAccess(
+            values: { $0.elements.map(\.value) },
+            truncate: { path, count in path.removeLast(path.count - count) },
+            append: { path, value in path.append(value) }
+        )
     }
 
-    /// Creates a navigation stack with homogeneous navigation state that you can control (WIP: the
-    /// data is not pushed yet; the stack shows its root).
+    /// Creates a navigation stack with homogeneous navigation state that you can control.
     public init(path: Binding<Data>, @ViewBuilder root: () -> Root)
         where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
         self.root = root()
+        _path = path
+        access = NavigationPathAccess(
+            values: { $0.map { AnyHashable($0) } },
+            truncate: { path, count in path.removeLast(path.count - count) },
+            // A value of another type than the path's is not presented, as on iOS.
+            append: { path, value in if let element = value.value.base as? Data.Element { path.append(element) } }
+        )
     }
+
+    /// What is presented over the root, bottom first.
+    private var values: [AnyHashable] { access?.values(path) ?? ownPath }
 
     public var body: some View {
         let stack = $pushed
@@ -80,6 +99,7 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 isBarLeaving: isBarLeaving(depth: 0),
                 back: nil
             )
+            .modifier(NavigationLevelDestinations(level: 0, destinations: destinations))
             ForEach(pushed) { entry in
                 let depth = (pushed.firstIndex { $0.id == entry.id } ?? 0) + 1
                 let isTop = !entry.leaving && depth == count
@@ -97,6 +117,7 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                         NavigationPushed.pop(entry.id, from: stack)
                     }
                 )
+                .modifier(NavigationLevelDestinations(level: entry.id, destinations: destinations))
                 // A pushed view covers the one under it, as a view controller's view does, and slides
                 // in over it from the trailing edge; popped, it slides back out.
                 .background(.background)
@@ -104,8 +125,8 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 // interactive pop gesture).
                 .overlay(alignment: .leading) {
                     if isTop {
-                        BackSwipeEdge(swipe: $swipe, width: width) {
-                            NavigationPushed.pop(entry.id, from: stack, swiped: $swipe)
+                        BackSwipeEdge(swipe: $swipe, width: width) { settling in
+                            NavigationPushed.pop(entry.id, from: stack, swiped: $swipe, settling: settling)
                         }
                     }
                 }
@@ -124,8 +145,16 @@ public struct NavigationStack<Data, Root>: View where Root: View {
         .transformPreference(NavigationLevelTitlesKey.self) { $0 = [:] }
         .environment(\.navigationPush, NavigationPushAction(
             push: { view, animated, onPop in NavigationPushed.push(view, on: stack, animated: animated, onPop: onPop) },
-            pop: { id in NavigationPushed.pop(id, from: stack) }
+            pop: { id in NavigationPushed.pop(id, from: stack) },
+            append: { value in
+                if let access { access.append(&path, value) } else { ownPath.append(value.value) }
+            }
         ))
+        // A row's list style stops at a stack: what it pushes is not in the row.
+        .environment(\.isInListRow, false)
+        // The stack shows its path: as it is when the stack appears, and as it changes.
+        .onAppear { show(values, animated: false) }
+        .onChange(of: values) { _, values in show(values, animated: true) }
         // A container: what it shows is read together, its content before its bar (the order of
         // the navigation controller's views).
         .accessibilityElement(children: .contain)
@@ -133,6 +162,31 @@ public struct NavigationStack<Data, Root>: View where Root: View {
 }
 
 extension NavigationStack {
+    /// Pops what the path no longer holds, and pushes what it now does (the last one slides in).
+    fileprivate func show(_ values: [AnyHashable], animated: Bool) {
+        let shown = pushed.filter { !$0.leaving && $0.value != nil }
+        let kept = zip(shown, values).prefix { $0.value == $1 }.count
+        if kept < shown.count {
+            // The path is what the app has just made it: not to be shortened by this pop.
+            destinations.isShowingPath = true
+            NavigationPushed.pop(shown[kept].id, from: $pushed)
+            destinations.isShowingPath = false
+        }
+        let destinations = destinations
+        for index in kept ..< max(kept, values.count) {
+            let value = values[index]
+            let model = destinations.show(value)
+            model.id = NavigationPushed.push(
+                AnyView(NavigationValueDestination(model: model, destinations: destinations)),
+                value: value, on: $pushed, animated: animated && index == values.count - 1
+            ) {
+                // Popped by its back button, a swipe or `dismiss`: the path loses it, and what was over it.
+                guard !destinations.isShowingPath, self.values.count > index else { return }
+                if let access { access.truncate(&path, index) } else { ownPath.removeLast(ownPath.count - index) }
+            }
+        }
+    }
+
     /// How far a level is covered by the one over it (1 covered, 0 on top): the level under the top
     /// one is uncovered as the back swipe moves the top one away.
     fileprivate func cover(depth: Int) -> CGFloat {
@@ -158,6 +212,20 @@ private struct NavigationStackWidthKey: PreferenceKey {
 
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+/// What a level's content says to show for the path's values, told to the stack and kept from what is around it.
+private struct NavigationLevelDestinations: ViewModifier {
+    var level: Int
+    var destinations: NavigationDestinations
+
+    func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(NavigationDestinationsKey.self) { destinations.declare($0, by: level) }
+            .transformPreference(NavigationDestinationsKey.self) { $0 = NavigationDestinationsKey.defaultValue }
+            // Popped, it is gone for good; the root comes back when its stack does.
+            .onDisappear { if level != 0 { destinations.forget(level) } }
     }
 }
 
@@ -300,7 +368,24 @@ private struct NavigationInlineTitleArrival: GeometryEffect {
 private struct BackSwipeEdge: View {
     @Binding var swipe: CGFloat
     var width: CGFloat
-    var pop: @MainActor () -> Void
+    var pop: @MainActor (_ settling: Animation) -> Void
+
+    /// Where, of the width, a lifted finger pops the level, and how fast (points a second) one lifted
+    /// before that does. The oracle's (motu's BackSwipeProbe, XCTest's finger from the edge of a 402-point
+    /// window, capture 50951040719): at 150 points a second, lifted at 169 and 189 it goes back, at 205,
+    /// 221 and 241 it pops (the middle is 201); lifted at 80, it goes back at 300 points a second and
+    /// pops at 600, 1000 and 1500.
+    static var popFraction: CGFloat { 0.5 }
+    static var popVelocity: CGFloat { 500 }
+    /// How far the finger goes before the swipe begins. The level then moves from where it was, so it
+    /// trails the finger by that much (and what the finger did in its first event past it): the oracle's
+    /// swipe has not begun at 14 points and has at 15, its level 15 points behind a finger at 150 points a
+    /// second and 27 behind one at 800 (the same capture).
+    static var slop: CGFloat { 15 }
+
+    /// The drag the level follows, and how far the finger had gone when it began.
+    @State
+    private var grab: (start: CGPoint, distance: CGFloat)?
 
     var body: some View {
         Color.clear
@@ -308,23 +393,39 @@ private struct BackSwipeEdge: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                DragGesture(minimumDistance: Self.slop, coordinateSpace: .global)
                     .onChanged { value in
                         guard width > 0 else { return }
-                        swipe = min(max(value.translation.width / width, 0), 1)
+                        if grab?.start != value.startLocation {
+                            grab = (value.startLocation, value.translation.width)
+                        }
+                        swipe = moved(value)
                     }
                     .onEnded { value in
                         guard width > 0 else { return }
+                        // Where the finger is decides; where the level is, how far it has to go.
                         let fraction = min(max(value.translation.width / width, 0), 1)
+                        let shown = moved(value)
+                        grab = nil
                         let velocity = value.velocity.width
-                        if fraction > 0.5 || velocity > 500 {
-                            pop()
+                        let pops = fraction > Self.popFraction || velocity > Self.popVelocity
+                        let settling = NavigationPushed.settling(
+                            remaining: (pops ? 1 - shown : shown) * width, speed: abs(velocity)
+                        )
+                        if pops {
+                            pop(settling)
                         } else {
-                            withAnimation(NavigationPushed.goBack) { swipe = 0 }
+                            withAnimation(settling) { swipe = 0 }
                         }
                     }
             )
             .accessibilityHidden(true)
+    }
+
+    /// How far a drag has moved the level, as a fraction of the width.
+    private func moved(_ value: DragGesture.Value) -> CGFloat {
+        let from = grab?.start == value.startLocation ? grab?.distance ?? 0 : value.translation.width
+        return min(max((value.translation.width - from) / width, 0), 1)
     }
 }
 
@@ -332,6 +433,8 @@ private struct BackSwipeEdge: View {
 struct NavigationPushed: Identifiable {
     var id: Int
     var view: AnyView
+    /// The value of the stack's path it shows, nil for a view a link pushed itself.
+    var value: AnyHashable?
     /// Slid in (false the update it is pushed in, when it slides in after).
     var arrived = true
     /// Popped, and sliding out: it leaves the stack once it has.
@@ -347,20 +450,25 @@ struct NavigationPushed: Identifiable {
     /// 50736231446: response 0.341 to 0.340, damping 1.000, push and pop alike).
     static let slide = Animation.spring(response: 2 * .pi * (3.0 / 1000).squareRoot(), dampingFraction: 1)
 
-    /// How a back swipe lifted past the middle finishes: from where the finger left the level to the
-    /// trailing edge, the level under it following, on a critically damped spring much quicker than the
-    /// push's. The oracle's levels, sampled each frame after an edge swipe released at 0.81 of the width
-    /// (motu's BackSwipeProbe, XCTest's finger, capture 50898057112), fit a response of 0.127 s and damping 1
-    /// within 0.17 pt, whatever velocity it starts with; the push's 0.344 s spring misses by 16 pt.
-    static let release = Animation.spring(response: 0.127, dampingFraction: 1)
+    /// How a lifted back swipe finishes, popped or going back alike: the level goes from where the finger
+    /// left it to the edge it settles at, the one under it following, on a critically damped spring whose
+    /// response is the time the finger's speed would take over what remains, 0.238 s at most. The oracle's
+    /// levels, sampled each frame after XCTest's finger (motu's BackSwipeProbe, capture 50951040719):
+    /// lifted at 150 to 200 points a second, wherever and whichever way it settles, they fit 0.236 to
+    /// 0.240 s; 99 points from the trailing edge at 800, 0.124 s (99 / 800 = 0.123; captures 50898057112 and
+    /// 50921653622 too: 0.125 to 0.131); 62 points from the leading edge at 300, 0.190 s (0.207). Not
+    /// matched: a flick at 1500 points a second lifted at 80 fits 0.164 s, and this gives 0.238.
+    static func settling(remaining: CGFloat, speed: CGFloat) -> Animation {
+        .spring(response: settlingResponse(remaining: remaining, speed: speed), dampingFraction: 1)
+    }
 
-    /// How a back swipe lifted before the middle (and not flicked) goes back: the level returns to
-    /// where it was, the one under it covered again, on a critically damped spring slower than the
-    /// release's. The oracle's levels after an edge swipe lifted slowly at 0.26 of the width (motu's
-    /// BackSwipeProbe, XCTest's finger, capture 50921653622) fit a response of 0.236 s and damping 1
-    /// within 0.9 pt; the push's 0.344 s misses by 4.7 pt, the release's 0.127 s by 17.6 pt. The same
-    /// capture's swipe past the middle fit `release` again (response 0.125 to 0.131 s).
-    static let goBack = Animation.spring(response: 0.236, dampingFraction: 1)
+    static func settlingResponse(remaining: CGFloat, speed: CGFloat) -> Double {
+        guard speed > 0 else { return slowestResponse }
+        // At least a few frames: a finger lifted on the edge itself has nowhere to go.
+        return min(max(Double(remaining / speed), 0.05), slowestResponse)
+    }
+
+    private static let slowestResponse = 0.238
 
     /// What to call when each pushed view is popped (a bound link's `isActive` set back to false).
     @MainActor
@@ -370,6 +478,7 @@ struct NavigationPushed: Identifiable {
     @discardableResult
     static func push(
         _ view: AnyView,
+        value: AnyHashable? = nil,
         on stack: Binding<[NavigationPushed]>,
         animated: Bool = true,
         onPop popped: (@MainActor () -> Void)? = nil
@@ -381,7 +490,7 @@ struct NavigationPushed: Identifiable {
             // from there (a view inserted with its final state has nothing to move from).
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
-            withTransaction(still) { stack.wrappedValue.append(NavigationPushed(id: id, view: view, arrived: false)) }
+            withTransaction(still) { stack.wrappedValue.append(NavigationPushed(id: id, view: view, value: value, arrived: false)) }
             Update.enqueueAction(reason: nil) {
                 withAnimation(slide) {
                     if let index = stack.wrappedValue.firstIndex(where: { $0.id == id }) {
@@ -392,7 +501,7 @@ struct NavigationPushed: Identifiable {
         } else {
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
-            withTransaction(still) { stack.wrappedValue.append(NavigationPushed(id: id, view: view)) }
+            withTransaction(still) { stack.wrappedValue.append(NavigationPushed(id: id, view: view, value: value)) }
         }
         _HeadlessNavigation.pops.append((id, { pop(id, from: stack) }))
         onPop[id] = popped
@@ -400,13 +509,13 @@ struct NavigationPushed: Identifiable {
     }
 
     /// Pops `id` and what was pushed over it. A back swipe's pop goes on from where the finger left
-    /// the level: it keeps that shift and slides out the rest of the width, on `release`'s spring, as
+    /// the level: it keeps that shift and slides out the rest of the width, on the `settling` spring, as
     /// the level under it is uncovered.
     @MainActor
-    static func pop(_ id: Int, from stack: Binding<[NavigationPushed]>, swiped: Binding<CGFloat>? = nil) {
+    static func pop(_ id: Int, from stack: Binding<[NavigationPushed]>, swiped: Binding<CGFloat>? = nil, settling: Animation? = nil) {
         guard let index = stack.wrappedValue.firstIndex(where: { $0.id == id && !$0.leaving }) else { return }
         let gone = stack.wrappedValue[index...].map(\.id)
-        withAnimation(swiped == nil ? slide : release, completionCriteria: .logicallyComplete) {
+        withAnimation(settling ?? slide, completionCriteria: .logicallyComplete) {
             for popped in index ..< stack.wrappedValue.count { stack.wrappedValue[popped].leaving = true }
             swiped?.wrappedValue = 0
         } completion: {
@@ -423,13 +532,17 @@ struct NavigationPushAction {
     var push: @MainActor (AnyView, _ animated: Bool, _ onPop: (@MainActor () -> Void)?) -> Int
     /// Pops a pushed view by its id, and what was pushed over it.
     var pop: @MainActor (Int) -> Void
+    /// Appends a value to the stack's path: a value link's action.
+    var append: @MainActor (NavigationPath.Element) -> Void
 
     init(
         push: @escaping @MainActor (AnyView, Bool, (@MainActor () -> Void)?) -> Int,
-        pop: @escaping @MainActor (Int) -> Void
+        pop: @escaping @MainActor (Int) -> Void,
+        append: @escaping @MainActor (NavigationPath.Element) -> Void = { _ in }
     ) {
         self.push = push
         self.pop = pop
+        self.append = append
     }
 }
 
@@ -625,11 +738,15 @@ private struct NavigationStackLayout<Root: View>: View {
         let hasBottomBar = !items.bottom.isEmpty
         let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY)
         let safeBottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
-        let bottom = safeBottom + (hasBottomBar ? BottomBar.height : 0)
+        // A tab bar under the stack is safe area it was given.
+        let bottom = max(safeBottom, safeArea.bottom) + (hasBottomBar ? BottomBar.height : 0)
         ZStack(alignment: .top) {
             root
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
+                // The bars are safe area: the content keeps clear of them, and what ignores the safe
+                // area (a list's background, a colour behind the screen) goes on under them. As padding
+                // does, they add to the size the content asks for.
+                .safeAreaPadding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
                 .accessibilityElement(children: .contain)
             if hasBar {
                 NavigationBar(
@@ -813,7 +930,9 @@ private struct NavigationSearchFieldView: View {
 }
 
 /// The bottom toolbar at rest (the oracle, capture 50331892333: ToolbarItemPlacement.status): 49
-/// points at the stack's bottom, no background, its items in the middle of its lower 44 points.
+/// points at the stack's bottom, no background, its items in the middle of its lower 44 points, a lone one
+/// in the middle of its width (the same capture: bottomBar); a `Spacer` among them moves them to its
+/// margins (WIP: those and the spacing are the navigation bar's, not measured).
 private struct BottomBar: View {
     var items: [NavigationBarItems.Item]
 
@@ -824,6 +943,7 @@ private struct BottomBar: View {
         HStack(spacing: NavigationBar.itemSpacing) {
             ForEach(items.indices, id: \.self) { items[$0].view }
         }
+        .padding(.horizontal, NavigationBar.margin)
         .frame(maxWidth: .infinity)
         .frame(height: Self.itemsHeight)
         .padding(.top, Self.height - Self.itemsHeight)
@@ -846,7 +966,7 @@ struct NavigationBarItems {
     var trailing: [Item] = []
     var principal: [Item] = []
 
-    /// The bottom toolbar's items (a status item).
+    /// The bottom toolbar's items: a status item, or the bar's own.
     var bottom: [Item] = []
 
     var isEmpty: Bool { leading.isEmpty && trailing.isEmpty && principal.isEmpty }
@@ -870,9 +990,11 @@ struct NavigationBarItems {
                     trailing.append(Item(view: item.view))
                 case .principal:
                     principal.append(Item(view: item.view))
-                case .status:
+                case .status, .bottomBar:
                     bottom.append(Item(view: item.view))
                 default:
+                    // WIP: among them the secondary actions, in a menu on an iPhone: menus do not open here
+                    // (Menu.swift).
                     break
                 }
             }

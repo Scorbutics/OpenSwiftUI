@@ -97,5 +97,15 @@ public class CTFont: CFCompatObject {
         guard let face else { return CGFloat(string.count) * pointSize * 0.5 }
         return face.advance(of: string) * pointSize
     }
+
+    /// `text` as it is drawn: cut where the font it is drawn from changes. `file` is that font's file,
+    /// nil for the system font (which the renderer finds by the run's traits).
+    package func pieces(of text: String) -> [(text: String, file: String?, width: CGFloat)] {
+        guard let face else { return [(text, nil, 0)] }
+        let own = descriptor.familyName == nil ? nil : face.path
+        return face.pieces(of: Substring(text)).map { piece in
+            (String(piece.text), piece.face === face ? own : piece.face.path, piece.face.shapedAdvance(of: piece.text) * pointSize)
+        }
+    }
 }
 #endif

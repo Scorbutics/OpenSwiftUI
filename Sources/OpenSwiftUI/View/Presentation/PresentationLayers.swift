@@ -50,7 +50,10 @@ struct PresentationModifier: ViewModifier {
         let shown = isRegular ? regularKind ?? kind : kind
         let presented = isPresented.wrappedValue
             ? layer(context).map {
-                PresentedLayer(id: id, kind: shown, version: PresentationCounters.nextVersion(), view: $0, anchor: anchor)
+                PresentedLayer(
+                    id: id, kind: shown, version: PresentationCounters.nextVersion(), view: $0, anchor: anchor,
+                    dimming: shown == .actionSheet ? AnyView(ActionSheetDimming(dismiss: dismiss)) : nil
+                )
             }
             : nil
         content
@@ -133,7 +136,9 @@ struct SheetLayer<Content: View>: View {
     /// rounded (PresentedLayer.formSheetSize).
     var isForm = false
 
-    /// The sheet's corner radius (a form sheet's, all four: capture 50951040719).
+    /// The sheet's corner radius: a page sheet's two top corners, continuous, which clip its content (its
+    /// container on the iPhone: corner=10, masked to the top two, clips), and a form sheet's four (both
+    /// SheetMotionProbe, capture 50951040719).
     static var cornerRadius: CGFloat { 10 }
 
     var body: some View {
@@ -173,10 +178,23 @@ struct SheetLayer<Content: View>: View {
                     .environment(\.isPresented, true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .clipShape(SheetTopCorners(radius: Self.cornerRadius))
             .padding(.top, PresentedLayer.sheetTopGap)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
         }
+    }
+}
+
+/// A page sheet's outline: its top corners rounded, and open downward past its frame, whose bottom is
+/// the safe area's (the sheet itself, and what its content draws there, go on to the window's edge).
+private struct SheetTopCorners: Shape {
+    var radius: CGFloat
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        var tall = rect
+        tall.size.height += 1000
+        return UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius).path(in: tall)
     }
 }
 
@@ -312,9 +330,12 @@ struct DialogPopoverLayer: View {
     }
 }
 
-/// A dialog's action in a popover: under a hairline, 57 points tall; its cancel action not drawn.
+/// A dialog's action: under a hairline, 57 points tall; its cancel action not drawn, but told
+/// (DialogHasCancelKey).
 private struct DialogButtonStyle: PrimitiveButtonStyle {
     var dismiss: DismissAction
+
+    static var height: CGFloat { 57 }
 
     func makeBody(configuration: Configuration) -> some View {
         let role = configuration.role
@@ -329,11 +350,137 @@ private struct DialogButtonStyle: PrimitiveButtonStyle {
                         .font(.title3)
                         .foregroundStyle(role == .destructive ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tint))
                         .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 57)
+                        .frame(maxWidth: .infinity, minHeight: Self.height)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(AlertButtonLook())
             }
+        } else {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .preference(key: DialogHasCancelKey.self, value: true)
+        }
+    }
+}
+
+/// A confirmation dialog as an iPhone draws it: at the window's bottom, a card with its title (semibold)
+/// and message in the footnote font over its actions, each 57 points tall under a hairline, in the
+/// title 3 font, and 8 points under it a second card with its cancel action, semibold, on white; both of
+/// corner 13, 8 points from the window's sides, the lower one resting on the bottom safe area
+/// (SheetMotionProbe, capture 50951040719: in a 402 × 874 window with a 34-point bottom safe area, the
+/// upper card at 8, 583.33, 386 × 191.67, its title 14.33 points from its top, the message 6 under the
+/// title, the actions from 77; the cancel card at 8, 783, 386 × 57). Without a cancel action it has the
+/// standard one, as documented. The upper card's colour (a blur), and its actions', are the alert's, not
+/// measured.
+struct ActionSheetLayer: View {
+    var title: Text?
+    var message: AnyView?
+    var actions: AnyView
+    var dismiss: DismissAction
+
+    static var margin: CGFloat { 8 }
+    static var cornerRadius: CGFloat { 13 }
+
+    @Environment(\.displayScale)
+    private var scale
+
+    @State
+    private var hasCancel = false
+
+    private var hasHeader: Bool { title != nil || message != nil }
+
+    var body: some View {
+        let card = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        VStack(spacing: Self.margin) {
+            VStack(spacing: 0) {
+                if hasHeader {
+                    VStack(spacing: 6) {
+                        if let title { title.font(.footnote.weight(.semibold)) }
+                        if let message { message.font(.footnote) }
+                    }
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 43.0 / 3)
+                    .padding(.bottom, 74.0 / 3)
+                    .frame(maxWidth: .infinity)
+                }
+                actions
+                    .buttonStyle(DialogButtonStyle(dismiss: dismiss))
+                    .environment(\.afterButtonAction, dismiss)
+            }
+            // Without a header the first action has no hairline over it: it is clipped away.
+            .padding(.top, hasHeader ? 0 : -1 / max(scale, 1))
+            .background { Color(white: 0.95, opacity: 0.94) }
+            .clipShape(card)
+            // The cancel action's place: which action it is, only the actions' own styles know.
+            Color.clear
+                .frame(height: DialogButtonStyle.height)
+        }
+        .onPreferenceChange(DialogHasCancelKey.self) { hasCancel = $0 }
+        .transformPreference(DialogHasCancelKey.self) { $0 = false }
+        .overlay(alignment: .bottom) {
+            Group {
+                if hasCancel {
+                    // Every action again, only the cancel one drawn.
+                    VStack(spacing: 0) { actions }
+                } else {
+                    Button("Cancel", role: .cancel) {}
+                }
+            }
+            .buttonStyle(DialogCancelStyle(dismiss: dismiss))
+            .environment(\.afterButtonAction, dismiss)
+            .background { Color.white }
+            .clipShape(card)
+        }
+        .padding(.horizontal, Self.margin)
+        .environment(\.isPresented, true)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+/// The presenter dimmed under an action sheet: a touch there, around the sheet, dismisses it.
+private struct ActionSheetDimming: View {
+    var dismiss: DismissAction
+
+    var body: some View {
+        Color.black.opacity(PresentedLayer.actionSheetDimming)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture { dismiss() }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Whether a dialog's actions have a cancel one.
+private struct DialogHasCancelKey: PreferenceKey {
+    static var defaultValue: Bool { false }
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+/// An action sheet's cancel action, on the card of its own; the others not drawn.
+private struct DialogCancelStyle: PrimitiveButtonStyle {
+    var dismiss: DismissAction
+
+    func makeBody(configuration: Configuration) -> some View {
+        if configuration.role == .cancel {
+            Button {
+                configuration.trigger()
+                dismiss()
+            } label: {
+                configuration.label
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.tint)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: DialogButtonStyle.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(AlertButtonLook())
         }
     }
 }

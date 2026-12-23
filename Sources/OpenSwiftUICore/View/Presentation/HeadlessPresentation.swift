@@ -27,6 +27,9 @@ package struct PresentedLayer: Identifiable, Equatable {
         /// A popover (and an iPad's confirmation dialog): it grows from its arrow's tip, under the
         /// view that presents it (`anchor`), and shrinks back to it.
         case popover
+        /// An iPhone's confirmation dialog (an action sheet): a card that slides up from the bottom edge
+        /// over the dimmed presenter, which stays. Its view is as large as the card.
+        case actionSheet
     }
 
     /// Who presents it (each presenting modifier's own id), the same for as long as it is presented.
@@ -37,13 +40,20 @@ package struct PresentedLayer: Identifiable, Equatable {
     package var view: AnyView
     /// Where the view that presents it is in the window: what a popover points at.
     package var anchor: CGRect
+    /// What dims the presenter around an action sheet, and takes the touches there: faded in and out
+    /// while the sheet slides.
+    package var dimming: AnyView?
 
-    package init(id: Int, kind: Kind, version: Int, view: AnyView, anchor: CGRect = .zero) {
+    package init(
+        id: Int, kind: Kind, version: Int, view: AnyView, anchor: CGRect = .zero,
+        dimming: AnyView? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.version = version
         self.view = view
         self.anchor = anchor
+        self.dimming = dimming
     }
 
     package static func == (lhs: PresentedLayer, rhs: PresentedLayer) -> Bool {
@@ -72,6 +82,11 @@ package struct PresentedLayer: Identifiable, Equatable {
     /// at 20 % (the dimming layer's background, animated from clear on the sheet's spring).
     package static let formSheetSize = CGSize(width: 580, height: 640)
     package static let formSheetDimming: Double = 0.2
+
+    /// How dark the presenter is under an iPhone's confirmation dialog: black at 20 %, faded in and out on
+    /// the alert's spring, as the dialog slides on it (SheetMotionProbe, capture 50951040719: the dimming
+    /// layer's opacity, and the dialog's position, on stiffness 522.35, damping 45.71 and mass 1).
+    package static let actionSheetDimming: Double = 0.2
 
     /// How a popover comes and goes: its layers grow from scale 0.01 at its arrow's tip, and fade in,
     /// on a spring of stiffness 331.90, damping 29.15 and mass 1 (a response of 2π/√331.90 = 0.345 s,
@@ -122,6 +137,7 @@ package struct HeadlessPresentationRoot: View {
     /// comes up from the window's bottom.
     package var window: CGSize
     package var topInset: CGFloat
+    package var bottomInset: CGFloat
 
     @State
     private var layers: [PresentedLayer] = []
@@ -130,10 +146,11 @@ package struct HeadlessPresentationRoot: View {
     @State
     private var presenterFrame: CGRect = .zero
 
-    package init(content: AnyView, window: CGSize, topInset: CGFloat) {
+    package init(content: AnyView, window: CGSize, topInset: CGFloat, bottomInset: CGFloat = 0) {
         self.content = content
         self.window = window
         self.topInset = topInset
+        self.bottomInset = bottomInset
     }
 
     package var body: some View {
@@ -176,11 +193,26 @@ package struct HeadlessPresentationRoot: View {
                     .ignoresSafeArea()
                     .transition(.opacity)
             }
-            ForEach(layers) { layer in
+            ForEach(layers.filter { $0.kind != .actionSheet }) { layer in
                 layer.view
                     .transition(transition(layer))
                     .zIndex(1)
             }
+            // An action sheet, over whatever presents it, dims it all.
+            if let dimming = layers.last(where: { $0.kind == .actionSheet })?.dimming {
+                dimming
+                    .transition(.opacity)
+                    .zIndex(2)
+            }
+            // Its card rests on the bottom safe area: the slide needs the card's own height, so the
+            // layer is as large as the card and this places it.
+            ZStack(alignment: .bottom) {
+                ForEach(layers.filter { $0.kind == .actionSheet }) { layer in
+                    layer.view.transition(transition(layer))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .zIndex(3)
         }
         .onPreferenceChange(PresenterFrameKey.self) { presenterFrame = $0 }
         .onPreferenceChange(PresentedLayersKey.self) { presented in
@@ -220,6 +252,13 @@ package struct HeadlessPresentationRoot: View {
         case .cover:
             // The oracle's cover: from {0, 1210} in a 1210-point window.
             return .modifier(active: SheetSlide(offset: window.height), identity: SheetSlide(offset: 0))
+        case .actionSheet:
+            // Down by its own height and the safe area under it: its top from the window's bottom edge
+            // (the oracle: from 290.67 below where it rests, 256.67 tall over a 34-point safe area).
+            return .modifier(
+                active: ActionSheetSlide(amount: 1, below: bottomInset),
+                identity: ActionSheetSlide(amount: 0, below: bottomInset)
+            )
         case .alert:
             return .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.2)), removal: .opacity)
         case .popover:
@@ -281,6 +320,21 @@ private struct SheetSlide: GeometryEffect {
 
     nonisolated func effectValue(size: CGSize) -> ProjectionTransform {
         ProjectionTransform(CGAffineTransform(translationX: 0, y: offset))
+    }
+}
+
+/// An action sheet moved down from where it rests, by its height and what is under it.
+private struct ActionSheetSlide: GeometryEffect {
+    var amount: CGFloat
+    var below: CGFloat
+
+    var animatableData: CGFloat {
+        get { amount }
+        set { amount = newValue }
+    }
+
+    nonisolated func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 0, y: amount * (size.height + below)))
     }
 }
 

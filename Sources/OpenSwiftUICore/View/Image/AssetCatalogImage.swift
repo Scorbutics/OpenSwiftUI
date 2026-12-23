@@ -56,6 +56,8 @@ struct AssetImageSet {
     /// `template-rendering-intent`: `template` or `original`; nil when the set leaves it to the image.
     var renderingMode: Image.TemplateRenderingMode?
 
+    init(entries: [Entry]) { self.entries = entries }
+
     init?(directory: URL) {
         guard let data = try? Data(contentsOf: directory.appendingPathComponent("Contents.json")),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -112,6 +114,24 @@ enum AssetCatalogImages {
         return result
     }
 
+    /// An image that is a file among the bundle's resources, not a catalog's: `name` with its extension, or a
+    /// PNG's without it, in each scale the bundle has (`name@2x.png`). A path is that file.
+    private static func looseFile(named name: String, bundle: Bundle) -> AssetImageSet? {
+        let key = "\(bundle.bundlePath)|file|\(name)"
+        if let cached = cache.wrappedValue[key] { return cached }
+        let url = name.hasPrefix("/") ? URL(fileURLWithPath: name) : URL(fileURLWithPath: bundle.resourcePath ?? bundle.bundlePath).appendingPathComponent(name)
+        let ext = url.pathExtension.isEmpty ? "png" : url.pathExtension
+        let stem = url.pathExtension.isEmpty ? url.path : url.deletingPathExtension().path
+        let entries = [(1, ""), (2, "@2x"), (3, "@3x")].compactMap { scale, suffix -> AssetImageSet.Entry? in
+            let file = URL(fileURLWithPath: "\(stem)\(suffix).\(ext)")
+            guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+            return AssetImageSet.Entry(file: file, idiom: "universal", scale: CGFloat(scale), dark: false, other: false)
+        }
+        let result = entries.isEmpty ? nil : AssetImageSet(entries: entries)
+        cache.access { $0[key] = result }
+        return result
+    }
+
     /// The named image of `bundle`'s catalogs, nil when it has none (or none this platform can draw).
     static func resolve(
         name: String,
@@ -121,7 +141,7 @@ enum AssetCatalogImages {
         in context: ImageResolutionContext
     ) -> Image.Resolved? {
         let environment = context.environment
-        guard let set = imageSet(named: name, bundle: bundle),
+        guard let set = imageSet(named: name, bundle: bundle) ?? looseFile(named: name, bundle: bundle),
               let entry = set.entry(scale: environment.displayScale, dark: environment.colorScheme == .dark),
               let pixels = pixelSize(of: entry.file)
         else { return nil }

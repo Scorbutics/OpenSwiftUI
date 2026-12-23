@@ -31,7 +31,7 @@ reference: this is the same data, field for field.
 | Offset | Type | Field |
 | --- | --- | --- |
 | 0 | 4 × u8 | magic `OSDL` (`4F 53 44 4C`) |
-| 4 | u16 | version, `1` |
+| 4 | u16 | version, `2` |
 | 6 | u16 | header size, `72` |
 | 8 | f64 | width (points) |
 | 16 | f64 | height (points) |
@@ -53,10 +53,10 @@ reference: this is the same data, field for field.
 | --- | --- |
 | numbers | number count × 8 (`f64`) |
 | items | item count × 96 |
-| glyph runs | glyph run count × 56 |
+| glyph runs | glyph run count × 64 |
 | gradients | gradient count × 80 |
 | gradient stops | stop count × 24 |
-| shadows | shadow count × 32 |
+| shadows | shadow count × 40 |
 | clips | clip count × 8 |
 | string offsets | (string count + 1) × `u32`: string *i* is bytes `offset[i] ..< offset[i+1]` |
 | string bytes | string byte count, UTF-8 |
@@ -90,7 +90,7 @@ Flags: bit 0 `color`, 1 `cornerRadius`, 2 `text`, 3 `glyphs`, 4 `path`, 5 `evenO
 An item with flag `glyphs` and a count of 0 has an empty list of runs; without the flag it has
 none (likewise `clips`).
 
-## Glyph run (56 bytes): a word of text
+## Glyph run (64 bytes): a word of text
 
 | Offset | Type | Field |
 | --- | --- | --- |
@@ -99,9 +99,11 @@ none (likewise `clips`).
 | 16 | f64 | point size |
 | 24 | f64 | weight (`Font.Weight` value: 0 regular, 0.3 semibold, 0.4 bold) |
 | 32 | string | text |
-| 36 | u8 | bit 0 italic, bit 1 has a colour |
+| 36 | u8 | bit 0 italic, bit 1 has a colour, bit 2 has a font |
 | 37 | 3 bytes | zero |
 | 40 | rgba | colour (when bit 1) |
+| 56 | string | font: the file the glyphs are drawn from when it is not the system font's (when bit 2) |
+| 60 | 4 bytes | zero |
 
 ## Gradient (80 bytes)
 
@@ -123,10 +125,12 @@ none (likewise `clips`).
 
 A gradient stop (24 bytes) is `f64` location then `rgba` colour.
 
-## Shadow (32 bytes)
+## Shadow (40 bytes)
 
-`rgba` colour (0), `f64` blur radius in points (16), number list offset `[dx, dy]` (24). The item
-that carries it is the caster's geometry, drawn before the caster.
+`rgba` colour (0), `f64` blur radius in points (16), number list offset `[dx, dy]` (24), then the
+clips that shape the caster and do not cut the shadow: `u32` first index into the clips, or
+`0xFFFFFFFF` for none (32), `u32` count (36). The item that carries it is the caster's geometry,
+drawn before the caster; the item's own clips cut the shadow.
 
 ## Clip (8 bytes)
 
@@ -136,3 +140,5 @@ that carries it is the caster's geometry, drawn before the caster.
 
 A reader refuses a buffer whose magic is not `OSDL`, whose version it does not know, or whose size
 is not the one in its header. A change to any record is a new version.
+
+Version 2 added a glyph run's font (64-byte runs) and a shadow's own clips (40-byte shadows).

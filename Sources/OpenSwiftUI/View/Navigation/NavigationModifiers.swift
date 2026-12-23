@@ -80,27 +80,63 @@ extension View {
         isPresented: Binding<Bool>,
         @ViewBuilder destination: () -> V
     ) -> some View where V: View {
-        self
+        modifier(PresentedDestination(isPresented: isPresented, destination: destination()))
     }
 
     /// Associates a destination view with a presented data type for use within a navigation stack.
-    ///
-    /// At rest, with nothing in the stack's path, nothing is pushed.
     nonisolated public func navigationDestination<D, C>(
         for data: D.Type,
         @ViewBuilder destination: @escaping (D) -> C
     ) -> some View where D: Hashable, C: View {
-        self
+        transformPreference(NavigationDestinationsKey.self) {
+            // Said outside another for the same type, this one wins.
+            $0.views[ObjectIdentifier(D.self)] = { value in (value.base as? D).map { AnyView(destination($0)) } }
+        }
     }
 
     /// Associates a destination view with a bound value for use within a navigation stack.
-    ///
-    /// At rest, with the value nil, nothing is pushed.
     nonisolated public func navigationDestination<D, C>(
         item: Binding<D?>,
         @ViewBuilder destination: @escaping (D) -> C
     ) -> some View where D: Hashable, C: View {
-        self
+        modifier(PresentedDestination(
+            isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }),
+            destination: item.wrappedValue.map { destination($0) }
+        ))
+    }
+}
+
+/// `navigationDestination(isPresented:destination:)`: pushed while the binding is true.
+private struct PresentedDestination<Destination: View>: ViewModifier {
+    var isPresented: Binding<Bool>
+    var destination: Destination
+
+    @Environment(\.navigationPush)
+    private var push
+
+    @State private var pushed: Int?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if isPresented.wrappedValue, pushed == nil { show(animated: false) } }
+            .onChange(of: isPresented.wrappedValue) { _, presented in
+                if presented, pushed == nil {
+                    show(animated: true)
+                } else if !presented, let id = pushed {
+                    pushed = nil
+                    push?.pop(id)
+                }
+            }
+    }
+
+    private func show(animated: Bool) {
+        guard let push else { return }
+        let isPresented = isPresented
+        let state = $pushed
+        pushed = push.push(AnyView(destination), animated) {
+            state.wrappedValue = nil
+            if isPresented.wrappedValue { isPresented.wrappedValue = false }
+        }
     }
 }
 

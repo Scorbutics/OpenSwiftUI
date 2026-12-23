@@ -155,15 +155,20 @@ extension List {
 
 // MARK: - ListBody
 
-/// The inset grouped list: a grouped background behind a vertical scroll view of sections, each a
-/// rounded card of rows.
+/// The list's content: a background behind a vertical scroll view of sections. Inset grouped (the
+/// default), each section is a rounded card of rows. Plain and grouped, as their documentation and
+/// UITableView's describe them, not measured yet (no capture shows a list in either): the rows go from
+/// edge to edge, plain ones on the system background with no gap between sections and headers as they are
+/// written, grouped ones on the grouped background with inset grouped's gaps and headers.
 struct ListBody<Content: View>: View {
     let content: Content
 
     @Environment(\.pixelLength) private var pixelLength
+    @Environment(\.listStyleKind) private var style
 
     var body: some View {
-        Group(sections: content) { sections in
+        // Said before the content is split into rows: a subview keeps what its own view was given.
+        Group(sections: content.environment(\.isInListRow, true)) { sections in
             if sections.isEmpty {
                 // No rows: nothing drawn and nothing read, 21⅓ tall (the oracle, capture
                 // 50331892333: List(_:id:rowContent:) over empty data, a 351 × 21⅓ list with no
@@ -175,21 +180,29 @@ struct ListBody<Content: View>: View {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(sections) { section in
-                            ListSectionView(section: section, pixelLength: pixelLength)
+                            ListSectionView(section: section, pixelLength: pixelLength, style: style)
                         }
                     }
-                    .padding(.bottom, ListMetrics.sectionGap)
+                    .padding(.bottom, style.isPlain ? 0 : ListMetrics.sectionGap)
                 }
                 // A list takes the width it is offered (the oracle: a list in an HStack fills what
                 // its siblings leave).
                 .frame(maxWidth: .infinity)
-                .background(ListMetrics.groupedBackground)
+                .background(style.isPlain ? ListMetrics.rowBackground : ListMetrics.groupedBackground)
                 // A container: its rows are read together, before or after what is beside the list
                 // (the oracle: a text beside a list reads after every row).
                 .accessibilityElement(children: .contain)
             }
         }
     }
+}
+
+extension _ListStyleKind {
+    /// Rows in one run on the system background.
+    var isPlain: Bool { self == .plain || self == .inset }
+
+    /// How far the rows' card is from the list's edges.
+    var cardMargin: CGFloat { isPlain || self == .grouped ? 0 : ListMetrics.margin }
 }
 
 enum ListMetrics {
@@ -215,27 +228,29 @@ enum ListMetrics {
 struct ListSectionView: View {
     let section: SectionConfiguration
     let pixelLength: CGFloat
+    let style: _ListStyleKind
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if section.header.isEmpty {
+            if !section.header.isEmpty {
+                ListSectionHeader(header: section.header, style: style)
+            } else if !style.isPlain {
                 Color.clear.frame(height: ListMetrics.sectionGap)
-            } else {
-                ListSectionHeader(header: section.header)
             }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(section.content.enumerated(), id: \.element.id) { pair in
                     ListRow(
                         subview: pair.element,
-                        isLast: pair.offset == section.content.count - 1,
+                        // A plain list draws the separator under a section's last row too.
+                        isLast: !style.isPlain && pair.offset == section.content.count - 1,
                         pixelLength: pixelLength
                     )
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: ListMetrics.cornerRadius))
-            .padding(.horizontal, ListMetrics.margin)
+            .clipShape(RoundedRectangle(cornerRadius: style.cardMargin == 0 ? 0 : ListMetrics.cornerRadius))
+            .padding(.horizontal, style.cardMargin)
             if !section.footer.isEmpty {
-                ListSectionFooter(footer: section.footer)
+                ListSectionFooter(footer: section.footer, style: style)
             }
         }
     }
@@ -247,6 +262,7 @@ struct ListSectionView: View {
 /// cell, read after the section's header).
 struct ListSectionFooter: View {
     let footer: SubviewsCollection
+    let style: _ListStyleKind
 
     static let top: CGFloat = 6
     static let bottom: CGFloat = 12
@@ -264,7 +280,7 @@ struct ListSectionFooter: View {
         .contentShape(.accessibility, Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilitySortPriority(-2)
-        .padding(.horizontal, ListMetrics.margin)
+        .padding(.horizontal, style.cardMargin)
     }
 }
 
@@ -273,6 +289,7 @@ struct ListSectionFooter: View {
 /// edge and 17 from the cell's top; a heading).
 struct ListSectionHeader: View {
     let header: SubviewsCollection
+    let style: _ListStyleKind
 
     /// The label's top in the cell, and the cell's height below it (the oracle: 17, and 39 in all).
     static let top: CGFloat = 17
@@ -282,8 +299,8 @@ struct ListSectionHeader: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(header) { $0 }
         }
-        .font(.footnote)
-        .textCase(.uppercase)
+        .font(style.isPlain ? .subheadline.weight(.semibold) : .footnote)
+        .textCase(style.isPlain ? nil : .uppercase)
         .foregroundStyle(.secondary)
         .padding(.leading, ListMetrics.margin)
         .padding(.top, Self.top)
@@ -296,7 +313,7 @@ struct ListSectionHeader: View {
         // Read after the section's rows, as a collection view orders its cells before their
         // header (the oracle: Section(header:) in a List reads its row, then its header).
         .accessibilitySortPriority(-1)
-        .padding(.horizontal, ListMetrics.margin)
+        .padding(.horizontal, style.cardMargin)
     }
 }
 
@@ -341,5 +358,30 @@ struct ListRow: View {
                         .padding(.leading, insets.leading)
                 }
             }
+    }
+}
+
+private struct IsInListRowKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+
+extension EnvironmentValues {
+    /// Whether the view is in a list's row, where a navigation link shows a disclosure indicator.
+    var isInListRow: Bool {
+        get { self[IsInListRowKey.self] }
+        set { self[IsInListRowKey.self] = newValue }
+    }
+}
+
+/// The chevron at the end of a row that leads somewhere, in the tertiary label colour. Its size is not
+/// measured yet: no capture shows a link in a list at rest.
+struct ListDisclosure: View {
+    static let gap: CGFloat = 8
+
+    var body: some View {
+        Image(systemName: "chevron.forward")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
     }
 }

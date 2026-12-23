@@ -15,7 +15,7 @@ extension _HeadlessSnapshot {
     /// The first four bytes of a binary snapshot: "OSDL".
     package static let binaryMagic: [UInt8] = [0x4F, 0x53, 0x44, 0x4C]
     /// The version of the layout ``binaryEncoded()`` writes.
-    package static let binaryVersion: UInt16 = 1
+    package static let binaryVersion: UInt16 = 2
 
     /// The snapshot as one contiguous buffer: a header, then tables of fixed-size records (numbers,
     /// items, glyph runs, gradients, gradient stops, shadows, clips) and the strings they name.
@@ -62,10 +62,10 @@ public enum _HeadlessBinaryDisplayListError: Error, Equatable {
 enum HeadlessBinaryLayout {
     static let headerSize = 72
     static let itemSize = 96
-    static let glyphSize = 56
+    static let glyphSize = 64
     static let gradientSize = 80
     static let stopSize = 24
-    static let shadowSize = 32
+    static let shadowSize = 40
     static let clipSize = 8
     static let none = UInt32.max
 
@@ -254,11 +254,7 @@ private struct HeadlessBinaryEncoder {
         record.u32(UInt32(clipCount))
         record.u32(UInt32(item.clips?.count ?? 0))
         for clip in item.clips ?? [] {
-            let path = string(clip.path)
-            clips.u32(path)
-            clips.u8(clip.evenOdd.map { $0 ? 0b11 : 0b01 } ?? 0)
-            clips.zeros(3)
-            clipCount += 1
+            append(clip)
         }
         // Gradient and shadow.
         if let gradient = item.gradient {
@@ -274,6 +270,12 @@ private struct HeadlessBinaryEncoder {
             var offset = ByteWriter()
             numbers(shadow.offset, into: &offset)
             shadows.bytes.append(contentsOf: offset.bytes)
+            // The caster's own clips: after the item's, in the same section.
+            shadows.u32(shadow.clips == nil ? Layout.none : UInt32(clipCount))
+            shadows.u32(UInt32(shadow.clips?.count ?? 0))
+            for clip in shadow.clips ?? [] {
+                append(clip)
+            }
             shadowCount += 1
         } else {
             record.u32(Layout.none)
@@ -283,15 +285,25 @@ private struct HeadlessBinaryEncoder {
         items.bytes.append(contentsOf: record.bytes)
     }
 
+    private mutating func append(_ clip: _HeadlessSnapshot.Clip) {
+        let path = string(clip.path)
+        clips.u32(path)
+        clips.u8(clip.evenOdd.map { $0 ? 0b11 : 0b01 } ?? 0)
+        clips.zeros(3)
+        clipCount += 1
+    }
+
     private mutating func append(_ run: _HeadlessSnapshot.Glyphs) {
         glyphs.f64(Double(run.x))
         glyphs.f64(Double(run.baseline))
         glyphs.f64(Double(run.pointSize))
         glyphs.f64(Double(run.weight))
         glyphs.u32(string(run.text))
-        glyphs.u8((run.italic ? 1 : 0) | (run.color != nil ? 2 : 0))
+        glyphs.u8((run.italic ? 1 : 0) | (run.color != nil ? 2 : 0) | (run.font != nil ? 4 : 0))
         glyphs.zeros(3)
         glyphs.rgba(run.color)
+        glyphs.u32(run.font.map { string($0) } ?? Layout.none)
+        glyphs.zeros(4)
         glyphCount += 1
     }
 
@@ -479,14 +491,7 @@ private struct HeadlessBinaryDecoder {
         if has(Flag.clips) {
             let first = Int(try u32(offset + 72)), count = Int(try u32(offset + 76))
             guard first + count <= counts[4] else { throw Error.truncated }
-            item.clips = try (first..<(first + count)).map { index in
-                let clip = sections.clips + index * Layout.clipSize
-                let evenOdd = try u8(clip + 4)
-                return _HeadlessSnapshot.Clip(
-                    path: try string(try u32(clip)),
-                    evenOdd: evenOdd & 1 != 0 ? evenOdd & 2 != 0 : nil
-                )
-            }
+            item.clips = try clips(first: first, count: count)
         }
         if has(Flag.gradient) {
             let index = Int(try u32(offset + 80))
@@ -497,13 +502,27 @@ private struct HeadlessBinaryDecoder {
             let index = Int(try u32(offset + 84))
             guard index < counts[5] else { throw Error.truncated }
             let shadow = sections.shadows + index * Layout.shadowSize
+            let clipsFirst = try u32(shadow + 32)
             item.shadow = _HeadlessSnapshot.Shadow(
                 color: try rgba(shadow),
                 radius: try cgFloat(shadow + 16),
-                offset: try numbers(shadow + 24)
+                offset: try numbers(shadow + 24),
+                clips: clipsFirst == Layout.none ? nil : try clips(first: Int(clipsFirst), count: Int(try u32(shadow + 36)))
             )
         }
         return item
+    }
+
+    func clips(first: Int, count: Int) throws -> [_HeadlessSnapshot.Clip] {
+        guard first + count <= counts[4] else { throw Error.truncated }
+        return try (first..<(first + count)).map { index in
+            let clip = sections.clips + index * Layout.clipSize
+            let evenOdd = try u8(clip + 4)
+            return _HeadlessSnapshot.Clip(
+                path: try string(try u32(clip)),
+                evenOdd: evenOdd & 1 != 0 ? evenOdd & 2 != 0 : nil
+            )
+        }
     }
 
     func glyphs(at offset: Int) throws -> _HeadlessSnapshot.Glyphs {
@@ -515,7 +534,8 @@ private struct HeadlessBinaryDecoder {
             pointSize: try cgFloat(offset + 16),
             weight: try cgFloat(offset + 24),
             italic: flags & 1 != 0,
-            color: flags & 2 != 0 ? try rgba(offset + 40) : nil
+            color: flags & 2 != 0 ? try rgba(offset + 40) : nil,
+            font: flags & 4 != 0 ? try string(try u32(offset + 56)) : nil
         )
     }
 

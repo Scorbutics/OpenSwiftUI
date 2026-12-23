@@ -80,6 +80,9 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var weight: CGFloat
         public var italic: Bool
         public var color: RGBA?
+        /// The file these glyphs are drawn from when it is not the system font's: a font asked for by
+        /// name, or the font that has the characters the text's own font has not.
+        public var font: String?
     }
 
     /// A drop shadow: its caster's shape, offset, blurred and filled with `color`.
@@ -89,6 +92,9 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var radius: CGFloat
         /// `[dx, dy]` in points.
         public var offset: [CGFloat]
+        /// The shapes the caster is clipped to: they shape what casts the shadow, and do not cut the
+        /// shadow (the item's own ``Item/clips`` do).
+        public var clips: [Clip]?
     }
 
     public struct Item: Codable, Equatable, Sendable {
@@ -184,8 +190,10 @@ private struct HeadlessSnapshotVisitor {
             case let .transform(.affine(affine)):
                 append(list: list, transform: affine.concatenating(inner), opacity: opacity)
             case let .filter(.shadow(style)) where !style.kind.contains(.inner):
-                // What the list draws, and under it the shadow of each of its fills.
+                // What the list draws, and under it the shadow of each thing it draws, in the shape
+                // it is drawn in: clipped by the clips inside the shadow, not by those around it.
                 let start = items.count
+                let around = clips.count
                 // A caster just outside can blur into view: its reach grows what can show, meanwhile.
                 let saved = visible
                 if let shown = visible {
@@ -199,9 +207,14 @@ private struct HeadlessSnapshotVisitor {
                     radius: style.radius,
                     offset: [style.offset.width, style.offset.height]
                 )
-                let shadows = items[start...].filter { $0.kind == .fill && $0.shadow == nil }.map { caster in
+                let shadows = items[start...].filter { $0.kind != .other && $0.shadow == nil }.map { caster in
                     var cast = caster
                     cast.shadow = shadow
+                    let clips = caster.clips ?? []
+                    if clips.count > around {
+                        cast.shadow?.clips = Array(clips[around...])
+                        cast.clips = around == 0 ? nil : Array(clips[..<around])
+                    }
                     return cast
                 }
                 if style.kind.contains(.only) { items.removeSubrange(start...) }
@@ -423,9 +436,10 @@ private struct HeadlessPaintVisitor: ResolvedPaintVisitor {
 
     /// The gradient in the snapshot's coordinates: `bounds` is where its unit points are, in the
     /// shape's coordinates, which `transform` takes to the snapshot's.
-    func gradient(bounds: @autoclosure () -> CGRect, transform: CGAffineTransform) -> _HeadlessSnapshot.Gradient? {
+    /// The bounds are only computed for a gradient: a shape's are slow to find.
+    func gradient(bounds shapeBounds: @autoclosure () -> CGRect, transform: CGAffineTransform) -> _HeadlessSnapshot.Gradient? {
         guard let paint = gradientPaint else { return nil }
-        let bounds = bounds()
+        let bounds = shapeBounds()
         func point(_ unit: UnitPoint) -> [CGFloat] {
             let p = CGPoint(x: bounds.minX + unit.x * bounds.width, y: bounds.minY + unit.y * bounds.height)
                 .applying(transform)
@@ -575,16 +589,21 @@ private extension StyledTextContentView {
                 let color = (fragment.attributes[.kitForegroundColor] as? NDColor).map {
                     _HeadlessSnapshot.RGBA(red: Float($0.red), green: Float($0.green), blue: Float($0.blue), alpha: Float($0.alpha))
                 }
-                glyphs.append(.init(
-                    x: offset + fragment.x,
-                    // A run with a baseline offset is set that much above the line's baseline.
-                    baseline: top + line.ascent - ((fragment.attributes[.kitBaselineOffset] as? CGFloat) ?? 0),
-                    text: fragment.text,
-                    pointSize: descriptor.pointSize,
-                    weight: descriptor.weight,
-                    italic: descriptor.italic,
-                    color: color
-                ))
+                var x = offset + fragment.x
+                for piece in fragment.font.pieces(of: fragment.text) {
+                    glyphs.append(.init(
+                        x: x,
+                        // A run with a baseline offset is set that much above the line's baseline.
+                        baseline: top + line.ascent - ((fragment.attributes[.kitBaselineOffset] as? CGFloat) ?? 0),
+                        text: piece.text,
+                        pointSize: descriptor.pointSize,
+                        weight: descriptor.weight,
+                        italic: descriptor.italic,
+                        color: color,
+                        font: piece.file
+                    ))
+                    x += piece.width
+                }
             }
             top += line.height
         }

@@ -5,8 +5,8 @@
 //  Written from the public interface and documentation of SwiftUI (MIT).
 //  Status: WIP. The tab bar's style on iOS at rest: the selected tab's content above a 49-point
 //  bar of items, each its icon over its title, the selected one in the accent colour. The bar is
-//  transparent at rest (nothing scrolls under it). Selecting another tab, badges, the sidebar
-//  and page styles are not drawn yet.
+//  transparent at rest (nothing scrolls under it). A tab is selected by its item. Badges, the
+//  sidebar and page styles are not drawn yet.
 //
 
 @_spi(Headless) public import OpenSwiftUICore
@@ -18,6 +18,10 @@
 public struct TabView<SelectionValue, Content>: View where SelectionValue: Hashable, Content: View {
     var selection: Binding<SelectionValue>?
     var content: Content
+
+    /// The tab last chosen in the bar, when no binding says which is selected.
+    @State
+    private var chosen = 0
 
     /// Creates a tab view that uses a builder to create its tabs, with the selected one bound.
     public init(selection: Binding<SelectionValue>?, @ViewBuilder content: () -> Content) {
@@ -41,7 +45,14 @@ public struct TabView<SelectionValue, Content>: View where SelectionValue: Hasha
                 TabViewLayout(
                     subviews: subviews,
                     selected: selectedIndex(in: subviews),
-                    frame: proxy.frame(in: .global)
+                    frame: proxy.frame(in: .global),
+                    select: { index in
+                        if let selection, let value = subviews[index].containerValues.tag(for: SelectionValue.self) {
+                            selection.wrappedValue = value
+                        } else {
+                            chosen = index
+                        }
+                    }
                 )
             }
         }
@@ -52,7 +63,7 @@ public struct TabView<SelectionValue, Content>: View where SelectionValue: Hasha
     }
 
     private func selectedIndex(in subviews: SubviewsCollection) -> Int {
-        guard let selection else { return 0 }
+        guard let selection else { return min(chosen, max(0, subviews.count - 1)) }
         let value = selection.wrappedValue
         return subviews.firstIndex { $0.containerValues.tag(for: SelectionValue.self) == value } ?? 0
     }
@@ -87,6 +98,12 @@ private struct TabViewLayout: View {
     var subviews: SubviewsCollection
     var selected: Int
     var frame: CGRect
+    var select: @MainActor (Int) -> Void
+
+    /// The tabs shown so far: each keeps its state while another is selected, as the tab bar
+    /// controller keeps its view controllers.
+    @State
+    private var visited: Set<Int> = []
 
     @Environment(\._headlessWindow)
     private var window
@@ -106,16 +123,24 @@ private struct TabViewLayout: View {
         let home = max(0, min(window.safeArea.bottom, frame.maxY - (window.size.height - window.safeArea.bottom)))
         let barHeight = isPaged ? home : TabBar.height + home
         ZStack(alignment: .bottom) {
-            if subviews.indices.contains(selected) {
-                subviews[selected]
+            ForEach(visited.union([selected]).filter(subviews.indices.contains).sorted(), id: \.self) { index in
+                subviews[index]
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
                     .accessibilityElement(children: .contain)
+                    .opacity(index == selected ? 1 : 0)
+                    .allowsHitTesting(index == selected)
+                    .accessibilityHidden(index != selected)
             }
             if !isPaged {
                 TabBar(
                     items: subviews.map { TabBarItem.Content(values: $0.containerValues) }.filter { !$0.values.isHidden },
-                    selected: selected
+                    selected: selected,
+                    select: { shown in
+                        visited.insert(selected)
+                        // The bar leaves the hidden tabs out: the index is among those it shows.
+                        select(subviews.indices.filter { !subviews[$0].containerValues.tabItem.isHidden }[shown])
+                    }
                 )
                 .padding(.bottom, home)
                 .accessibilityElement(children: .contain)
@@ -131,13 +156,14 @@ private struct TabViewLayout: View {
 private struct TabBar: View {
     var items: [TabBarItem.Content]
     var selected: Int
+    var select: @MainActor (Int) -> Void
 
     static let height: CGFloat = 49
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { index in
-                TabBarItem(content: items[index], isSelected: index == selected)
+                TabBarItem(content: items[index], isSelected: index == selected, select: { select(index) })
             }
         }
         .padding(EdgeInsets(top: 1, leading: 2, bottom: 0, trailing: 2))
@@ -162,6 +188,7 @@ private struct TabBarItem: View {
 
     var content: Content
     var isSelected: Bool
+    var select: @MainActor () -> Void
 
     static let cellHeight: CGFloat = 48
     static let iconTop: CGFloat = 2 + 2 / 3
@@ -179,10 +206,13 @@ private struct TabBarItem: View {
         .frame(maxWidth: .infinity)
         .frame(height: Self.cellHeight)
         .foregroundStyle(isSelected ? Color.accentColor : Color(red: 0.6, green: 0.6, blue: 0.6))
+        .contentShape(Rectangle())
+        .onTapGesture { select() }
         .disabled(values.isDisabled)
         .contentShape(.accessibility, Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { if !values.isDisabled { select() } }
         .modifier(TabItemAccessibility(values: values))
     }
 }
@@ -214,6 +244,8 @@ private struct TabItemLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         ZStack(alignment: .top) {
             configuration.icon
+                // iOS fills a tab bar's symbols (SymbolVariants' documentation).
+                .symbolVariant(.fill)
                 .font(.system(size: 24))
                 .frame(height: TabBarItem.iconHeight)
                 .padding(.top, TabBarItem.iconTop)
@@ -283,13 +315,44 @@ extension ContainerValues {
     }
 }
 
+// MARK: - TabItemParts
+
+/// What a tab item shows of the views it is given: the first image and the first text, whatever they
+/// are arranged in ("a tab view only supports tab items of type Label, Text, and Image", tabItem's
+/// documentation). A `Label` is drawn as it is.
+enum TabItemParts {
+    static func label<V: View>(of view: V) -> AnyView {
+        var parts = (icon: Image?.none, title: Text?.none)
+        guard !collect(view, into: &parts, depth: 0), parts.icon != nil || parts.title != nil else { return AnyView(view) }
+        return AnyView(Label { parts.title } icon: { parts.icon })
+    }
+
+    /// Reads a view's value, not the graph: true when it holds a `Label`.
+    private static func collect(_ value: Any, into parts: inout (icon: Image?, title: Text?), depth: Int) -> Bool {
+        if let image = value as? Image { parts.icon = parts.icon ?? image; return false }
+        if let text = value as? Text { parts.title = parts.title ?? text; return false }
+        let name = String(describing: type(of: value))
+        if name.hasPrefix("Label<") || name == "DefaultTabLabel" { return true }
+        guard depth < 24 else { return false }
+        // An app's own view is what its body is; the framework's containers hold their views.
+        if let view = value as? any View, let body = body(of: view) { return collect(body, into: &parts, depth: depth + 1) }
+        for child in Mirror(reflecting: value).children where collect(child.value, into: &parts, depth: depth + 1) { return true }
+        return false
+    }
+
+    private static func body<V: View>(of view: V) -> Any? {
+        guard V.Body.self != Never.self, !String(reflecting: V.self).hasPrefix("OpenSwiftUI") else { return nil }
+        return MainActor.assumeIsolated { view.body }
+    }
+}
+
 // MARK: - View + tabItem
 
 @available(OpenSwiftUI_v1_0, *)
 extension View {
     /// Sets the tab bar item associated with this view.
     nonisolated public func tabItem<V>(@ViewBuilder _ label: () -> V) -> some View where V: View {
-        containerValue(\.tabItemLabel, AnyView(label()))
+        containerValue(\.tabItemLabel, TabItemParts.label(of: label()))
     }
 }
 

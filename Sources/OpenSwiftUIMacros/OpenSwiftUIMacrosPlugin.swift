@@ -14,5 +14,6 @@ struct OpenSwiftUIMacrosPlugin: CompilerPlugin {
         EntryDefaultValueMacro.self,
         PreviewMacro.self,
         UnregisteredPreviewMacro.self,
+        PreviewableMacro.self,
     ]
 }
