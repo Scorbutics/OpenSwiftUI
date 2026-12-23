@@ -148,6 +148,25 @@ struct HeadlessPaintTests {
     }
 
     @Test
+    func anEllipseInAPathIsDrawnWhereThePathHasIt() throws {
+        let snapshot = render(
+            Path(ellipseIn: CGRect(x: 10, y: 4, width: 6, height: 6)).fill(Color.red).frame(width: 100, height: 40)
+        )
+        let fill = try #require(snapshot.items.first { $0.kind == .fill })
+        #expect(fill.outline == .ellipse)
+        #expect(fill.frame == [10, 4, 6, 6])
+    }
+
+    @Test
+    func aPlatformsSystemColorFollowsTheColorScheme() throws {
+        let gray = try #require(Color(platformSystemName: "systemGray5"))
+        let light = try #require(render(gray.frame(height: 10)).items.first { $0.kind == .fill }?.color)
+        let dark = try #require(render(gray.frame(height: 10).environment(\.colorScheme, .dark)).items.first { $0.kind == .fill }?.color)
+        #expect(light.red > 0.8 && dark.red < 0.3)
+        #expect(Color(platformSystemName: "noSuchColor") == nil)
+    }
+
+    @Test
     func aLinearGradientIsDescribedInTheSnapshotsCoordinates() throws {
         let snapshot = render(
             VStack(spacing: 0) {

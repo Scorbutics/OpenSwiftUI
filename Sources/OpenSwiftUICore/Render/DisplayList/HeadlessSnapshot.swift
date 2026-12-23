@@ -245,6 +245,12 @@ private struct HeadlessSnapshotVisitor {
         }
     }
 
+    /// Where a shape is: its own rectangle, which need not fill its view (`Path(ellipseIn:)` as a view).
+    private static func frame(of rect: CGRect, in item: DisplayList.Item, transform: CGAffineTransform) -> [CGFloat] {
+        let bounds = rect.offsetBy(dx: item.frame.minX, dy: item.frame.minY).applying(transform)
+        return [bounds.minX, bounds.minY, bounds.width, bounds.height]
+    }
+
     private mutating func append(
         content: DisplayList.Content,
         item: DisplayList.Item,
@@ -273,15 +279,16 @@ private struct HeadlessSnapshotVisitor {
             let local = CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY).concatenating(transform)
             entry.gradient = paintVisitor.gradient(bounds: paintVisitor.bounds ?? path.boundingRect, transform: local)
             switch path.storage {
-            case .rect:
+            case let .rect(rect):
                 entry.outline = .rect
-            case .ellipse:
+                entry.frame = Self.frame(of: rect, in: item, transform: transform)
+            case let .ellipse(rect):
                 entry.outline = .ellipse
+                entry.frame = Self.frame(of: rect, in: item, transform: transform)
             case let .roundedRect(rounded) where rounded.style == .circular:
                 entry.outline = .roundedRect
                 entry.cornerRadius = min(rounded.cornerSize.width, rounded.cornerSize.height)
-                let bounds = rounded.rect.offsetBy(dx: item.frame.minX, dy: item.frame.minY).applying(transform)
-                entry.frame = [bounds.minX, bounds.minY, bounds.width, bounds.height]
+                entry.frame = Self.frame(of: rounded.rect, in: item, transform: transform)
             default:
                 // Paths, and continuous corners: their curve is not a radius the renderer can
                 // draw from (ORBPathStorage+ContinuousCorners.swift).
