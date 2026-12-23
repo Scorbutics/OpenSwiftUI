@@ -14,7 +14,7 @@ import Testing
 struct HeadlessSymbolTests {
     /// A square drawn as a diamond, measured 20×18 at 17 points, large: its baseline 14 down, its glyph
     /// 16×16 inset by 2 and 1.
-    private static let table: [String: HeadlessSymbols.Symbol] = {
+    private static let table: HeadlessSymbols.Table = {
         let json = """
         {"symbols": {"probe.square": {
           "label": "Probe",
@@ -25,7 +25,7 @@ struct HeadlessSymbolTests {
                      "drawn": [2, 1, 16, 16]}]
         }}}
         """
-        return try! JSONDecoder().decode(HeadlessSymbols.Table.self, from: Data(json.utf8)).symbols
+        return try! HeadlessSymbols.Table(json: Data(json.utf8))
     }()
 
     private func renderer<V: View>(_ view: V, width: CGFloat = 100) -> _HeadlessRenderer {
@@ -75,7 +75,7 @@ struct HeadlessSymbolTests {
           {"pointSize": 17, "weight": 0, "scale": "medium", "width": 10, "height": 10, "baseline": 8, "capHeight": 6},
           {"pointSize": 17, "weight": 0.4, "scale": "medium", "width": 12, "height": 10, "baseline": 8, "capHeight": 6}]}}}
         """
-        let table = try JSONDecoder().decode(HeadlessSymbols.Table.self, from: Data(bold.utf8)).symbols
+        let table = try HeadlessSymbols.Table(json: Data(bold.utf8))
         let renderer = _HeadlessRenderer(
             rootView: AnyView(Image(systemName: "probe.square").font(.headline.weight(.bold))),
             width: 100, height: nil, scale: 2, safeArea: EdgeInsets()
@@ -128,6 +128,27 @@ struct HeadlessSymbolTests {
     func aSymbolTheTableDoesNotHaveIsEmpty() throws {
         let snapshot = renderer(Image(systemName: "not.in.the.table").imageScale(.large)).render()
         #expect(snapshot.items.allSatisfy { $0.symbol == nil })
+    }
+
+    /// A symbol a line is decoded when it is asked for, so one that is not a symbol only fails for itself; the
+    /// same table laid out otherwise reads the same.
+    @Test
+    func aTableOfOneSymbolALineReadsEachWhenAskedFor() throws {
+        let one = #"{"label":"One","viewBox":[0,0,24,24],"path":"M0 0 Z","sizes":[]}"#
+        let lines = "{\n \"about\": \"a, {b}\",\n \"symbols\": {\n  \"one\": \(one),\n  \"bad\": {\"label\":1},\n  \"two.fill\": \(one)\n }\n}\n"
+        var table = try HeadlessSymbols.Table(json: Data(lines.utf8))
+        #expect(table["one"]?.label == "One")
+        #expect(table["one"]?.viewBox == [0, 0, 24, 24])
+        #expect(table["two.fill"]?.path == "M0 0 Z")
+        #expect(table["bad"] == nil)
+        #expect(table["about"] == nil)
+        table["one"] = nil
+        #expect(table["one"] == nil)
+
+        let whole = try HeadlessSymbols.Table(json: Data("{\"symbols\":{\"one\":\(one),\n\"two\":\(one)}}".utf8))
+        #expect(whole["one"]?.label == "One")
+        #expect(whole["two"]?.label == "One")
+        #expect(throws: (any Error).self) { try HeadlessSymbols.Table(json: Data("{}".utf8)) }
     }
 }
 #endif

@@ -60,19 +60,103 @@ package enum HeadlessSymbols {
         package var sizes: [Size]
     }
 
-    package struct Table: Decodable {
-        package var symbols: [String: Symbol]
+    /// The symbols by name. A file that writes each symbol on a line of its own, as a large table should, has
+    /// only the symbols that are asked for decoded, when they are first; any other is decoded whole.
+    package struct Table: ExpressibleByDictionaryLiteral {
+        private struct Whole: Decodable {
+            var symbols: [String: Symbol]
+        }
+
+        private final class Lines {
+            let data: Data
+            var ranges: [String: Range<Int>]
+            var decoded: [String: Symbol] = [:]
+
+            init(data: Data, ranges: [String: Range<Int>]) {
+                self.data = data
+                self.ranges = ranges
+            }
+
+            subscript(name: String) -> Symbol? {
+                if let symbol = decoded[name] { return symbol }
+                guard let range = ranges.removeValue(forKey: name) else { return nil }
+                do {
+                    let symbol = try JSONDecoder().decode(Symbol.self, from: Data(data[range]))
+                    decoded[name] = symbol
+                    return symbol
+                } catch {
+                    Log.externalWarning("The symbol table's \(name) is not a symbol: \(error)")
+                    return nil
+                }
+            }
+        }
+
+        private var symbols: [String: Symbol]
+        private var lines: Lines?
+
+        package init(dictionaryLiteral elements: (String, Symbol)...) {
+            symbols = Dictionary(elements) { _, last in last }
+        }
+
+        package init(json data: Data) throws {
+            let data = Data(data)
+            lines = Self.ranges(in: data).map { Lines(data: data, ranges: $0) }
+            symbols = lines == nil ? try JSONDecoder().decode(Whole.self, from: data).symbols : [:]
+        }
+
+        package subscript(name: String) -> Symbol? {
+            get { symbols[name] ?? lines?[name] }
+            set {
+                symbols[name] = newValue
+                if newValue == nil { lines?.ranges[name] = nil; lines?.decoded[name] = nil }
+            }
+        }
+
+        package var isEmpty: Bool {
+            symbols.isEmpty && (lines.map { $0.ranges.isEmpty && $0.decoded.isEmpty } ?? true)
+        }
+
+        /// Where each symbol's value is, when every line between `"symbols": {` and its `}` is `"name": {…}`.
+        private static func ranges(in data: Data) -> [String: Range<Int>]? {
+            data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                let space = UInt8(ascii: " "), quote = UInt8(ascii: "\""), open = UInt8(ascii: "{"), close = UInt8(ascii: "}")
+                var ranges: [String: Range<Int>] = [:]
+                var inside = false
+                var start = 0
+                while start < bytes.count {
+                    let newline = bytes[start...].firstIndex(of: UInt8(ascii: "\n")) ?? bytes.count
+                    defer { start = newline + 1 }
+                    guard let first = bytes[start ..< newline].firstIndex(where: { $0 != space }) else { continue }
+                    let line = bytes[first ..< newline]
+                    guard inside else {
+                        inside = line.elementsEqual("\"symbols\": {".utf8)
+                        continue
+                    }
+                    if line.first == close { return ranges }
+                    let end = line.last == UInt8(ascii: ",") ? newline - 1 : newline
+                    guard line.first == quote,
+                          let nameEnd = line.dropFirst().firstIndex(of: quote),
+                          line[(nameEnd + 1)...].starts(with: ": {".utf8),
+                          end > nameEnd + 4, bytes[end - 1] == close
+                    else { return nil }
+                    let value = nameEnd + 3
+                    guard bytes[value] == open else { return nil }
+                    ranges[String(decoding: line[(first + 1) ..< nameEnd], as: UTF8.self)] = value ..< end
+                }
+                return nil
+            }
+        }
     }
 
     /// The table, read from `OPENSWIFTUI_SYMBOLS` when first used; tests may set their own.
-    nonisolated(unsafe) package static var table: [String: Symbol] = {
+    nonisolated(unsafe) package static var table: Table = {
         guard let path = ProcessInfo.processInfo.environment["OPENSWIFTUI_SYMBOLS"],
               let data = FileManager.default.contents(atPath: path)
         else {
             return [:]
         }
         do {
-            return try JSONDecoder().decode(Table.self, from: data).symbols
+            return try Table(json: data)
         } catch {
             Log.externalWarning("OPENSWIFTUI_SYMBOLS (\(path)) is not a symbol table: \(error)")
             return [:]
