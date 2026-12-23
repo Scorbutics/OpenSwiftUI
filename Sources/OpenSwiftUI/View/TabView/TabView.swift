@@ -649,6 +649,58 @@ extension Tab where Value == Never, Content: View, Label: View {
     }
 }
 
+// MARK: - TabRole
+
+/// A value that defines the purpose of the tab.
+@available(OpenSwiftUI_v6_0, *)
+public struct TabRole: Hashable, Sendable {
+    private enum Role { case search }
+    private var role: Role
+
+    /// The search role. Off UIKit its tab is in the bar where it is written, as any other.
+    public static var search: TabRole { TabRole(role: .search) }
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension Tab where Value: Hashable, Content: View, Label: View {
+    @_disfavoredOverload
+    nonisolated public init<S>(
+        _ title: S, image: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel, S: StringProtocol {
+        self.init(title, image: image, value: value, content: content)
+    }
+
+    nonisolated public init(
+        _ titleKey: LocalizedStringKey, image: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel {
+        self.init(titleKey, image: image, value: value, content: content)
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S>(
+        _ title: S, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel, S: StringProtocol {
+        self.init(title, systemImage: systemImage, value: value, content: content)
+    }
+
+    nonisolated public init(
+        _ titleKey: LocalizedStringKey, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel {
+        self.init(titleKey, systemImage: systemImage, value: value, content: content)
+    }
+
+    /// A tab with a role and no label is named for its role.
+    nonisolated public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
+        self.init("Search", systemImage: "magnifyingglass", value: value, content: content)
+    }
+
+    nonisolated public init(
+        value: Value, role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label
+    ) {
+        self.init(value: value, content: content, label: label)
+    }
+}
+
 /// A tab's content, tagged with its value, with its label for the bar.
 private struct TabIdentifiedView<Value, Content, Label>: View where Value: Hashable, Content: View, Label: View {
     var value: Value?

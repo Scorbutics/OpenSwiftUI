@@ -41,6 +41,39 @@ struct HeadlessPickerStyleTests {
         #expect(all.contains("Fruit") && all.contains("Pear") && !all.contains("Plum"))
     }
 
+    private func drawn<V: View>(_ view: V) -> [String: CGFloat] {
+        let renderer = _HeadlessRenderer(rootView: AnyView(view), width: 390, height: 844, scale: 1)
+        return Dictionary(renderer.render().items.compactMap { item in item.text.map { ($0, item.frame[0]) } }) { a, _ in a }
+    }
+
+    // In a row the picker is the row: its label leading, the selected option trailing.
+    @Test
+    func aMenuPickerInAListShowsItsLabel() throws {
+        for style in [AnyView(picker(.automatic)), AnyView(picker(.menu))] {
+            let at = drawn(List { style })
+            #expect(try #require(at["Fruit"]) < 60)
+            #expect(try #require(at["Pear"]) > 250)
+        }
+        #expect(drawn(picker(.menu))["Pear"] != nil)
+    }
+
+    // A bar shows a label's icon alone, and a principal item in the place of the title.
+    @Test
+    func aBarShowsIconsAndItsPrincipalItem() {
+        let bar = NavigationStack {
+            Text("Page")
+                .navigationTitle("Title")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .principal) { Text("Middle") }
+                    ToolbarItem { NavigationLink { Text("Next") } label: { Label("Settings", systemImage: "gearshape") } }
+                }
+        }
+        let at = drawn(bar)
+        #expect(at["Middle"] != nil && at["Title"] == nil && at["Settings"] == nil)
+        #expect(texts(bar).contains("Settings"))
+    }
+
     @Test
     func anInlinePickerInAListIsARowPerOption() {
         let all = texts(List { picker(.inline) })

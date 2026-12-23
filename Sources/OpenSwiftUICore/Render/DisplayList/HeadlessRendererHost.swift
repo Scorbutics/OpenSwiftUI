@@ -155,6 +155,11 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         self.scale = scale
         var environment = environment
         environment.displayScale = scale
+        // The outermost container: the view's own size, less its safe area (its height only when given one).
+        environment.containerRelativeSize = CGSize(
+            width: width - safeArea.leading - safeArea.trailing,
+            height: height.map { $0 - safeArea.top - safeArea.bottom } ?? .infinity
+        )
         self.environment = environment
         Update.begin()
         viewGraph = ViewGraph(

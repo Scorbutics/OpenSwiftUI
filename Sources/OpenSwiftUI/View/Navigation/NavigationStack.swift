@@ -832,6 +832,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
             root
                 .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
                 .environment(\.navigationBarCollapse, collapse)
+                .environment(\.containerRelativeSize, CGSize(width: frame.width, height: frame.height - top - collapse - bottom))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // The bars are safe area: the content keeps clear of them, and what ignores the safe
                 // area (a list's background, a colour behind the screen) goes on under them. As padding
@@ -972,7 +973,7 @@ private struct NavigationBar: View {
                     largeTitle(title)
                         .padding(.top, Self.barHeight + Self.largeTitleTop)
                 }
-            } else if let title {
+            } else if let title, items.principal.isEmpty {
                 title
                     .font(.headline)
                     .lineLimit(1)

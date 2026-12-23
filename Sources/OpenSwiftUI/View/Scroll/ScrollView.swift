@@ -125,8 +125,14 @@ private struct ScrollingContent<Content: View>: View {
             collapse: isVertical && viewport.insets.top > 0 ? collapse : 0
         ) {
             content
-                .transformEnvironment(\.self) { [isVertical] environment in
+                .transformEnvironment(\.self) { [isVertical, viewport, collapse] environment in
                     environment.scrollConfiguration.defaultAnchor = nil
+                    if viewport.size != .zero {
+                        environment.containerRelativeSize = CGSize(
+                            width: viewport.size.width,
+                            height: viewport.size.height - (isVertical && viewport.insets.top > 0 ? collapse : 0)
+                        )
+                    }
                     // The bars follow the outermost scroll view.
                     guard isVertical else { return }
                     environment.navigationBarScroll = nil

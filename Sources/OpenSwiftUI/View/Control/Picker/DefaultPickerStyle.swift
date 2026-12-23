@@ -84,7 +84,8 @@ public struct DefaultPickerStyle: PickerStyle {
                 .pickerStyle(InlinePickerStyle(), in: .menu)
                 .pickerStyle(MenuPickerStyle(), if: UseMenuPickerStyleInToolbar.self)
                 .pickerStyle(SegmentedPickerStyle(), in: .toolbar)
-                .pickerStyle(MenuPickerStyle(), if: Semantics.IOSPickerIsMenuByDefault.self)
+                // The headless list tells its rows by the environment, which the style reads.
+                .pickerStyle(ListMenuPickerStyle(), if: Semantics.IOSPickerIsMenuByDefault.self)
                 .pickerStyle(WheelPickerStyle())
             #else
             _openSwiftUIPlatformUnimplementedFailure()

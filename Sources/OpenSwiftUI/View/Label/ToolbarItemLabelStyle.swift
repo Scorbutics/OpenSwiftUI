@@ -11,6 +11,7 @@ import OpenSwiftUICore
 
 struct ToolbarItemLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        _openSwiftUIUnimplementedFailure()
+        // A bar shows a label's icon, and reads its title.
+        Label(configuration).labelStyle(IconOnlyLabelStyle())
     }
 }
