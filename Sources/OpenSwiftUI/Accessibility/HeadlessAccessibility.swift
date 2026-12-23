@@ -27,6 +27,8 @@ public struct _HeadlessAccessibilityNode: Codable, Equatable, Sendable {
     public var frame: [CGFloat]?
     /// Whether it has a default action (a button's, a link's).
     public var actionable: Bool
+    /// Whether text can be typed into it (``_HeadlessRenderer/type(_:into:)``): true, or nothing.
+    public var editable: Bool?
     /// The ids of its children.
     public var children: [Int]
 }
@@ -55,6 +57,15 @@ extension _HeadlessRenderer {
         let nodes = flattenedNodes()
         guard nodes.indices.contains(id) else { return false }
         return Update.ensure { nodes[id].node.sendAction(.default) }
+    }
+
+    /// Types a text into a field, in place of the one it has, as someone does who taps it, clears it, types
+    /// and taps elsewhere. Returns whether the node is a field.
+    @discardableResult
+    public func type(_ text: String, into id: Int) -> Bool {
+        let nodes = flattenedNodes()
+        guard nodes.indices.contains(id) else { return false }
+        return Update.ensure { nodes[id].node.sendAction(HeadlessTextInputAction(), value: text) }
     }
 
     private func flattenedNodes() -> [(node: AccessibilityNode, description: _HeadlessAccessibilityNode)] {
@@ -160,7 +171,8 @@ extension _HeadlessRenderer {
             value: node.resolvedPlainTextValue,
             traits: names,
             frame: frame,
-            actionable: node.hasAnyAction,
+            actionable: node.properties.actions.contains { !$0.matches(HeadlessTextInputAction()) },
+            editable: node.properties.actions.contains { $0.matches(HeadlessTextInputAction()) } ? true : nil,
             children: []
         )
     }
