@@ -14,6 +14,11 @@ private struct BoxKey: PreferenceKey {
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
+private struct LastSizeKey: PreferenceKey {
+    static let defaultValue = CGSize.zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
 // The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag))
@@ -46,6 +51,27 @@ struct HeadlessPreferenceLayerTests {
         let box = try #require(all.first { $0[2] == 40 && $0[3] == 20 }), line = try #require(all.last)
         #expect(line[2] == 40 && line[3] == 4)
         #expect(line[0] == box[0] && line[1] == box[1])
+    }
+
+    /// Not at its container's corner, an anchor is still read in the space of the view that asks (the oracle, motu's
+    /// recording of dime, run 51396649769: a tip under the amount it is about).
+    @Test
+    func anAnchorIsReadInTheAskingViewsSpace() throws {
+        let all = frames(row.overlayPreferenceValue(BoxKey.self) { mark($0) }.padding(.top, 30).padding(.leading, 20).frame(width: 140, alignment: .leading))
+        let box = try #require(all.first { $0[2] == 40 && $0[3] == 20 }), line = try #require(all.last)
+        #expect(line[2] == 40 && line[3] == 4)
+        #expect(line[0] == box[0] && line[1] == box[1])
+    }
+
+    /// The same recording: a key that keeps the last value, set behind a symbol.
+    @Test
+    func anImageSaysNothingToAnAppsKey() {
+        var seen: [CGSize] = []
+        let view = Image(systemName: "xmark").frame(width: 30, height: 20)
+            .background { GeometryReader { Color.clear.preference(key: LastSizeKey.self, value: $0.size) } }
+            .onPreferenceChange(LastSizeKey.self) { size in MainActor.assumeIsolated { seen.append(size) } }
+        _ = frames(view)
+        #expect(seen.last == CGSize(width: 30, height: 20))
     }
 
     @Test

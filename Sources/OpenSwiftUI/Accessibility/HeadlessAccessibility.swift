@@ -219,14 +219,33 @@ private struct HeadlessTextAccessibilityProvider: TextAccessibilityProvider {
     }
 }
 
+/// What a view of the engine's own is made of, which sets no preference of the app's. A conditional in it would
+/// answer the app's keys with their defaults, over what a view beside it says (the oracle, motu's recording of dime,
+/// run 51396649769: a callout with a symbol in it learns its size from its background, by a key that keeps the last).
+private struct WithoutAppPreferences<Content: View>: View, UnaryView, PrimitiveView {
+    var content: Content
+
+    nonisolated static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        var inputs = inputs
+        for key in inputs.preferences.keys where !_typeName(key, qualified: true).hasPrefix("OpenSwiftUI") {
+            inputs.preferences.keys.remove(key)
+        }
+        return Content.makeDebuggableView(view: view[offset: { .of(&$0.content) }], inputs: inputs)
+    }
+}
+
 /// An image that is not decorative is an element, labelled with its label (a system symbol's, its
 /// name as the platform reads it); one with nothing to draw (no asset or symbol of that name) too, at
 /// the zero size it is laid out at, as iOS reads it. A system symbol's element is
 /// framed by its glyph, not by the box layout gives it, as iOS frames it; a resizable one's glyph
 /// fills its frame.
 private struct HeadlessImageAccessibilityProvider: ImageAccessibilityProvider {
-    @ViewBuilder
     static func makeView(image: Image, resolved: Image.Resolved) -> some View {
+        WithoutAppPreferences(content: element(resolved))
+    }
+
+    @ViewBuilder
+    private static func element(_ resolved: Image.Resolved) -> some View {
         if !resolved.decorative, let label = resolved.label {
             // An image's own name is not read with other text (the oracle, motu's recordings of Wiggles, Skailer and
             // Expenso, run 51371440023: a button of a picture or symbol and texts is its texts; of one alone, its name).
