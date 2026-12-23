@@ -32,6 +32,12 @@ package struct UnsafeHeterogeneousBuffer: Collection {
         let vtable: _UnsafeHeterogeneousBuffer_VTable.Type
         let size: Int32
         var flags: UInt32
+        #if _pointerBitWidth(_32)
+        // 16 bytes as on 64 bits: the element after it starts on a 16-byte boundary. On a 12-byte one, an
+        // element with 8-byte alignment has its generic fields where its type's metadata says in some code,
+        // and at the next aligned address in other (its destructor), and is destroyed as what it is not.
+        private let padding: UInt32 = 0
+        #endif
     }
 
     package var count: Int { Int(_count) }

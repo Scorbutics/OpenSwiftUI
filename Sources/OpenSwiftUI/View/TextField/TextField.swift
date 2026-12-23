@@ -66,8 +66,8 @@ public struct TextField<Label>: View where Label: View {
         field
         #else
         field
-            .onTapGesture { if isEnabled { edit() } }
-            .accessibilityAction { if isEnabled { edit() } }
+            .onTapGesture { if isEnabled { begin() } }
+            .accessibilityAction { if isEnabled { begin() } }
             // Gone from the screen, it is not edited any more.
             .onDisappear { if let id, _HeadlessTextInput.field?.id == id { _HeadlessTextInput.end() } }
         #endif
@@ -107,7 +107,7 @@ public struct TextField<Label>: View where Label: View {
     }
 
     #if !canImport(Darwin)
-    private func edit() {
+    private func begin() {
         let id = self.id ?? _HeadlessTextInput.makeID()
         self.id = id
         isEditing = true

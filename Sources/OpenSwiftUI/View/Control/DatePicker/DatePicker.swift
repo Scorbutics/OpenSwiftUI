@@ -339,7 +339,8 @@ private struct CompactDateButtons: View {
     private func formatted(date: DateFormatter.Style, time: DateFormatter.Style) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.calendar = calendar
+        // (Only when it is not the locale's own: WebAssembly's Foundation loses the locale of a formatter given one.)
+        if calendar.identifier != locale.calendar.identifier { formatter.calendar = calendar }
         formatter.timeZone = timeZone
         formatter.dateStyle = date
         formatter.timeStyle = time

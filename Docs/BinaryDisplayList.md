@@ -31,7 +31,7 @@ reference: this is the same data, field for field.
 | Offset | Type | Field |
 | --- | --- | --- |
 | 0 | 4 × u8 | magic `OSDL` (`4F 53 44 4C`) |
-| 4 | u16 | version, `2` |
+| 4 | u16 | version, `3` |
 | 6 | u16 | header size, `72` |
 | 8 | f64 | width (points) |
 | 16 | f64 | height (points) |
@@ -67,7 +67,7 @@ Each section begins where the previous one ends; a reader computes every offset 
 
 | Offset | Type | Field |
 | --- | --- | --- |
-| 0 | u8 | kind: 0 fill, 1 text, 2 image, 3 other |
+| 0 | u8 | kind: 0 fill, 1 text, 2 image, 3 other, 4 backdrop |
 | 1 | u8 | outline (when flag `outline`): 0 rect, 1 roundedRect, 2 ellipse, 3 path |
 | 2 | u16 | flags (below) |
 | 4 | f32 | opacity |
@@ -83,10 +83,12 @@ Each section begins where the previous one ends; a reader computes every offset 
 | 72 | u32, u32 | clips: first index, count (outermost first) |
 | 80 | u32 | gradient index, or `0xFFFFFFFF` |
 | 84 | u32 | shadow index, or `0xFFFFFFFF` |
-| 88 | 8 bytes | reserved, zero |
+| 88 | number list | placement `[a, b, c, d, tx, ty, width, height]` (flag 13), then backdrop `[blur, saturation]` (flag 14) |
 
 Flags: bit 0 `color`, 1 `cornerRadius`, 2 `text`, 3 `glyphs`, 4 `path`, 5 `evenOdd` is set,
-6 `evenOdd` value, 7 `gradient`, 8 `clips`, 9 `shadow`, 10 `symbol`, 11 `image`, 12 `outline`.
+6 `evenOdd` value, 7 `gradient`, 8 `clips`, 9 `shadow`, 10 `symbol`, 11 `image`, 12 `outline`, 13 `placement`,
+14 `backdrop`. A placed item is drawn in a box of `width` by `height` at the origin, which the matrix takes
+to the snapshot; its frame is what it covers there. A backdrop shows what is drawn under it so far, blurred.
 An item with flag `glyphs` and a count of 0 has an empty list of runs; without the flag it has
 none (likewise `clips`).
 
@@ -141,4 +143,5 @@ drawn before the caster; the item's own clips cut the shadow.
 A reader refuses a buffer whose magic is not `OSDL`, whose version it does not know, or whose size
 is not the one in its header. A change to any record is a new version.
 
+Version 3 added the backdrop kind, and an item's placement and backdrop in what were reserved bytes.
 Version 2 added a glyph run's font (64-byte runs) and a shadow's own clips (40-byte shadows).

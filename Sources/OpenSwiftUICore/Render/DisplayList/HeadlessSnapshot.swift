@@ -160,6 +160,11 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var matrix: [CGFloat]
         public var size: [CGFloat]
 
+        init(matrix: [CGFloat], size: [CGFloat]) {
+            self.matrix = matrix
+            self.size = size
+        }
+
         /// The placement of a box at `frame`, or nil when moving it there is all there is to do; an image
         /// is stretched to its frame, so its scale is in the frame already.
         init?(of frame: CGRect, transform t: CGAffineTransform, stretched: Bool) {

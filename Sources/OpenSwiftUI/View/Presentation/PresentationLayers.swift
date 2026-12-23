@@ -575,6 +575,8 @@ struct AlertLayer: View {
                             .font(.footnote)
                     }
                 }
+                // UIKit's own text: not a section header's gray capitals, when a header presents it.
+                .foregroundStyle(Color.primary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16)
@@ -592,6 +594,7 @@ struct AlertLayer: View {
             .background(Color(white: 0.95, opacity: 0.94), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .accessibilityElement(children: .contain)
         }
+        .textCase(nil)
         .environment(\.isPresented, true)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)

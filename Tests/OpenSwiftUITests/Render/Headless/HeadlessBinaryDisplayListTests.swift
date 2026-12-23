@@ -73,6 +73,11 @@ struct HeadlessBinaryDisplayListTests {
       {"kind": "text", "frame": [0, 0, 0, 0], "identity": 12, "opacity": 1, "text": "", "glyphs": []},
       {"kind": "image", "frame": [0, 0, 24, 24], "identity": 13, "opacity": 0.25, "image": "/assets/icon.png",
        "color": {"red": 0, "green": 0, "blue": 0, "alpha": 1}},
+      {"kind": "image", "frame": [10, 10, 24, 24], "identity": 14, "opacity": 1, "image": "/assets/icon.png",
+       "placement": {"matrix": [-1, 0, 0, -1, 34, 34], "size": [24, 24]}},
+      {"kind": "backdrop", "frame": [0, 0, 402, 100], "identity": 15, "opacity": 0.5, "backdrop": {"blur": 20, "saturation": 1.8}},
+      {"kind": "backdrop", "frame": [0, 0, 40, 10], "identity": 16, "opacity": 1, "backdrop": {"blur": 2, "saturation": 1},
+       "placement": {"matrix": [0, 1, -1, 0, 5, 6], "size": [10, 40]}},
       {"kind": "other", "frame": [], "identity": 0, "opacity": 0}
     ]}
     """#
@@ -123,7 +128,7 @@ struct HeadlessBinaryDisplayListTests {
             Double(bitPattern: (0..<8).reduce(UInt64(0)) { $0 | UInt64(bytes[offset + $1]) << (8 * $1) })
         }
         #expect(Array(bytes[0..<4]) == Array("OSDL".utf8))
-        #expect(bytes[4] == 2 && bytes[5] == 0)
+        #expect(bytes[4] == 3 && bytes[5] == 0)
         #expect(f64(8) == 402 && f64(16) == 874.3333333333334 && f64(24) == 3)
         #expect(u32(32) == snapshot.items.count)
         #expect(u32(68) == bytes.count)
@@ -143,8 +148,8 @@ struct HeadlessBinaryDisplayListTests {
         #expect(throws: _HeadlessBinaryDisplayListError.notADisplayList) { try _HeadlessSnapshot(binary: [UInt8](repeating: 0, count: 80)) }
         #expect(throws: _HeadlessBinaryDisplayListError.truncated) { try _HeadlessSnapshot(binary: bytes.dropLast()) }
         var newer = bytes
-        newer[4] = 3
-        #expect(throws: _HeadlessBinaryDisplayListError.unsupportedVersion(3)) { try _HeadlessSnapshot(binary: newer) }
+        newer[4] = 4
+        #expect(throws: _HeadlessBinaryDisplayListError.unsupportedVersion(4)) { try _HeadlessSnapshot(binary: newer) }
         var older = bytes
         older[4] = 1
         #expect(throws: _HeadlessBinaryDisplayListError.unsupportedVersion(1)) { try _HeadlessSnapshot(binary: older) }

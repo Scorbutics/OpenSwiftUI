@@ -15,7 +15,7 @@ extension _HeadlessSnapshot {
     /// The first four bytes of a binary snapshot: "OSDL".
     package static let binaryMagic: [UInt8] = [0x4F, 0x53, 0x44, 0x4C]
     /// The version of the layout ``binaryEncoded()`` writes.
-    package static let binaryVersion: UInt16 = 2
+    package static let binaryVersion: UInt16 = 3
 
     /// The snapshot as one contiguous buffer: a header, then tables of fixed-size records (numbers,
     /// items, glyph runs, gradients, gradient stops, shadows, clips) and the strings they name.
@@ -83,6 +83,8 @@ enum HeadlessBinaryLayout {
         static let symbol: UInt16 = 1 << 10
         static let image: UInt16 = 1 << 11
         static let outline: UInt16 = 1 << 12
+        static let placement: UInt16 = 1 << 13
+        static let backdrop: UInt16 = 1 << 14
     }
 
     enum GradientFlag {
@@ -96,7 +98,7 @@ enum HeadlessBinaryLayout {
         static let endAngle: UInt16 = 1 << 7
     }
 
-    static let kinds: [_HeadlessSnapshot.Item.Kind] = [.fill, .text, .image, .other]
+    static let kinds: [_HeadlessSnapshot.Item.Kind] = [.fill, .text, .image, .other, .backdrop]
     static let outlines: [_HeadlessSnapshot.Outline] = [.rect, .roundedRect, .ellipse, .path]
     static let gradientKinds: [_HeadlessSnapshot.Gradient.Kind] = [.linear, .radial, .angular]
 }
@@ -230,6 +232,8 @@ private struct HeadlessBinaryEncoder {
         if item.symbol != nil { flags |= Flag.symbol }
         if item.image != nil { flags |= Flag.image }
         if item.outline != nil { flags |= Flag.outline }
+        if item.placement != nil { flags |= Flag.placement }
+        if item.backdrop != nil { flags |= Flag.backdrop }
 
         var record = ByteWriter()
         record.u8(UInt8(Layout.kinds.firstIndex(of: item.kind)!))
@@ -280,7 +284,11 @@ private struct HeadlessBinaryEncoder {
         } else {
             record.u32(Layout.none)
         }
-        record.zeros(8)
+        // Where it is placed, then what it shows of what is under it.
+        numbers(
+            (item.placement.map { $0.matrix + $0.size } ?? []) + (item.backdrop.map { [$0.blur, $0.saturation] } ?? []),
+            into: &record
+        )
         assert(record.bytes.count == Layout.itemSize)
         items.bytes.append(contentsOf: record.bytes)
     }
@@ -509,6 +517,12 @@ private struct HeadlessBinaryDecoder {
                 offset: try numbers(shadow + 24),
                 clips: clipsFirst == Layout.none ? nil : try clips(first: Int(clipsFirst), count: Int(try u32(shadow + 36)))
             )
+        }
+        if has(Flag.placement) || has(Flag.backdrop) {
+            var values = try numbers(offset + 88)
+            guard values.count == (has(Flag.placement) ? 8 : 0) + (has(Flag.backdrop) ? 2 : 0) else { throw Error.truncated }
+            if has(Flag.backdrop) { item.backdrop = .init(blur: values[values.count - 2], saturation: values.removeLast()) }
+            if has(Flag.placement) { item.placement = .init(matrix: Array(values[..<6]), size: Array(values[6..<8])) }
         }
         return item
     }

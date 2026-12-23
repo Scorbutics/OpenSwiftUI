@@ -110,7 +110,8 @@ package struct PresentedLayersKey: PreferenceKey {
     package static var defaultValue: [PresentedLayer] { [] }
 
     package static func reduce(value: inout [PresentedLayer], nextValue: () -> [PresentedLayer]) {
-        value.append(contentsOf: nextValue())
+        // (A presenter drawn in two places says it twice.)
+        for layer in nextValue() where !value.contains(where: { $0.id == layer.id }) { value.append(layer) }
     }
 }
 
