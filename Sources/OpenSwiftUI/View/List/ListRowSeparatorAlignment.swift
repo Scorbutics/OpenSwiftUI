@@ -3,8 +3,8 @@
 //  OpenSwiftUI
 //
 //  Written from the public interface and documentation of SwiftUI (MIT).
-//  Status: WIP. The guides a list row's separator is aligned to: a row's leading and trailing edges
-//  by default. A list does not draw its separators from them yet.
+//  Status: The guides a list row's separator is aligned to (List.swift, ListRowLines): by default a row's
+//  text, or its leading edge, and its trailing edge.
 //
 
 public import OpenSwiftUICore

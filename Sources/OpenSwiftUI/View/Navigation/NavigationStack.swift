@@ -789,6 +789,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
             root
                 .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
                 .environment(\.navigationBarCollapse, collapse)
+                .environment(\.isUnderLargeTitle, hasBar && isLarge)
                 .environment(\.containerRelativeSize, CGSize(width: frame.width, height: frame.height - top - collapse - bottom))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // The bars are safe area: the content keeps clear of them, and what ignores the safe
