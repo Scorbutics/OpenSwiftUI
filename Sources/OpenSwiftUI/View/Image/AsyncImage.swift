@@ -12,6 +12,9 @@ public import OpenSwiftUICore
 #if canImport(CoreGraphics)
 import CoreGraphics
 #endif
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 #if canImport(ImageIO)
 import ImageIO
 #endif
@@ -288,7 +291,7 @@ public struct AsyncImage<Content>: View where Content : View {
         let task = Task.detached(priority: .userInitiated) {
             let result: TaskResult
             do {
-                result = try await downloadURL(newURL)
+                result = try await downloadURL(newURL, scale: config.scale)
             } catch {
                 result = TaskResult(error: error)
             }
@@ -479,10 +482,12 @@ private struct TaskResult {
 
 /// Downloads an image from the specified URL.
 ///
-/// - Parameter url: The URL of the image to download.
+/// - Parameters:
+///   - url: The URL of the image to download.
+///   - scale: The scale the image is shown at.
 /// - Returns: A `TaskResult` containing the downloaded image or an error.
 /// - Throws: An error if the download fails or the image can't be processed.
-private func downloadURL(_ url: URL) async throws -> TaskResult {
+private func downloadURL(_ url: URL, scale: CGFloat) async throws -> TaskResult {
     #if canImport(CoreGraphics) && canImport(ImageIO)
     let (localURL, _) = try await URLSession.shared.download(from: url, delegate: nil)
     guard let cgImageSource = CGImageSourceCreateWithURL(url as NSURL, nil),
@@ -494,8 +499,18 @@ private func downloadURL(_ url: URL) async throws -> TaskResult {
         cgImage: CGImageSourceCreateImageAtIndex(cgImageSource, 0, nil),
         orientation: cgImageSource.orientation(at: 0)
     )
+    #elseif os(WASI)
+    // No URLSession there: the image fails to load, as it does with no network.
+    throw LoadingError()
     #else
-    _openSwiftUIUnimplementedFailure()
+    // Kept as a file named for its type and scale, which the snapshot's painter reads and decodes.
+    // URLSession takes no file URL on Linux.
+    let data = try await url.isFileURL ? Data(contentsOf: url) : URLSession.shared.data(from: url).0
+    guard let type = data.first == 0x89 ? "png" : data.first == 0xFF ? "jpg" : nil else { throw LoadingError() }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("AsyncImage-\(UUID().uuidString)")
+    let suffix = scale > 1 ? "@\(Int(scale.rounded()))x" : ""
+    try data.write(to: URL(fileURLWithPath: "\(file.path)\(suffix).\(type)"))
+    return TaskResult(localURL: file.appendingPathExtension(type))
     #endif
 }
 
@@ -539,6 +554,15 @@ private func updateTaskResult(_ result: TaskResult, config: TaskConfig) {
         }
     }
     #else
-    _openSwiftUIUnimplementedFailure()
+    // State is set on the main thread, as the engine is not shared between threads here.
+    onMainThread {
+        withTransaction(config.transaction) {
+            if let file = result.localURL {
+                config.loadingState.phase = .success(Image(decorative: file.path))
+            } else {
+                config.loadingState.phase = .failure(result.error ?? LoadingError())
+            }
+        }
+    }
     #endif
 }
