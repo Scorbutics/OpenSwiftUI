@@ -58,6 +58,29 @@ package enum ContinuousCorner {
         func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
         return (mix(squeezed.start, start), mix(squeezed.control1, control1), mix(squeezed.control2, control2))
     }
+
+    /// How much of a circular corner one is that has `room` radii of edge on its roomier side: all of it
+    /// where neither side has more than the radius (a square whose radius is half its side is a circle on
+    /// iOS: the round buttons and covers of Skailer's own iPhone screenshots), none from a third more on,
+    /// where the measured corner holds (60 points on a 160-point square). In between is not measured.
+    static func roundness(room: CGFloat) -> CGFloat {
+        max(0, min(1, 1 - (room - 1) * 3))
+    }
+
+    /// A circular corner in the same three cubics, up to its diagonal: the transition's two control points
+    /// and its end, and the middle arc's first control point.
+    static let circular: (control1: CGPoint, control2: CGPoint, arcStart: CGPoint, arcControl: CGPoint) = {
+        let sine = 1 - arcStartAlong
+        let angle = asin(sine), cosine = cos(angle)
+        let handle = 4 / 3 * tan(angle / 4), middle = 4 / 3 * tan((.pi / 2 - 2 * angle) / 4)
+        let arcStart = CGPoint(x: 1 - sine, y: 1 - cosine)
+        return (
+            CGPoint(x: 1 - handle, y: 0),
+            CGPoint(x: arcStart.x + handle * cosine, y: arcStart.y - handle * sine),
+            arcStart,
+            CGPoint(x: arcStart.x - middle * cosine, y: arcStart.y + middle * sine)
+        )
+    }()
 }
 
 extension ORBPath.Storage {
@@ -128,13 +151,25 @@ extension ORBPath.Storage {
                 add(.addLineToPoint, [vertex])
                 continue
             }
-            let a = ContinuousCorner.transition(room: room(corner, previous, vertical: inVertical))
-            let b = ContinuousCorner.transition(room: room(corner, next, vertical: !inVertical))
             typealias K = ContinuousCorner
-            add(.addLineToPoint, [point(a.start, 0)])
-            add(.addCurveToPoint, [point(a.control1, 0), point(a.control2, K.lift), point(K.arcStartAlong, K.arcStartOff)])
-            add(.addCurveToPoint, [point(K.arcControlAlong, K.arcControlOff), point(K.arcControlOff, K.arcControlAlong), point(K.arcStartOff, K.arcStartAlong)])
-            add(.addCurveToPoint, [point(K.lift, b.control2), point(0, b.control1), point(0, b.start)])
+            let inRoom = room(corner, previous, vertical: inVertical), outRoom = room(corner, next, vertical: !inVertical)
+            let a = K.transition(room: inRoom)
+            let b = K.transition(room: outRoom)
+            let roundness = K.roundness(room: max(inRoom, outRoom))
+            func mix(_ along: CGFloat, _ off: CGFloat, _ circular: CGPoint) -> CGPoint {
+                CGPoint(x: along + (circular.x - along) * roundness, y: off + (circular.y - off) * roundness)
+            }
+            // Each point `along` the edge it is by and `off` it: the corner's second half mirrors its first.
+            func half(_ t: (start: CGFloat, control1: CGFloat, control2: CGFloat)) -> [CGPoint] {
+                [mix(t.start, 0, CGPoint(x: 1, y: 0)), mix(t.control1, 0, K.circular.control1), mix(t.control2, K.lift, K.circular.control2)]
+            }
+            let arcStart = mix(K.arcStartAlong, K.arcStartOff, K.circular.arcStart)
+            let arcControl = mix(K.arcControlAlong, K.arcControlOff, K.circular.arcControl)
+            let reached = half(a).map { point($0.x, $0.y) }, left = half(b).map { point($0.y, $0.x) }
+            add(.addLineToPoint, [reached[0]])
+            add(.addCurveToPoint, [reached[1], reached[2], point(arcStart.x, arcStart.y)])
+            add(.addCurveToPoint, [point(arcControl.x, arcControl.y), point(arcControl.y, arcControl.x), point(arcStart.y, arcStart.x)])
+            add(.addCurveToPoint, [left[2], left[1], left[0]])
         }
         add(.closeSubpath, [])
     }

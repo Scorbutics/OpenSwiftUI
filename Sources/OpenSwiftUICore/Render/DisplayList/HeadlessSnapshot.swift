@@ -149,6 +149,26 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var image: String?
         /// Set on a ``Kind/backdrop``.
         public var backdrop: Backdrop?
+        /// Set on a text or an image that is turned, scaled (a text) or mirrored: how it is placed, its
+        /// ``frame`` being only the rectangle around it.
+        public var placement: Placement?
+    }
+
+    /// A text or an image drawn in a box of `size` at the origin, taken to the snapshot by `matrix`
+    /// (`a, b, c, d, tx, ty`, as a `CGAffineTransform`'s).
+    public struct Placement: Codable, Equatable, Sendable {
+        public var matrix: [CGFloat]
+        public var size: [CGFloat]
+
+        /// The placement of a box at `frame`, or nil when moving it there is all there is to do; an image
+        /// is stretched to its frame, so its scale is in the frame already.
+        init?(of frame: CGRect, transform t: CGAffineTransform, stretched: Bool) {
+            let isUpright = t.b == 0 && t.c == 0
+            guard !(isUpright && (stretched ? t.a >= 0 && t.d >= 0 : t.a == 1 && t.d == 1)) else { return nil }
+            let m = CGAffineTransform(translationX: frame.minX, y: frame.minY).concatenating(t)
+            matrix = [m.a, m.b, m.c, m.d, m.tx, m.ty]
+            size = [frame.width, frame.height]
+        }
     }
 
     package init(_ list: DisplayList, size: CGSize, scale: CGFloat) {
@@ -184,8 +204,9 @@ private struct HeadlessSnapshotVisitor {
             switch effect {
             case let .opacity(alpha):
                 append(list: list, transform: inner, opacity: opacity * alpha)
-            case let .transform(.affine(affine)):
-                append(list: list, transform: affine.concatenating(inner), opacity: opacity)
+            case let .transform(placement) where placement.affineTransform != nil:
+                // `rotationEffect` is a transform of its own, not an affine one.
+                append(list: list, transform: placement.affineTransform!.concatenating(inner), opacity: opacity)
             case let .filter(.shadow(style)) where !style.kind.contains(.inner):
                 // What the list draws, and under it the shadow of each thing it draws, in the shape
                 // it is drawn in: clipped by the clips inside the shadow, not by those around it.
@@ -312,6 +333,7 @@ private struct HeadlessSnapshotVisitor {
         case let .text(text, _):
             entry.kind = .text
             entry.text = text.text.storage?.string
+            entry.placement = .init(of: item.frame, transform: transform, stretched: false)
             #if !(canImport(CoreText) && canImport(Darwin))
             let glyphs = text.headlessGlyphs(size: item.frame.size)
             if glyphs.contains(where: { RedactionGlyph.isRedacted($0.text) }) {
@@ -348,6 +370,7 @@ private struct HeadlessSnapshotVisitor {
             } else if case let .vectorLayer(layer) = image.contents,
                       let bitmap = layer.contents as? HeadlessBitmapContents {
                 entry.image = bitmap.file.path
+                entry.placement = .init(of: item.frame, transform: transform, stretched: true)
                 entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
             }
             #endif
