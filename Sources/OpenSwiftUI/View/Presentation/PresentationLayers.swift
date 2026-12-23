@@ -433,8 +433,10 @@ private struct DialogButtonStyle: PrimitiveButtonStyle {
 /// (SheetMotionProbe, capture 50951040719: in a 402 × 874 window with a 34-point bottom safe area, the
 /// upper card at 8, 583.33, 386 × 191.67, its title 14.33 points from its top, the message 6 under the
 /// title, the actions from 77; the cancel card at 8, 783, 386 × 57). Without a cancel action it has the
-/// standard one, as documented. The upper card's colour (a blur), and its actions', are the alert's, not
-/// measured.
+/// standard one, as documented. A title without a message is in the regular weight and as far from the
+/// first action as from the top (motu's recording of Expenso, run 51371440023: "Select an option" 14.67 under
+/// the card's top, the first action from 44.33). The upper card's colour (a blur), and its actions', are the
+/// alert's, not measured.
 struct ActionSheetLayer: View {
     var title: Text?
     var message: AnyView?
@@ -458,7 +460,7 @@ struct ActionSheetLayer: View {
             VStack(spacing: 0) {
                 if hasHeader {
                     VStack(spacing: 6) {
-                        if let title { title.font(.footnote.weight(.semibold)) }
+                        if let title { title.font(.footnote.weight(message == nil ? .regular : .semibold)) }
                         if let message { message.font(.footnote) }
                     }
                     .foregroundStyle(.secondary)
@@ -466,7 +468,7 @@ struct ActionSheetLayer: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                     .padding(.top, 43.0 / 3)
-                    .padding(.bottom, 74.0 / 3)
+                    .padding(.bottom, message == nil ? 43.0 / 3 : 74.0 / 3)
                     .frame(maxWidth: .infinity)
                 }
                 actions
