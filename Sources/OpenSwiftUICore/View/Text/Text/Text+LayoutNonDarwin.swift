@@ -58,10 +58,12 @@ package struct NonDarwinTextLayout {
             self.line = line
         }
 
-        /// Shaped by the font's face (``PlatformFontFace``).
+        /// Shaped by the font's face (``PlatformFontFace``). The line gap a font declares is left out, of one line and
+        /// between lines (the oracle, motu's recording of Wiggles, run 51362919095: a font with a gap of a quarter
+        /// of its size has a 24-point line at 24, and ten lines at 16 are 160 high); it counts between texts only.
         package static let font = Measure(
             advance: { font, text in font.advance(of: text) },
-            line: { font in (font.ascent, font.descent, font.leading) }
+            line: { font in (font.ascent, font.descent, 0) }
         )
     }
 

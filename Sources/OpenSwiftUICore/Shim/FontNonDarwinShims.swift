@@ -76,14 +76,14 @@ public class CTFont: CFCompatObject {
     /// Distance from the baseline to the bottom of the line, in points (positive).
     package var descent: CGFloat { (face?.descender ?? 0.2) * pointSize }
 
-    /// Extra space between lines, in points.
+    /// The line gap the font declares, in points: no line has it.
     package var leading: CGFloat { (face?.lineGap ?? 0) * pointSize }
 
     /// The height of a capital letter above the baseline, in points.
     package var capHeight: CGFloat { (face?.capHeight ?? 0.7) * pointSize }
 
-    /// The height of one line: ascent, descent and leading.
-    package var lineHeight: CGFloat { ascent + descent + leading }
+    /// The height of one line: ascent and descent.
+    package var lineHeight: CGFloat { ascent + descent }
 
     /// The advance of `string` set in this font, in points. The placeholder redaction glyph
     /// (``RedactionGlyph``) is the system's, whatever the font: its advance is its own.
