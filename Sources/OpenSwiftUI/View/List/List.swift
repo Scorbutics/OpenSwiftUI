@@ -301,7 +301,8 @@ struct ListSectionHeader: View {
         }
         .font(style.isPlain ? .subheadline.weight(.semibold) : .footnote)
         .textCase(style.isPlain ? nil : .uppercase)
-        .foregroundStyle(.secondary)
+        // The label's default only: a button in a header keeps its tint.
+        .defaultForegroundStyle(HierarchicalShapeStyle.secondary)
         .padding(.leading, ListMetrics.margin)
         .padding(.top, Self.top)
         .padding(.bottom, Self.bottom)
