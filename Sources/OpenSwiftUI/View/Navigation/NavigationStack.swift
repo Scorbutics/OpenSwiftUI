@@ -83,12 +83,14 @@ public struct NavigationStack<Data, Root>: View where Root: View {
             ForEach(pushed) { entry in
                 let depth = (pushed.firstIndex { $0.id == entry.id } ?? 0) + 1
                 let isTop = !entry.leaving && depth == count
+                let slid: CGFloat = entry.leaving || !entry.arrived ? 1 : (isTop ? swipe : 0)
                 NavigationLevel(
                     content: entry.view,
                     depth: depth,
                     isTop: isTop,
                     isShown: entry.leaving || depth >= count - 1,
                     cover: entry.leaving ? 0 : cover(depth: depth),
+                    slid: slid,
                     width: width,
                     isBarLeaving: entry.leaving || isBarLeaving(depth: depth),
                     back: NavigationBack(title: titles[depth - 1]) {
@@ -110,10 +112,7 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 // Pushed, it slides in from the trailing edge; popped, it slides out from where it is (a
                 // level the back swipe moved, from where the finger left it), then leaves the stack.
                 // Its state, not a transition: what moves it reaches its bar, which stays.
-                .modifier(NavigationLevelShift(
-                    fraction: entry.leaving || !entry.arrived ? 1 : (isTop ? swipe : 0),
-                    width: width
-                ))
+                .modifier(NavigationLevelShift(fraction: slid, width: width))
             }
         }
         .background(GeometryReader { proxy in
@@ -164,7 +163,7 @@ private struct NavigationStackWidthKey: PreferenceKey {
 
 /// A level moved along the stack's width, by a fraction of it (toward the trailing edge as it is pushed,
 /// popped or swiped; toward the leading edge, 30 % at most, as it is covered). Its bar stays where it is,
-/// as the navigation controller's does: what the level moved is told to it (`navigationLevelShift`).
+/// as the navigation controller's does: what moves the level is told to it too (`NavigationBarMotion`).
 private struct NavigationLevelShift: AnimatableModifier {
     var fraction: CGFloat
     var width: CGFloat
@@ -175,10 +174,7 @@ private struct NavigationLevelShift: AnimatableModifier {
     }
 
     func body(content: Content) -> some View {
-        let dx = fraction * width
-        content
-            .transformEnvironment(\.navigationLevelShift) { $0 += dx }
-            .modifier(NavigationLevelTranslation(dx: dx))
+        content.modifier(NavigationLevelTranslation(dx: fraction * width))
     }
 }
 
@@ -191,15 +187,54 @@ private struct NavigationLevelTranslation: GeometryEffect {
     }
 }
 
-private struct NavigationLevelShiftKey: EnvironmentKey {
-    static var defaultValue: CGFloat { 0 }
+/// What moves a level, given to its bar alone, which animates it as the level does. Not through the
+/// environment: it would be another one each frame for all the level shows, and all of it updated.
+private struct NavigationBarMotion {
+    /// The level's own `NavigationLevelShift`s: slid along by a push or a pop, and covered.
+    var slid: CGFloat
+    var cover: CGFloat
+    /// The stack's width.
+    var width: CGFloat
+    /// Whether the bar is going rather than coming.
+    var isLeaving: Bool
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(slid, cover) }
+        set { (slid, cover) = (newValue.first, newValue.second) }
+    }
+
+    /// How far the level is moved, in points (0 at rest).
+    var shift: CGFloat { slid * width - 0.3 * cover * width }
+
+    func arrival(barWidth: CGFloat) -> CGFloat {
+        NavigationBarTransit.arrival(shift: shift, width: barWidth, leaving: isLeaving)
+    }
 }
 
-extension EnvironmentValues {
-    /// How far the level's motion has moved it along the stack's width, in points (0 at rest).
-    var navigationLevelShift: CGFloat {
-        get { self[NavigationLevelShiftKey.self] }
-        set { self[NavigationLevelShiftKey.self] = newValue }
+/// A bar fading as its level moves.
+private struct NavigationBarFade: AnimatableModifier {
+    var motion: NavigationBarMotion
+    var barWidth: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { motion.animatableData }
+        set { motion.animatableData = newValue }
+    }
+
+    func body(content: Content) -> some View { content.opacity(motion.arrival(barWidth: barWidth)) }
+}
+
+/// A bar kept in its place as its level moves.
+private struct NavigationBarStay: GeometryEffect {
+    var motion: NavigationBarMotion
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { motion.animatableData }
+        set { motion.animatableData = newValue }
+    }
+
+    nonisolated func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: -motion.shift, y: 0))
     }
 }
 
@@ -242,13 +277,18 @@ enum NavigationBarTransit {
     }
 }
 
-/// An inline title arriving in a bar: `away` of the way from where it rests to its leading edge at the
-/// trailing margin.
+/// An inline title arriving in a bar: from its leading edge at the trailing margin to where it rests.
 private struct NavigationInlineTitleArrival: GeometryEffect {
-    var away: CGFloat
+    var motion: NavigationBarMotion
     var barWidth: CGFloat
 
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { motion.animatableData }
+        set { motion.animatableData = newValue }
+    }
+
     nonisolated func effectValue(size: CGSize) -> ProjectionTransform {
+        let away = motion.shift > 0 ? 1 - motion.arrival(barWidth: barWidth) : 0
         let distance = barWidth / 2 - NavigationBar.margin + size.width / 2
         return ProjectionTransform(CGAffineTransform(translationX: away * distance, y: 0))
     }
@@ -451,6 +491,8 @@ private struct NavigationLevel<Content: View>: View {
     var isShown: Bool
     /// How far it is covered (1 under another level, 0 on top; between, while a back swipe uncovers it).
     var cover: CGFloat
+    /// How far a push or a pop has it along the stack's width (0 at rest).
+    var slid: CGFloat = 0
     /// The stack's width, which a covered level moves 30 % of.
     var width: CGFloat
     /// Whether its bar is going rather than coming, as it moves (NavigationBarTransit).
@@ -473,28 +515,29 @@ private struct NavigationLevel<Content: View>: View {
     private var isBackHidden = false
 
     var body: some View {
+        // Made here, not in the reader, which reads again each frame the level moves: what it gives the
+        // layout is then the same, and nothing under it is updated.
+        let layout = NavigationStackLayout(
+            root: content.transformEnvironment(\.self) { environment in
+                // A pushed view is presented: dismissing it pops it.
+                guard let back else { return }
+                let pop = back.action
+                environment.dismiss = DismissAction { MainActor.assumeIsolated { pop() } }
+                environment.isPresented = true
+                environment.presentationMode = Binding(
+                    get: { PresentationMode(isPresented: true) },
+                    set: { mode in if !mode.isPresented { MainActor.assumeIsolated { pop() } } }
+                )
+            },
+            title: title,
+            items: NavigationBarItems(toolbar),
+            back: isBackHidden ? nil : back,
+            isBarHidden: barAppearance[.navigationBar]?.visibility == .hidden,
+            search: search.flatMap { $0.isInDrawer ? $0 : nil },
+            motion: NavigationBarMotion(slid: slid, cover: cover, width: width, isLeaving: isBarLeaving)
+        )
         GeometryReader { proxy in
-            NavigationStackLayout(
-                root: content.transformEnvironment(\.self) { environment in
-                    // A pushed view is presented: dismissing it pops it.
-                    guard let back else { return }
-                    let pop = back.action
-                    environment.dismiss = DismissAction { MainActor.assumeIsolated { pop() } }
-                    environment.isPresented = true
-                    environment.presentationMode = Binding(
-                        get: { PresentationMode(isPresented: true) },
-                        set: { mode in if !mode.isPresented { MainActor.assumeIsolated { pop() } } }
-                    )
-                },
-                title: title,
-                items: NavigationBarItems(toolbar),
-                back: isBackHidden ? nil : back,
-                isBarHidden: barAppearance[.navigationBar]?.visibility == .hidden,
-                search: search.flatMap { $0.isInDrawer ? $0 : nil },
-                isBarLeaving: isBarLeaving,
-                frame: proxy.frame(in: .global),
-                safeArea: proxy.safeAreaInsets
-            )
+            layout.placed(in: proxy)
         }
         .ignoresSafeArea()
         .onPreferenceChange(NavigationTitleKey.self) { title = $0 }
@@ -544,19 +587,23 @@ private struct NavigationStackLayout<Root: View>: View {
     var isBarHidden: Bool
     /// The search field in the bar's drawer.
     var search: NavigationSearchField?
-    /// Whether the bar is going rather than coming, as its level moves.
-    var isBarLeaving: Bool
-    /// The stack's frame in the window.
-    var frame: CGRect
+    /// What moves its level: the bar stays, and comes or goes (NavigationBarTransit).
+    var motion: NavigationBarMotion
+    /// The stack's frame in the window, but for how far along it is, which its motion changes.
+    var frame: CGRect = .zero
     /// The safe area the stack was given, for a window the renderer does not describe.
-    var safeArea: EdgeInsets
+    var safeArea: EdgeInsets = EdgeInsets()
+
+    func placed(in proxy: GeometryProxy) -> Self {
+        var layout = self
+        let frame = proxy.frame(in: .global), safeArea = proxy.safeAreaInsets
+        layout.frame = CGRect(x: 0, y: frame.minY, width: frame.width, height: frame.height)
+        layout.safeArea = EdgeInsets(top: safeArea.top, leading: 0, bottom: safeArea.bottom, trailing: 0)
+        return layout
+    }
 
     @Environment(\._headlessWindow)
     private var window
-
-    /// How far the level's motion has moved it: the bar stays, and comes or goes (NavigationBarTransit).
-    @Environment(\.navigationLevelShift)
-    private var shift
 
     var body: some View {
         let window = window ?? _HeadlessWindow(
@@ -585,15 +632,14 @@ private struct NavigationStackLayout<Root: View>: View {
                 .padding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
                 .accessibilityElement(children: .contain)
             if hasBar {
-                let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)
                 NavigationBar(
                     title: titleText, isLarge: isLarge, items: items, back: back, search: search,
-                    titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width
+                    motion: motion, width: frame.width
                 )
-                .opacity(arrival)
+                .modifier(NavigationBarFade(motion: motion, barWidth: frame.width))
                 .padding(.top, barTop)
                 .accessibilityElement(children: .contain)
-                .modifier(NavigationLevelTranslation(dx: -shift))
+                .modifier(NavigationBarStay(motion: motion))
             }
             if hasBottomBar {
                 BottomBar(items: items.bottom)
@@ -638,10 +684,9 @@ private struct NavigationBar: View {
     var items: NavigationBarItems
     var back: NavigationBack?
     var search: NavigationSearchField?
-    /// How far an inline title still is from where it rests, as its level is pushed or popped
-    /// (NavigationBarTransit); the bar's width.
-    var titleAway: CGFloat = 0
-    var width: CGFloat = 0
+    /// What moves its level, which an inline title comes and goes with (NavigationBarTransit); the bar's width.
+    var motion: NavigationBarMotion
+    var width: CGFloat
 
     static let barHeight: CGFloat = 44
     /// The drawer under the bar that holds a search field (the oracle, capture 50331892333:
@@ -663,15 +708,20 @@ private struct NavigationBar: View {
                     .padding(.leading, Self.margin)
                     .padding(.top, Self.barHeight + Self.largeTitleTop)
                     .accessibilityAddTraits(.isHeader)
-            } else if let title {
-                title
-                    .font(.headline)
-                    .lineLimit(1)
-                    .modifier(NavigationInlineTitleArrival(away: titleAway, barWidth: width))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Self.barHeight)
-                    .accessibilityAddTraits(.isHeader)
             }
+            // Here from the bar's first frame, the title in it or not: a level says its title once its slide
+            // has begun, and a motion made then would begin where the slide ends.
+            ZStack {
+                if let title, !isLarge {
+                    title
+                        .font(.headline)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+            .modifier(NavigationInlineTitleArrival(motion: motion, barWidth: width))
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.barHeight)
             if !items.principal.isEmpty {
                 row(items.principal)
                     .frame(maxWidth: .infinity)
