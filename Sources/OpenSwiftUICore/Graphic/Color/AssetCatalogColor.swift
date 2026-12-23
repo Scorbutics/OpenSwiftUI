@@ -43,6 +43,8 @@ private struct AssetCatalogColor: ColorProvider {
 struct AssetColorEntry {
     var idiom: String
     var dark: Bool
+    /// For the light appearance by name, not the one without an appearance.
+    var light = false
     var other: Bool
     var colorSpace: String
     var components: [String: Double]
@@ -97,6 +99,7 @@ struct AssetColorSet {
             return AssetColorEntry(
                 idiom: item["idiom"] as? String ?? "universal",
                 dark: luminosity == "dark",
+                light: luminosity == "light",
                 other: contrast || (luminosity != nil && luminosity != "dark" && luminosity != "light"),
                 colorSpace: color["color-space"] as? String ?? "srgb",
                 components: components,
@@ -105,14 +108,15 @@ struct AssetColorSet {
         }
     }
 
-    /// The entry for the appearance: dark when asked and there is one, else the any/light one;
+    /// The entry for the appearance: the dark or the light one when there is one, else the one without an appearance;
     /// a universal entry before a device's.
     func entry(dark: Bool) -> AssetColorEntry? {
         let candidates = entries.filter { !$0.other }
         let rank: (AssetColorEntry) -> Int = { ["universal": 0, "iphone": 1, "ipad": 2][$0.idiom] ?? 3 }
         let pick: ([AssetColorEntry]) -> AssetColorEntry? = { $0.min { rank($0) < rank($1) } }
         if dark, let e = pick(candidates.filter(\.dark)) { return e }
-        return pick(candidates.filter { !$0.dark }) ?? pick(candidates)
+        if !dark, let e = pick(candidates.filter(\.light)) { return e }
+        return pick(candidates.filter { !$0.dark && !$0.light }) ?? pick(candidates)
     }
 }
 

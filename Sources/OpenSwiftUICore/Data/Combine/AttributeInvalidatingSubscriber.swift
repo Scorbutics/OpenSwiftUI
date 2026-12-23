@@ -43,7 +43,13 @@ class AttributeInvalidatingSubscriber<Upstream> where Upstream: Publisher {
         let style: GraphMutation.Style
         if !isMainThreadOrMainQueue() {
             Log.runtimeIssues("Publishing changes from background threads is not allowed; make sure to publish values from the main thread (via operators like receive(on:)) on model updates.")
+            #if !canImport(Darwin)
+            // The update lock excludes no other thread here: the graph is changed on the main one.
+            onMainThread { self.invalidateAttribute() }
+            return
+            #else
             style = .immediate
+            #endif
         } else if Update.threadIsUpdating, isLinkedOnOrAfter(.v4) {
             Log.runtimeIssues("Publishing changes from within view updates is not allowed, this will cause undefined behavior.")
             style = .deferred

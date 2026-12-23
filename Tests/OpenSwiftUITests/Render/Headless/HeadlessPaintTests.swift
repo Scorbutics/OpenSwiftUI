@@ -148,6 +148,25 @@ struct HeadlessPaintTests {
     }
 
     @Test
+    func anEllipseInAPathIsDrawnWhereThePathHasIt() throws {
+        let snapshot = render(
+            Path(ellipseIn: CGRect(x: 10, y: 4, width: 6, height: 6)).fill(Color.red).frame(width: 100, height: 40)
+        )
+        let fill = try #require(snapshot.items.first { $0.kind == .fill })
+        #expect(fill.outline == .ellipse)
+        #expect(fill.frame == [10, 4, 6, 6])
+    }
+
+    @Test
+    func aPlatformsSystemColorFollowsTheColorScheme() throws {
+        let gray = try #require(Color(platformSystemName: "systemGray5"))
+        let light = try #require(render(gray.frame(height: 10)).items.first { $0.kind == .fill }?.color)
+        let dark = try #require(render(gray.frame(height: 10).environment(\.colorScheme, .dark)).items.first { $0.kind == .fill }?.color)
+        #expect(light.red > 0.8 && dark.red < 0.3)
+        #expect(Color(platformSystemName: "noSuchColor") == nil)
+    }
+
+    @Test
     func aLinearGradientIsDescribedInTheSnapshotsCoordinates() throws {
         let snapshot = render(
             VStack(spacing: 0) {
@@ -349,6 +368,34 @@ struct HeadlessPaintTests {
         // The reader's ideal height is 10: 35.67 fits, laid out at 36 the reader takes the rest.
         #expect(layout(roundingUp: false).last?[3] == 10)
         #expect(abs((layout(roundingUp: true).last?[3] ?? 0) - 10.333333333333336) < 0.001)
+    }
+
+    /// A text turned, scaled or mirrored says how it is placed; one only moved does not.
+    @Test
+    func aTurnedTextSaysHowItIsPlaced() throws {
+        func placement(_ view: some View) -> _HeadlessSnapshot.Placement? {
+            _HeadlessRenderer(rootView: AnyView(view), width: 200, height: 100, scale: 1).render().items.first { $0.kind == .text }?.placement
+        }
+        #expect(placement(Text("Lab").offset(x: 5)) == nil)
+        let turned = try #require(placement(Text("Lab").rotationEffect(.degrees(180))))
+        #expect(abs(turned.matrix[0] + 1) < 1e-6 && abs(turned.matrix[3] + 1) < 1e-6)
+        let scaled = try #require(placement(Text("Lab").scaleEffect(2)))
+        #expect(scaled.matrix[0] == 2 && scaled.matrix[1] == 0)
+    }
+
+    /// A square rounded by half its side is a circle: every point of its outline is a radius from the middle.
+    @Test
+    func aSquareRoundedByHalfItsSideIsACircle() throws {
+        let view = Color(red: 1, green: 0, blue: 0).frame(width: 80, height: 80).clipShape(RoundedRectangle(cornerRadius: 40))
+        let items = _HeadlessRenderer(rootView: AnyView(view), width: 80, height: 80, scale: 1).render().items
+        let outlines: [String] = items.compactMap { item in item.clips?.first?.path ?? item.path }
+        let path: String = try #require(outlines.first)
+        let numbers = path.split { !"0123456789.-e".contains($0) }.compactMap { Double($0) }
+        let points = stride(from: 0, to: numbers.count - 1, by: 2).map { (numbers[$0] - 40, numbers[$0 + 1] - 40) }
+        #expect(points.count > 20)
+        // A curve's ends are on the circle, its control points out of it by at most √(1 + 0.2767²).
+        let distances = points.map { ($0.0 * $0.0 + $0.1 * $0.1).squareRoot() }
+        #expect(distances.allSatisfy { $0 > 39.99 && $0 < 41.51 })
     }
 }
 // MARK: - UIKit's system colours

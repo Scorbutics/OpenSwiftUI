@@ -22,6 +22,21 @@ struct PresentationContext {
     var isRegular: Bool
 }
 
+extension View {
+    /// What a presentation tells its content: that it is presented, and how to dismiss itself, through
+    /// `dismiss` and the older `presentationMode` alike.
+    func presented(_ dismiss: DismissAction) -> some View {
+        transformEnvironment(\.self) { environment in
+            environment.dismiss = dismiss
+            environment.isPresented = true
+            environment.presentationMode = Binding(
+                get: { PresentationMode(isPresented: true) },
+                set: { mode in if !mode.isPresented { MainActor.assumeIsolated { dismiss() } } }
+            )
+        }
+    }
+}
+
 /// Presents a layer over the window while `isPresented` is true.
 struct PresentationModifier: ViewModifier {
     var kind: PresentedLayer.Kind
@@ -48,14 +63,6 @@ struct PresentationModifier: ViewModifier {
         let isRegular = sizeClass == .regular
         let context = PresentationContext(dismiss: dismiss, anchor: anchor, isRegular: isRegular)
         let shown = isRegular ? regularKind ?? kind : kind
-        let presented = isPresented.wrappedValue
-            ? layer(context).map {
-                PresentedLayer(
-                    id: id, kind: shown, version: PresentationCounters.nextVersion(), view: $0, anchor: anchor,
-                    dimming: shown == .actionSheet ? AnyView(ActionSheetDimming(dismiss: dismiss)) : nil
-                )
-            }
-            : nil
         content
             .background {
                 // Only what a popover points at is followed: a sheet's or an alert's presenter
@@ -66,12 +73,52 @@ struct PresentationModifier: ViewModifier {
                     }
                 }
             }
-            .transformPreference(PresentedLayersKey.self) { layers in
-                if let presented { layers.append(presented) }
+            .background {
+                if binding.wrappedValue, let view = layer(context) {
+                    PresentedLayerSource(
+                        id: id, kind: shown, view: view, anchor: anchor,
+                        dimming: shown == .actionSheet ? AnyView(ActionSheetDimming(dismiss: dismiss)) : nil
+                    )
+                }
             }
             .onChange(of: isPresented.wrappedValue) { wasPresented, isPresented in
                 if wasPresented, !isPresented { onDismiss?() }
             }
+    }
+}
+
+/// Hands a layer to the root, in the environment of the view that presents it: what is presented inherits
+/// it, its environment objects among it, as documented for a sheet.
+private struct PresentedLayerSource: View {
+    var id: Int
+    var kind: PresentedLayer.Kind
+    var view: AnyView
+    var anchor: CGRect
+    var dimming: AnyView?
+
+    @Environment(\.self)
+    private var environment
+
+    var body: some View {
+        let inherited = inherited
+        Color.clear.preference(key: PresentedLayersKey.self, value: [
+            PresentedLayer(
+                id: id, kind: kind, version: PresentationCounters.nextVersion(),
+                view: AnyView(view.transformEnvironment(\.self) { $0 = inherited }), anchor: anchor,
+                dimming: dimming
+            ),
+        ])
+    }
+
+    /// Without what is said only of where the presenter is: in a row, in a menu, in a stack.
+    private var inherited: EnvironmentValues {
+        var environment = environment
+        environment.isInListRow = false
+        environment.openMenu = nil
+        environment.navigationPush = nil
+        environment.editMode = nil
+        environment.afterButtonAction = nil
+        return environment
     }
 }
 
@@ -151,14 +198,14 @@ struct SheetLayer<Content: View>: View {
             Color.clear
                 .contentShape(Rectangle())
             content
-                .environment(\.dismiss, dismiss)
-                .environment(\.isPresented, true)
+                .presented(dismiss)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .frame(width: PresentedLayer.formSheetSize.width, height: PresentedLayer.formSheetSize.height)
                 .background(.background)
                 .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
+                .modifier(SwipedAway(dismiss: dismiss))
         }
         .ignoresSafeArea()
     }
@@ -174,15 +221,33 @@ struct SheetLayer<Content: View>: View {
                     .fill(.background)
                     .ignoresSafeArea(edges: .bottom)
                 content
-                    .environment(\.dismiss, dismiss)
-                    .environment(\.isPresented, true)
+                    .presented(dismiss)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .clipShape(SheetTopCorners(radius: Self.cornerRadius))
             .padding(.top, PresentedLayer.sheetTopGap)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
+            .modifier(SwipedAway(dismiss: dismiss))
         }
+    }
+}
+
+/// A sheet pulled down goes, unless its content disables that. WIP: it does not follow the finger, and how
+/// far is far enough is not measured.
+private struct SwipedAway: ViewModifier {
+    var dismiss: DismissAction
+
+    @State private var isDisabled = false
+
+    static var distance: CGFloat { 300 }
+
+    func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(InteractiveDismissDisabledKey.self) { isDisabled = $0 }
+            .gesture(DragGesture().onEnded { drag in
+                if !isDisabled, drag.translation.height > Self.distance { dismiss() }
+            })
     }
 }
 
@@ -213,8 +278,7 @@ struct CoverLayer<Content: View>: View {
                 .fill(.background)
                 .ignoresSafeArea()
             content
-                .environment(\.dismiss, dismiss)
-                .environment(\.isPresented, true)
+                .presented(dismiss)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .accessibilityElement(children: .contain)
@@ -255,8 +319,7 @@ struct PopoverLayer<Content: View>: View {
                     .alignmentGuide(.top) { _ in -tip.y }
                     .accessibilityHidden(true)
                 content
-                    .environment(\.dismiss, dismiss)
-                    .environment(\.isPresented, true)
+                    .presented(dismiss)
                     .fixedSize()
                     .background(.background)
                     .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
@@ -551,6 +614,8 @@ private struct AlertButtons: View {
                         AlertHairline(axis: .vertical)
                         buttons[1]
                     }
+                    // The line between them is as tall as they are, not as the window.
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 VStack(spacing: 0) {
@@ -621,7 +686,7 @@ extension Alert {
 }
 
 /// An `Alert`'s buttons, as an alert's actions.
-private struct AlertLegacyButtons: View {
+struct AlertLegacyButtons: View {
     var buttons: [Alert.Button]
 
     var body: some View {

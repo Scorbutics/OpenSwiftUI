@@ -120,7 +120,7 @@ extension View {
 
     /// Presents an action sheet when a given condition is true.
     nonisolated public func actionSheet(isPresented: Binding<Bool>, content: () -> ActionSheet) -> some View {
-        self
+        actionSheet(content(), isPresented: isPresented)
     }
 
     /// Presents an action sheet using the given item as a data source.
@@ -128,7 +128,16 @@ extension View {
         item: Binding<T?>,
         content: (T) -> ActionSheet
     ) -> some View where T: Identifiable {
-        self
+        actionSheet(item.wrappedValue.map(content), isPresented: presentedBinding(item))
+    }
+
+    /// The older spelling of a confirmation dialog whose title is shown.
+    nonisolated private func actionSheet(_ sheet: ActionSheet?, isPresented: Binding<Bool>) -> some View {
+        dialog(
+            title: sheet?.title ?? Text(verbatim: ""), titleVisibility: .visible, isPresented: isPresented,
+            actions: sheet.map { AnyView(AlertLegacyButtons(buttons: $0.buttons)) },
+            message: sheet?.message.map { AnyView($0) }
+        )
     }
 }
 

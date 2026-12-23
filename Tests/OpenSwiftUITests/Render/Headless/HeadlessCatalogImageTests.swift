@@ -36,6 +36,26 @@ private enum Catalog {
         {"images":[{"filename":"pin.png","idiom":"universal","scale":"2x"}],
          "properties":{"template-rendering-intent":"template"},"info":{"version":1,"author":"xcode"}}
         """, files: ["pin.png": png(40, 40)])
+        set("catalog_chart", """
+        {"images":[{"filename":"chart.svg","idiom":"universal","scale":"1x"},{"idiom":"universal","scale":"3x"}],"info":{"version":1,"author":"xcode"}}
+        """, files: ["chart.svg": Data("<svg stroke-width=\"9\" width=\"24\" height=\"18px\" viewBox=\"0 0 48 36\"><path d=\"M0 0H48V36Z\"/></svg>".utf8)])
+        let symbol = root.appendingPathComponent("Pets/catalog.crate.symbolset")
+        try! FileManager.default.createDirectory(at: symbol, withIntermediateDirectories: true)
+        try! """
+        <svg version="1.1" width="3300" height="2200"><g id="Guides">
+          <line id="left-margin-Regular-S" x1="1400" x2="1400" y1="600" y2="720"/>
+          <line id="right-margin-Regular-S" x1="1500" x2="1500" y1="600" y2="720"/></g>
+         <g id="Symbols"><g id="Regular-S" transform="matrix(1 0 0 1 1400 696)">
+          <path d="M10-60L90-60L90 20L10 20ZM30-40L70-40L70 0L30 0Z"/></g></g></svg>
+        """.write(to: symbol.appendingPathComponent("crate.svg"), atomically: true, encoding: .utf8)
+        // As Xcode writes "Any, Light, Dark": three entries, white, black and red.
+        let color = root.appendingPathComponent("Pets/catalog_ink.colorset")
+        try! FileManager.default.createDirectory(at: color, withIntermediateDirectories: true)
+        let entries = [("", 1, 1), ("light", 0, 0), ("dark", 1, 0)].map { name, red, other in
+            let appearance = name.isEmpty ? "" : "\"appearances\":[{\"appearance\":\"luminosity\",\"value\":\"\(name)\"}],"
+            return "{\(appearance)\"idiom\":\"universal\",\"color\":{\"color-space\":\"srgb\",\"components\":{\"red\":\"\(red).000\",\"green\":\"\(other).000\",\"blue\":\"\(other).000\",\"alpha\":\"1.000\"}}}"
+        }
+        try! "{\"colors\":[\(entries.joined(separator: ","))]}".write(to: color.appendingPathComponent("Contents.json"), atomically: true, encoding: .utf8)
         setenv("OPENSWIFTUI_ASSET_CATALOGS", root.path, 1)
         return root
     }()
@@ -50,6 +70,16 @@ struct HeadlessCatalogImageTests {
         return _HeadlessRenderer(rootView: AnyView(view), width: 200, scale: scale).render().items.filter { $0.kind == .image }
     }
 
+    /// An app's own symbol is as large as its type says: at 100 points, small, its drawing is the template's own size.
+    @Test
+    func anAppsOwnSymbolIsDrawnFromItsTemplate() throws {
+        _ = Catalog.root
+        let view = Image("catalog.crate").font(.system(size: 100)).imageScale(.small)
+        let image = try #require(_HeadlessRenderer(rootView: AnyView(view), width: 200, scale: 1).render().items.first { $0.symbol == "catalog.crate" })
+        #expect(image.frame[2] == 80)
+        #expect(image.frame[3] == 80)
+    }
+
     @Test
     func aCatalogImageIsTheSizeOfItsFileAtTheDisplaysScale() throws {
         let three = try #require(images(Image("catalog_dog")).first)
@@ -59,6 +89,12 @@ struct HeadlessCatalogImageTests {
         let one = try #require(images(Image("catalog_dog"), scale: 1).first)
         #expect(one.frame[2] == 30 && one.frame[3] == 20)
         #expect(one.image?.hasSuffix("dog@2x.png") == true)
+    }
+
+    @Test
+    func aResourceIsItsCatalogsAsset() throws {
+        let item = try #require(images(Image(ImageResource(name: "catalog_dog", bundle: .main))).first)
+        #expect(item.frame[2] == 30 && item.image?.hasSuffix("dog@3x.png") == true)
     }
 
     @Test
@@ -83,6 +119,26 @@ struct HeadlessCatalogImageTests {
         #expect(item.color != nil)
         let original = try #require(images(Image("catalog_pin").renderingMode(.original)).first)
         #expect(original.color == nil)
+    }
+
+    @Test
+    func anSVGIsTheSizeItsRootSays() throws {
+        let item = try #require(images(Image("catalog_chart")).first)
+        #expect(item.frame[2] == 24 && item.frame[3] == 18)
+        #expect(item.image?.hasSuffix("chart.svg") == true)
+    }
+
+    @Test
+    func aColorsLightAppearanceIsDrawnBeforeTheOneWithoutAny() throws {
+        _ = Catalog.root
+        func ink(_ scheme: ColorScheme) throws -> [Double] {
+            var environment = EnvironmentValues()
+            environment.colorScheme = scheme
+            let c = Color("catalog_ink").resolve(in: environment)
+            return [Double(c.red), Double(c.green)]
+        }
+        #expect(try ink(.light) == [0, 0])
+        #expect(try ink(.dark) == [1, 0])
     }
 
     @Test

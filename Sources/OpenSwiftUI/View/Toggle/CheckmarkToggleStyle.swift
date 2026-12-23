@@ -14,12 +14,17 @@ struct CheckmarkToggleStyle: ToggleStyle {
     @Environment(\.isEnabled)
     private var isEnabled: Bool
 
-    #if os(iOS) || os(visionOS)
+    #if os(iOS) || os(visionOS) || !canImport(Darwin)
     @Environment(\.sizeCategory)
     private var sizeCategory: ContentSizeCategory
 
     @Environment(\.listRowInsets)
     private var listRowInsets: EdgeInsets
+
+    #if !canImport(Darwin)
+    @Environment(\.openMenu)
+    private var openMenu
+    #endif
 
     @ScaledMetric
     private var checkmarkWidth: CGFloat = 24
@@ -33,12 +38,25 @@ struct CheckmarkToggleStyle: ToggleStyle {
             Toggle(configuration).toggleStyle(.checkbox)
             #elseif os(iOS) || os(visionOS)
             defaultContent(configuration: configuration)
+            #elseif !canImport(Darwin)
+            headlessContent(configuration: configuration)
             #else
             _openSwiftUIPlatformUnimplementedFailure()
             #endif
         }
         .buttonStyle(.automatic)
     }
+
+    #if !canImport(Darwin)
+    @ViewBuilder
+    private func headlessContent(configuration: Configuration) -> some View {
+        if openMenu != nil {
+            MenuToggleStyle().makeBody(configuration: configuration)
+        } else {
+            defaultContent(configuration: configuration)
+        }
+    }
+    #endif
 
     private func menuContent(configuration: Configuration) -> some View {
         Button {
@@ -48,7 +66,7 @@ struct CheckmarkToggleStyle: ToggleStyle {
         }
     }
 
-    #if os(iOS) || os(visionOS)
+    #if os(iOS) || os(visionOS) || !canImport(Darwin)
     private func defaultContent(configuration: Configuration) -> some View {
         Button {
             configuration.isOn.toggle()
@@ -60,7 +78,11 @@ struct CheckmarkToggleStyle: ToggleStyle {
                     .layoutPriority(-1)
                 Image(systemName: "checkmark")
                     .imageScale(sizeCategory >= .accessibilityExtraLarge ? .small : .medium)
+                    #if canImport(Darwin)
                     .font(.system(.emphasizedBody))
+                    #else
+                    .font(.body.weight(.semibold))
+                    #endif
                     .foregroundColor(.accentColor)
                     .frame(width: adjustedCheckmarkWidth)
                     .modifier(
@@ -87,7 +109,7 @@ struct CheckmarkToggleStyle: ToggleStyle {
     #endif
 }
 
-#if os(iOS) || os(visionOS)
+#if os(iOS) || os(visionOS) || !canImport(Darwin)
 // MARK: - CheckmarkAnimationPredicate
 
 private struct CheckmarkAnimationPredicate: ViewInputPredicate {

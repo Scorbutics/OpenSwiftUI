@@ -102,6 +102,14 @@ extension DefaultButtonStyle: Sendable {}
 // MARK: - PlatformFallbackButtonStyle
 
 struct PlatformFallbackButtonStyle: PrimitiveButtonStyle {
+    #if !canImport(Darwin)
+    @Environment(\.isInListRow)
+    private var isInListRow
+
+    @Environment(\.listStyleKind)
+    private var listStyle
+    #endif
+
     func makeBody(configuration: Configuration) -> some View {
         #if canImport(Darwin)
         Button(configuration)
@@ -123,8 +131,16 @@ struct PlatformFallbackButtonStyle: PrimitiveButtonStyle {
             .buttonStyle(ConditionallyBorderedStyle())
             #endif
         #else
-        Button(configuration)
-            .buttonStyle(BorderlessButtonStyle())
+        if isInListRow, listStyle.hasPlainButtons {
+            // In a plain, inset or sidebar list's row, the text's colour (motu's ListStyleProbe, capture
+            // 51113133664); in a grouped one, the accent's.
+            Button(configuration)
+                .buttonStyle(BorderlessButtonStyle())
+                .tint(.primary)
+        } else {
+            Button(configuration)
+                .buttonStyle(BorderlessButtonStyle())
+        }
         #endif
     }
 }

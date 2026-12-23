@@ -93,6 +93,8 @@ struct ScrollConfiguration {
     var contentBackground = Visibility.automatic
     var clipDisabled = false
     var defaultAnchor: UnitPoint?
+    var targetBehavior: (any ScrollTargetBehavior)?
+    var contentMargins = EdgeInsets()
 }
 
 private struct ScrollConfigurationKey: EnvironmentKey {
@@ -193,6 +195,18 @@ extension View {
     nonisolated public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View {
         transformEnvironment(\.scrollConfiguration) { $0.defaultAnchor = anchor }
     }
+
+    /// Associates an anchor to control the position of a scroll view in a particular circumstance. Only the
+    /// first offset is placed by it: the content's size changes, and a smaller content's place, are not.
+    nonisolated public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: ScrollAnchorRole) -> some View {
+        transformEnvironment(\.scrollConfiguration) { if role == .initialOffset { $0.defaultAnchor = anchor } }
+    }
+
+    /// Associates a binding to be updated when a scroll view within this view scrolls: kept by no one, the
+    /// scroll view neither moves to the view the binding names nor tells it which one shows.
+    nonisolated public func scrollPosition(id: Binding<(some Hashable)?>, anchor: UnitPoint? = nil) -> some View {
+        self
+    }
 }
 
 @available(OpenSwiftUI_v3_0, *)
@@ -201,4 +215,21 @@ extension View {
     nonisolated public func refreshable(action: @escaping @Sendable () async -> Void) -> some View {
         environment(\.refresh, RefreshAction(action: action))
     }
+}
+
+/// A type defining the role of a scroll anchor.
+@available(OpenSwiftUI_v6_0, *)
+public struct ScrollAnchorRole: Hashable, Sendable {
+    private enum Role { case initialOffset, sizeChanges, alignment }
+
+    private let role: Role
+
+    /// The anchor that applies to the initial offset of the scroll view.
+    public static var initialOffset: ScrollAnchorRole { .init(role: .initialOffset) }
+
+    /// The anchor that applies when the content or container size changes.
+    public static var sizeChanges: ScrollAnchorRole { .init(role: .sizeChanges) }
+
+    /// The anchor that applies to content smaller than the scroll view.
+    public static var alignment: ScrollAnchorRole { .init(role: .alignment) }
 }

@@ -45,6 +45,27 @@ private struct SheetContent: View {
 }
 
 // The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
+private struct MenuOverSheet: View {
+    var inBar: Bool
+    @State private var isShown = false
+
+    private var menu: some View {
+        Menu("More") { Button("Settings") { isShown = true } }
+    }
+
+    var body: some View {
+        TabView {
+            NavigationStack {
+                VStack { if !inBar { menu } }
+                    .toolbar { ToolbarItem(placement: .automatic) { if inBar { menu } } }
+            }
+            .tabItem { Text("Tab") }
+        }
+        .sheet(isPresented: $isShown) { Text("Sheet") }
+        .environment(\.horizontalSizeClass, .compact)
+    }
+}
+
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
 struct HeadlessPresentationTests {
@@ -254,6 +275,21 @@ struct HeadlessPresentationTests {
         let snapshot = r.render()
         #expect(snapshot.items.contains { $0.text == "Root" })
         #expect(!snapshot.items.contains { $0.text == "Sheet" })
+    }
+
+    /// A menu whose action presents a sheet closes, wherever it was opened from.
+    @Test(arguments: [false, true])
+    func aMenuThatPresentsASheetCloses(inBar: Bool) throws {
+        let r = _HeadlessRenderer(rootView: AnyView(MenuOverSheet(inBar: inBar)), width: 402, height: 874, scale: 1)
+        r.enableAccessibility()
+        for name in ["More", "Settings"] {
+            for _ in 0 ..< 20 { _ = r.renderFrame(after: 0.05) }
+            let button = try #require(r.accessibilityNodes().first { $0.label == name }?.id)
+            #expect(r.performAccessibilityAction(on: button))
+        }
+        for _ in 0 ..< 40 { _ = r.renderFrame(after: 0.05) }
+        let texts = r.render().items.compactMap(\.text)
+        #expect(texts.contains("Sheet") && !texts.contains("Settings"))
     }
 }
 #endif

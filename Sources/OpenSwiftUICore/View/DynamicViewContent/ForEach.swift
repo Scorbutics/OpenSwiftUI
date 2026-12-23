@@ -1616,6 +1616,16 @@ extension ForEach where ID == Data.Element.ID, Content: View, Data.Element: Iden
 }
 
 @available(OpenSwiftUI_v1_0, *)
+extension ForEach {
+    /// A ForEach of content that is not a view (a chart's marks, a map's), which its own framework's
+    /// builder makes and reads through ``data`` and ``content``.
+    @_documentation(visibility: private)
+    public init(_data data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) {
+        self.init(data, idGenerator: .keyPath(id), content: content)
+    }
+}
+
+@available(OpenSwiftUI_v1_0, *)
 extension ForEach where Content: View {
 
     /// Creates an instance that uniquely identifies and creates views across

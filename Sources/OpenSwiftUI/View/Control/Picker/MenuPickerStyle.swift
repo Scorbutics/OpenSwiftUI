@@ -113,6 +113,8 @@ extension MenuPickerStyle {
     struct Body<SelectionValue>: Rule where SelectionValue: Hashable {
         @Attribute var configuration: PickerStyleConfiguration<SelectionValue>
         var isBordered: Bool
+        /// Whether the picker's place chose this style rather than the app.
+        var isAutomatic = false
 
         var value: some View {
             StaticIf(in: .menu) {
@@ -184,7 +186,7 @@ extension MenuPickerStyle {
         private var popUpButton: some View {
             Group {
                 GroupElementsOfContent(subviews: content) { children in
-                    PopUpButton(children: children, configuration: configuration)
+                    PopUpButton(children: children, configuration: configuration, isAutomatic: isAutomatic)
                 }
             }
         }
@@ -220,36 +222,105 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
     var configuration: PickerStyleConfiguration<SelectionValue>
     #if os(macOS)
     var menuButtonStyle: AppKitMenuConfiguration.Style
+    #else
+    var isAutomatic = false
     #endif
 
     #if os(macOS) || canImport(Darwin)
     var body: some View { EmptyView() }
     #else
+    @State
+    private var isPresented = false
+
+    @Environment(\.openMenu)
+    private var openMenu
+
+    @Environment(\.isInListRow)
+    private var isInListRow
+
+    private var selected: Subview? {
+        children.first { child in
+            configuration.multiSelection.contains { child.base.traits.tag(for: SelectionValue.self) == $0.wrappedValue }
+        }
+    }
+
+    var body: some View {
+        if openMenu != nil {
+            // In a menu, a menu of its options.
+            HeadlessMenu(
+                label: configuration.label,
+                content: PickerContentView(selection: configuration.multiSelection, items: children),
+                primaryAction: nil
+            )
+        } else {
+            control
+        }
+    }
+
+    /// In a list's row, the picker is the row: its label, then the selected option at the end, secondary
+    /// where the list chose the style and in the accent colour where the app asked for a menu (iOS as
+    /// commonly documented; not measured against the oracle). Else the button alone.
+    @ViewBuilder
+    private var control: some View {
+        if isInListRow {
+            LabeledContent {
+                option.foregroundStyle(isAutomatic ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+            } label: {
+                configuration.label
+            }
+            .modifier(OpensOptions(isPresented: $isPresented, options: options))
+        } else {
+            button.modifier(OpensOptions(isPresented: $isPresented, options: options))
+        }
+    }
+
+    private var options: some View {
+        PickerContentView(selection: configuration.multiSelection, items: children)
+    }
+
+    private var option: some View {
+        HStack(spacing: 4) {
+            if let selected { selected }
+            Image(systemName: "chevron.up.chevron.down")
+                .imageScale(.small)
+                .accessibilityHidden(true)
+        }
+    }
+
     /// The phone's menu button at rest, as the oracle measures it: the selected option in the
     /// accent colour, then the up-and-down chevrons (small) 4 pt after it, inset 12 pt across and 7 pt
     /// down. It is one button element, read as the picker's label then the selected option.
-    var body: some View {
-        let index = configuration.selectedBoundIndices(children: children).first?.wrappedValue
+    private var button: some View {
         ZStack {
             configuration.label
                 .fixedSize()
                 .frame(width: 0, height: 0)
                 .opacity(0)
-            HStack(spacing: 4) {
-                if let index, children.indices.contains(index) {
-                    children[index]
-                }
-                Image(systemName: "chevron.up.chevron.down")
-                    .imageScale(.small)
-                    .accessibilityHidden(true)
-            }
+            option
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .foregroundStyle(.tint)
-        .contentShape(.accessibility, Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
     }
     #endif
 }
+
+#if !os(macOS) && !canImport(Darwin)
+/// One button element that opens the menu of a picker's options.
+private struct OpensOptions<Options: View>: ViewModifier {
+    @Binding
+    var isPresented: Bool
+    var options: Options
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(.accessibility, Rectangle())
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .contentShape(Rectangle())
+            .onTapGesture { isPresented = true }
+            .accessibilityAction { isPresented = true }
+            .opensMenu(isPresented: $isPresented) { options }
+    }
+}
+#endif

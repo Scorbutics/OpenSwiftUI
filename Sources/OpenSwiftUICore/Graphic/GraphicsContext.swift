@@ -2507,9 +2507,15 @@ public struct GraphicsContext {
     ///   environment, taking into account environment values like the
     ///   display resolution and current color scheme.
     public func resolve(_ text: Text) -> ResolvedText {
+        #if canImport(Darwin)
+        let options: Text.ResolveOptions = [.foregroundKeyColor]
+        #else
+        // Off Darwin the text is recorded with its colours, not a key colour replaced when it is drawn.
+        let options: Text.ResolveOptions = []
+        #endif
         let (attributedString, properties) = text.resolveAttributedStringAndProperties(
             in: environment,
-            options: [.foregroundKeyColor]
+            options: options
         )
         let resolved = ResolvedStyledText.styledText(
             storage: attributedString,
@@ -2556,6 +2562,9 @@ public struct GraphicsContext {
     ///     method performs the resolution automatically.
     ///   - rect: The rectangle in the current user space to draw the text in.
     public func draw(_ text: ResolvedText, in rect: CGRect) {
+        #if !canImport(Darwin)
+        recordHeadless(text, in: rect)
+        #endif
         if !text.resolved.features.contains(.keyColor) {
             draw(text.resolved, in: rect)
         } else if let shading = text.shading.resolve(in: storage, levels: 1) {
@@ -2998,6 +3007,9 @@ extension GraphicsContext {
         style: FillStyle = FillStyle(),
         shading: Shading? = nil
     ) {
+        #if !canImport(Darwin)
+        recordHeadless(.image(image), in: rect)
+        #endif
         switch image.contents {
         case .vectorGlyph, .vectorLayer:
             if (image.resizingInfo == nil || image.resizingInfo == .resizable),
@@ -4408,26 +4420,101 @@ extension GraphicsContext {
         guard !bounds.isNull, !bounds.isInfinite else { return }
         // The shape is framed by its bounds, its path in the frame's coordinates (a rectangle or an
         // ellipse is drawn as its frame); a clip around it is in the list's.
-        let frame = CGRect(x: 0, y: 0, width: max(0, bounds.maxX), height: max(0, bounds.maxY))
+        appendHeadless(headlessItem(
+            .shape(shape.offsetBy(dx: -bounds.minX, dy: -bounds.minY), paint(bounds), fillStyle),
+            frame: bounds
+        ), bounds: bounds)
+    }
+
+    private func headlessItem(_ value: DisplayList.Content.Value, frame: CGRect) -> DisplayList.Item {
         let version = DisplayList.Version(forUpdate: ())
-        var item = DisplayList.Item(
-            .content(DisplayList.Content(
-                .shape(shape.offsetBy(dx: -bounds.minX, dy: -bounds.minY), paint(bounds), fillStyle),
-                seed: .init(version)
-            )),
-            frame: bounds,
+        return DisplayList.Item(
+            .content(DisplayList.Content(value, seed: .init(version))),
+            frame: frame,
             identity: .init(),
             version: version
         )
+    }
+
+    /// An item in the list's coordinates, under the context's clips.
+    private func appendHeadless(_ item: DisplayList.Item, bounds: CGRect) {
+        let frame = CGRect(x: 0, y: 0, width: max(0, bounds.maxX), height: max(0, bounds.maxY))
+        var item = item
         for clip in storage.headlessClips.reversed() {
             item = DisplayList.Item(
                 .effect(.clip(clip.path, clip.style), DisplayList(item)),
                 frame: frame,
                 identity: .init(),
-                version: version
+                version: item.version
             )
         }
         HeadlessCanvasRecording.append(item, to: storage.shared.list)
+    }
+
+    /// A text or an image, which is not made of paths: set in its rectangle, then taken where the
+    /// context's transform puts it, at the context's opacity.
+    fileprivate func recordHeadless(_ value: DisplayList.Content.Value, in rect: CGRect) {
+        let ctm = storage.headlessCTM
+        let moves = ctm.a == 1 && ctm.b == 0 && ctm.c == 0 && ctm.d == 1
+        var item = headlessItem(value, frame: moves ? rect.applying(ctm) : rect)
+        func wrap(_ effect: DisplayList.Effect) {
+            item = DisplayList.Item(
+                .effect(effect, DisplayList(item)),
+                frame: CGRect(origin: .zero, size: CGSize(width: rect.maxX, height: rect.maxY)),
+                identity: .init(),
+                version: item.version
+            )
+        }
+        if !moves { wrap(.transform(.affine(ctm))) }
+        if storage.opacity != 1 { wrap(.opacity(storage.opacity)) }
+        appendHeadless(item, bounds: rect.applying(ctm))
+    }
+
+    fileprivate func recordHeadless(_ text: ResolvedText, in rect: CGRect) {
+        var resolved = text.resolved
+        // A shading given to the text is the colour of all of it.
+        let color: Color.Resolved? = switch text.shading.storage {
+        case let .color(color): color.resolve(in: storage.effectiveEnvironment)
+        case let .resolved(.color(color)): color
+        default: nil
+        }
+        if let color, let string = resolved.storage {
+            let colored = NSMutableAttributedString(attributedString: string)
+            colored.addAttribute(.kitForegroundColor, value: color.kitColor, range: NSRange(location: 0, length: string.length))
+            resolved = ResolvedStyledText.styledText(
+                storage: colored,
+                layoutProperties: resolved.layoutProperties,
+                isCollapsible: false,
+                features: resolved.features,
+                styles: resolved.styles
+            )
+        }
+        recordHeadless(.text(StyledTextContentView(text: resolved), rect.size), in: rect)
+    }
+}
+
+// MARK: - Text measured outside a view
+
+/// How a text is set by the headless renderer's fonts, for what measures text itself (UIKit's strings).
+@_spi(Headless)
+public enum _HeadlessText {
+    /// The size of `text` in `proposal`, wrapped at its width.
+    public static func size(of text: Text, in proposal: CGSize) -> CGSize {
+        let (string, properties) = text.resolveAttributedStringAndProperties(in: EnvironmentValues(), options: [])
+        return ResolvedStyledText.styledText(
+            storage: string,
+            environment: EnvironmentValues(),
+            isCollapsible: false,
+            features: properties.features,
+            styles: properties.styles,
+            writingMode: nil
+        ).size(in: proposal, context: GraphicsContext.Storage.Shared._textDrawingContext)
+    }
+
+    /// A font's measures at its size, in points.
+    public static func metrics(of font: Font) -> (ascent: CGFloat, descent: CGFloat, leading: CGFloat, capHeight: CGFloat) {
+        let font = font.platformFont(in: EnvironmentValues(), modifiers: [])
+        return (font.ascent, font.descent, font.leading, font.capHeight)
     }
 }
 #endif

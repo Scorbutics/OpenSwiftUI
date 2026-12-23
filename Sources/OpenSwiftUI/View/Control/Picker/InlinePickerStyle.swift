@@ -73,6 +73,18 @@ public struct InlinePickerStyle: PickerStyle {
                 .pickerStyle(SegmentedPickerStyle(), in: .toolbar)
                 .pickerStyle(SectionPickerStyle(), if: ShouldUseListSectionInlinePickerStyle.self)
                 .pickerStyle(WheelPickerStyle())
+            #elseif !canImport(Darwin)
+            // The headless list is a view of its own, with no style context: its rows know they are rows; nor is an open menu.
+            InListRowReader { isInListRow in
+                if isInListRow {
+                    ResolvedPicker(configuration: base.configuration)
+                        .pickerStyle(SectionPickerStyle())
+                } else {
+                    ResolvedPicker(configuration: base.configuration)
+                        .pickerStyle(SectionPickerStyle(), in: .menu)
+                        .pickerStyle(WheelPickerStyle())
+                }
+            }
             #else
             _openSwiftUIPlatformUnimplementedFailure()
             #endif
@@ -95,6 +107,25 @@ private struct ShouldUseListSectionInlinePickerStyle: ViewInputPredicate {
         } else {
             return false
         }
+    }
+}
+#endif
+
+#if !canImport(Darwin)
+// MARK: - InListRowReader
+
+private struct InListRowReader<Content>: View where Content: View {
+    @Environment(\.isInListRow)
+    private var isInListRow
+
+    @Environment(\.openMenu)
+    private var openMenu
+
+    @ViewBuilder
+    var content: (Bool) -> Content
+
+    var body: some View {
+        content(isInListRow || openMenu != nil)
     }
 }
 #endif

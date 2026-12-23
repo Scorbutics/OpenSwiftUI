@@ -74,7 +74,43 @@ private struct Counting: View {
     }
 }
 
+/// Two views of one user default: one writes what the other shows.
+private struct Stored: View {
+    static let key = "HeadlessAppScreenTests.count"
+
+    struct Writes: View {
+        @AppStorage(Stored.key) var count = 0
+        var body: some View { Button("Add") { count += 1 } }
+    }
+
+    struct Reads: View {
+        @AppStorage(Stored.key) var count = 0
+        var body: some View { Text("Stored \(count)") }
+    }
+
+    var body: some View { VStack { Writes(); Reads() } }
+}
+
+private struct OwnBar: View {
+    @ObservedObject var route: Route
+
+    var body: some View {
+        TabView {
+            Text("Screen").toolbar(route.shown ? .visible : .hidden, for: .tabBar).tabItem { Text("One") }
+        }
+    }
+}
+
 // The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
+private struct Sheeted: View {
+    @State private var isShown = true
+    var disabled: Bool
+
+    var body: some View {
+        Text("Under").sheet(isPresented: $isShown) { Text("Sheet").interactiveDismissDisabled(disabled) }
+    }
+}
+
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
 struct HeadlessAppScreenTests {
@@ -172,6 +208,57 @@ struct HeadlessAppScreenTests {
         #expect(try row(.grouped) == 16)
     }
 
+    /// A list as wide as the oracle's screen (motu's ListStyleProbe, capture 51113133664): what it draws,
+    /// by its text, and its separators.
+    private func wideList<S: ListStyle>(_ style: S) -> (text: (String) -> CGRect?, lines: [CGRect], colour: (String) -> _HeadlessSnapshot.RGBA?) {
+        let list = List {
+            Section {
+                Text("One")
+                Button("Press") {}
+            } header: { Text("Head") } footer: { Text("Foot") }
+            Section { Text("Two") }
+        }.listStyle(style)
+        let renderer = _HeadlessRenderer(rootView: AnyView(list), width: 402, height: 874, scale: 3)
+        let items = renderer.render().items
+        func rect(_ i: _HeadlessSnapshot.Item) -> CGRect { CGRect(x: i.frame[0], y: i.frame[1], width: i.frame[2], height: i.frame[3]) }
+        return (
+            { text in items.first { $0.text?.lowercased() == text.lowercased() }.map(rect) },
+            items.filter { $0.kind == .fill && $0.frame[3] < 0.5 && $0.frame[3] > 0 }.map(rect),
+            { text in items.first { $0.text == text }?.glyphs?.first?.color }
+        )
+    }
+
+    @Test
+    func aWideListsMarginsAreTwentyPoints() throws {
+        #expect(try #require(wideList(.insetGrouped).text("One")).minX == 40)
+        #expect(try #require(wideList(.plain).text("One")).minX == 20)
+        #expect(try #require(wideList(.grouped).text("One")).minX == 20)
+    }
+
+    @Test
+    func aPlainListsFooterIsARowAndItsSeparatorsReachTheEdge() throws {
+        let list = wideList(.plain)
+        let press = try #require(list.text("Press")), foot = try #require(list.text("Foot")), two = try #require(list.text("Two"))
+        #expect(abs(foot.midY - press.midY - 44) < 0.5)
+        #expect(abs(two.midY - foot.midY - 44) < 0.5)
+        #expect(!list.lines.isEmpty && list.lines.allSatisfy { $0.minX == 20 && $0.maxX == 402 })
+    }
+
+    @Test
+    func aGroupedSectionIsClosedByFullWidthLines() {
+        let full = wideList(.grouped).lines.filter { $0.minX == 0 && $0.maxX == 402 }
+        #expect(full.count == 4)
+    }
+
+    @Test
+    func aListsButtonIsInTheAccentColourOnlyInGroupedLists() throws {
+        #expect(try #require(wideList(.insetGrouped).colour("Press")).blue > 0.9)
+        #expect(try #require(wideList(.grouped).colour("Press")).blue > 0.9)
+        for black in [wideList(.plain).colour("Press"), wideList(.inset).colour("Press"), wideList(.sidebar).colour("Press")] {
+            #expect(try #require(black).blue == 0)
+        }
+    }
+
     @Test
     func aListsBackgroundGoesOnUnderTheBar() throws {
         let items = renderer(NavigationStack { List { Text("Row") }.navigationTitle("Title") }).render().items
@@ -193,6 +280,30 @@ struct HeadlessAppScreenTests {
     }
 
     @Test
+    func aTabHidesTheTabBar() {
+        let route = Route(), r = renderer(OwnBar(route: route))
+        #expect(labels(r).contains("Screen") && !labels(r).contains("One"))
+        route.shown = true
+        _ = r.render()
+        #expect(labels(r).contains("One"))
+        // As an app says it for every tab bar (UITabBar.appearance().isHidden): a tab's own word goes first.
+        _HeadlessTabBar.isHiddenByDefault = { true }
+        defer { _HeadlessTabBar.isHiddenByDefault = { false } }
+        #expect(!labels(renderer(Tabs())).contains("One"))
+        #expect(labels(renderer(OwnBar(route: route))).contains("One"))
+    }
+
+    @Test
+    func aStoredValueUpdatesEveryViewThatReadsIt() {
+        UserDefaults.standard.removeObject(forKey: Stored.key)
+        defer { UserDefaults.standard.removeObject(forKey: Stored.key) }
+        let r = renderer(Stored())
+        #expect(labels(r).contains("Stored 0"))
+        press("Add", in: r)
+        #expect(labels(r).contains("Stored 1"))
+    }
+
+    @Test
     func aStackedTabItemIsDrawnAsALabel() throws {
         let items = renderer(Tabs()).render().items
         let one = try #require(items.first { $0.text == "One" }), two = try #require(items.first { $0.text == "Two" })
@@ -210,6 +321,25 @@ struct HeadlessAppScreenTests {
         let name = file.path.replacingOccurrences(of: "@2x.png", with: "")
         let image = try #require(renderer(Image(name, bundle: .main)).render().items.first { $0.kind == .image })
         #expect(image.frame[2] == 30 && image.frame[3] == 20)
+    }
+
+    /// A sheet pulled down goes, unless its content says it may not.
+    @Test(arguments: [false, true])
+    func aSheetPulledDownIsDismissed(disabled: Bool) {
+        let r = _HeadlessRenderer(rootView: AnyView(Sheeted(disabled: disabled)), width: 300, height: 700, scale: 1, touches: true)
+        _ = r.render()
+        for _ in 0 ..< 40 { _ = r.renderFrame(after: 0.05) }
+        #expect(r.render().items.contains { $0.text == "Sheet" })
+        var t = r.currentTime
+        r.touch(.began, id: 1, at: CGPoint(x: 150, y: 80), time: t)
+        for i in 1 ... 10 {
+            t += 0.05
+            _ = r.renderFrame(after: 0.05)
+            r.touch(.moved, id: 1, at: CGPoint(x: 150, y: 80 + 45 * CGFloat(i)), time: t)
+        }
+        r.touch(.ended, id: 1, at: CGPoint(x: 150, y: 530), time: t + 0.05)
+        for _ in 0 ..< 40 { _ = r.renderFrame(after: 0.05) }
+        #expect(r.render().items.contains { $0.text == "Sheet" } == disabled)
     }
 
     @Test

@@ -28,6 +28,18 @@ private struct Rows: View {
     }
 }
 
+/// Three pages the height of the window, or one row inset by content margins.
+private struct Pages: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(0 ..< 3) { i in Text("Row \(i)").frame(maxWidth: .infinity).frame(height: 500) }
+            }
+        }
+        .scrollTargetBehavior(.paging)
+    }
+}
+
 // The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
@@ -65,6 +77,35 @@ struct HeadlessScrollTests {
         _ = r.renderFrame(after: 0.016)
         r.touch(.ended, id: 1, at: CGPoint(x: 150, y: y + dy), time: t)
         _ = r.renderFrame(after: 0.016)
+    }
+
+    /// As documented, a paging scroll view comes to rest on a multiple of its own size.
+    @Test
+    func aPagingScrollViewRestsOnAPage() throws {
+        let r = _HeadlessRenderer(rootView: AnyView(Pages()), width: 300, height: 500, scale: 1, touches: true)
+        _ = r.render()
+        let first = try #require(top(of: 0, in: r))
+        // (The finger is on nothing drawn: the row's text is far above it.)
+        drag(r, from: 400, by: -100)
+        #expect(top(of: 0, in: r) != first)
+        for _ in 0 ..< 360 { _ = r.renderFrame(after: 0.016) }
+        #expect(top(of: 0, in: r) == first)
+        drag(r, from: 450, by: -300, step: 0.01, hold: false)
+        for _ in 0 ..< 360 { _ = r.renderFrame(after: 0.016) }
+        #expect(top(of: 1, in: r) == first)
+    }
+
+    @Test
+    func contentMarginsInsetWhatIsScrolled() throws {
+        func text(_ view: some View) throws -> [CGFloat] {
+            let r = _HeadlessRenderer(rootView: AnyView(view), width: 300, height: 500, scale: 1)
+            return try #require(r.render().items.first { $0.text == "Row" }).frame
+        }
+        let row = ScrollView { Text("Row").frame(maxWidth: .infinity, alignment: .leading) }
+        let plain = try text(row), inset = try text(row.contentMargins(20, for: .scrollContent))
+        #expect(inset[0] == plain[0] + 20 && inset[1] == plain[1] + 20)
+        // Margins for the indicators alone leave the content where it is.
+        #expect(try text(row.contentMargins(20, for: .scrollIndicators)) == plain)
     }
 
     @Test

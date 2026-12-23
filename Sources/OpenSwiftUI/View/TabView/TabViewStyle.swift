@@ -112,7 +112,17 @@ private struct TabViewIsPagedKey: EnvironmentKey {
     static var defaultValue: Bool { false }
 }
 
+private struct PageIndexDisplayModeKey: EnvironmentKey {
+    static var defaultValue: PageTabViewStyle.IndexDisplayMode { .automatic }
+}
+
 extension EnvironmentValues {
+    /// When a paged tab view shows its index.
+    var pageIndexDisplayMode: PageTabViewStyle.IndexDisplayMode {
+        get { self[PageIndexDisplayModeKey.self] }
+        set { self[PageIndexDisplayModeKey.self] = newValue }
+    }
+
     /// Whether the tab views below show their tabs as pages, with no tab bar.
     var tabViewIsPaged: Bool {
         get { self[TabViewIsPagedKey.self] }
@@ -125,5 +135,6 @@ extension View {
     /// Sets the style for the tab view within the current environment.
     nonisolated public func tabViewStyle<S>(_ style: S) -> some View where S: TabViewStyle {
         environment(\.tabViewIsPaged, S._isPaged)
+            .environment(\.pageIndexDisplayMode, (style as? PageTabViewStyle)?.indexDisplayMode ?? .automatic)
     }
 }

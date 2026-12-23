@@ -19,6 +19,8 @@ public struct SecureField<Label>: View where Label: View {
     var prompt: Text?
     var title: Text?
     var label: Label
+    /// Takes a new text, as typed.
+    var edit: ((String) -> Void)?
 
     init(text: String, prompt: Text?, title: Text?, label: Label) {
         self.text = text
@@ -47,6 +49,7 @@ public struct SecureField<Label>: View where Label: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text.isEmpty ? (title ?? prompt ?? Text(verbatim: "")) : Text(verbatim: bullets))
+        .headlessTextInput(submits: .text, edit)
     }
 }
 
@@ -58,12 +61,14 @@ extension SecureField where Label == Text {
     /// Creates a secure field with a prompt generated from a `Text`.
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?) {
         self.init(text: text.wrappedValue, prompt: prompt, title: Text(titleKey), label: Text(titleKey))
+        edit = { text.wrappedValue = $0 }
     }
 
     /// Creates a secure field with a prompt generated from a `Text`.
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, prompt: Text?) where S: StringProtocol {
         self.init(text: text.wrappedValue, prompt: prompt, title: Text(title), label: Text(title))
+        edit = { text.wrappedValue = $0 }
     }
 }
 
@@ -72,6 +77,7 @@ extension SecureField {
     /// Creates a secure field that binds to a string value.
     nonisolated public init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) {
         self.init(text: text.wrappedValue, prompt: prompt, title: nil, label: label())
+        edit = { text.wrappedValue = $0 }
     }
 }
 
@@ -80,22 +86,26 @@ extension SecureField where Label == Text {
     /// Creates a secure field with a text label generated from a localized title string.
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>) {
         self.init(text: text.wrappedValue, prompt: nil, title: Text(titleKey), label: Text(titleKey))
+        edit = { text.wrappedValue = $0 }
     }
 
     /// Creates a secure field with a text label generated from a title string.
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>) where S: StringProtocol {
         self.init(text: text.wrappedValue, prompt: nil, title: Text(title), label: Text(title))
+        edit = { text.wrappedValue = $0 }
     }
 
     @available(*, deprecated, message: "Renamed SecureField.init(_:text:). Use View.onSubmit(of:_:) for functionality previously provided by the onCommit parameter.")
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onCommit: @escaping () -> Void) {
         self.init(titleKey, text: text)
+        edit = { text.wrappedValue = $0; onCommit() }
     }
 
     @available(*, deprecated, message: "Renamed SecureField.init(_:text:). Use View.onSubmit(of:_:) for functionality previously provided by the onCommit parameter.")
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, onCommit: @escaping () -> Void) where S: StringProtocol {
         self.init(title, text: text)
+        edit = { text.wrappedValue = $0; onCommit() }
     }
 }

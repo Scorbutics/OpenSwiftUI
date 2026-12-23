@@ -48,7 +48,7 @@ public struct WheelPickerStyle: PickerStyle {
         value: _GraphValue<_PickerValue<Self, SelectionValue>>,
         inputs: _ViewInputs
     ) -> _ViewOutputs where SelectionValue: Hashable {
-        #if os(iOS) || os(visionOS)
+        #if os(iOS) || os(visionOS) || !canImport(Darwin)
         let body = _GraphValue(Body(base: value.value))
         return Body<SelectionValue>.Value._makeView(view: body, inputs: inputs)
         #else
@@ -60,7 +60,7 @@ public struct WheelPickerStyle: PickerStyle {
         value: _GraphValue<_PickerValue<Self, SelectionValue>>,
         inputs: _ViewListInputs
     ) -> _ViewListOutputs where SelectionValue: Hashable {
-        #if os(iOS) || os(visionOS)
+        #if os(iOS) || os(visionOS) || !canImport(Darwin)
         let body = _GraphValue(Body(base: value.value))
         return Body<SelectionValue>.Value._makeViewList(view: body, inputs: inputs)
         #else
@@ -68,7 +68,7 @@ public struct WheelPickerStyle: PickerStyle {
         #endif
     }
 
-    #if os(iOS) || os(visionOS)
+    #if os(iOS) || os(visionOS) || !canImport(Darwin)
     private struct Body<SelectionValue>: Rule where SelectionValue: Hashable {
         @Attribute var base: _PickerValue<WheelPickerStyle, SelectionValue>
 

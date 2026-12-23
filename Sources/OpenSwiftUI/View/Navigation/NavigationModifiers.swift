@@ -188,9 +188,7 @@ extension View {
         placement: SearchFieldPlacement = .automatic,
         prompt: Text? = nil
     ) -> some View {
-        preference(key: NavigationSearchKey.self, value: NavigationSearchField(
-            text: text.wrappedValue, prompt: prompt, placement: placement
-        ))
+        modifier(Searchable(text: text, prompt: prompt, placement: placement))
     }
 
     /// Marks this view as searchable, which configures the display of a search field.
@@ -249,6 +247,24 @@ extension View {
 
 // MARK: - The search field a stack shows
 
+private struct Searchable: ViewModifier {
+    @Binding var text: String
+    var prompt: Text?
+    var placement: SearchFieldPlacement
+
+    @Environment(\.submitActions)
+    private var submitActions
+
+    func body(content: Content) -> some View {
+        content.preference(key: NavigationSearchKey.self, value: NavigationSearchField(
+            text: text, prompt: prompt, placement: placement, edit: {
+                text = $0
+                submitActions.submit(.search)
+            }
+        ))
+    }
+}
+
 /// What `searchable` asks of the navigation stack around it: a field, with its text and prompt, where
 /// its placement puts it. Outside a stack it shows nothing (the oracle, capture 50331892333:
 /// View.searchable(text:placement:prompt:) on a text alone, laid out as without it).
@@ -256,6 +272,8 @@ struct NavigationSearchField: Equatable {
     var text: String
     var prompt: Text?
     var placement: SearchFieldPlacement
+    /// Takes a new text, as typed, and searches for it.
+    var edit: ((String) -> Void)?
 
     /// Whether the field is in the bar's drawer, under the bar (on iPhone, the automatic
     /// placement's too).
@@ -336,5 +354,43 @@ extension EnvironmentValues {
     /// A Boolean value that indicates when the user is searching (nothing searches here yet: never).
     public var isSearching: Bool {
         self[IsSearchingKey.self]
+    }
+}
+
+// MARK: - Search tokens
+
+// The field shows its text; the tokens in it, and the ones it suggests, are not drawn.
+@available(OpenSwiftUI_v4_0, *)
+extension View {
+    /// Marks this view as searchable with text and tokens.
+    nonisolated public func searchable<C, T>(
+        text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
+        @ViewBuilder token: @escaping (C.Element) -> T
+    ) -> some View where C: RandomAccessCollection, C: RangeReplaceableCollection, T: View, C.Element: Identifiable {
+        searchable(text: text, placement: placement, prompt: prompt)
+    }
+
+    /// Marks this view as searchable with text, tokens, and suggestions.
+    nonisolated public func searchable<C, T>(
+        text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
+        @ViewBuilder token: @escaping (C.Element) -> T
+    ) -> some View where C: RandomAccessCollection, C: RangeReplaceableCollection, T: View, C.Element: Identifiable {
+        searchable(text: text, placement: placement, prompt: prompt)
+    }
+
+    /// Marks this view as searchable with text and tokens, as well as programmatic presentation.
+    nonisolated public func searchable<C, T>(
+        text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
+        @ViewBuilder token: @escaping (C.Element) -> T
+    ) -> some View where C: RandomAccessCollection, C: RangeReplaceableCollection, T: View, C.Element: Identifiable {
+        searchable(text: text, isPresented: isPresented, placement: placement, prompt: prompt)
+    }
+
+    /// Marks this view as searchable with text, tokens, and suggestions, as well as programmatic presentation.
+    nonisolated public func searchable<C, T>(
+        text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic,
+        prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T
+    ) -> some View where C: RandomAccessCollection, C: RangeReplaceableCollection, T: View, C.Element: Identifiable {
+        searchable(text: text, isPresented: isPresented, placement: placement, prompt: prompt)
     }
 }

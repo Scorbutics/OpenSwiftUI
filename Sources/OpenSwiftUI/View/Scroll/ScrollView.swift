@@ -4,8 +4,9 @@
 //
 //  Status: WIP. Lays out and clips like SwiftUI's scroll view, at rest at its initial position. Off
 //  UIKit a finger drags its content along its axes and a fling decelerates as UIScrollView's normal
-//  rate does, inside the content's bounds; indicators, bouncing, content insets, scroll targets and
-//  scrollTo are not implemented.
+//  rate does and bounces at the content's edges; it goes on under the bars, collapses a large title and
+//  has the bars draw their background. Indicators, content insets, scroll targets and scrollTo are not
+//  implemented, nor is a large title left half collapsed settling open or closed.
 
 public import Foundation
 @_spi(ForOpenSwiftUIOnly)
@@ -60,6 +61,24 @@ public struct ScrollView<Content>: View where Content: View {
 private final class ScrollExtent {
     var content: CGSize = .zero
     var viewport: CGSize = .zero
+    /// How much of the viewport's height a navigation bar's large title gave up as it was scrolled away.
+    var collapse: CGFloat = 0
+    /// Where the content is while no finger has moved it (`defaultScrollAnchor(_:)`).
+    var start: CGSize = .zero
+
+    /// How far the content can scroll, from where it rests under the whole bar.
+    var upper: CGSize {
+        CGSize(
+            width: max(0, content.width - viewport.width),
+            height: max(0, content.height - (viewport.height - collapse))
+        )
+    }
+}
+
+/// Where a scroll view's viewport is: its size, and the safe area it touches at each edge.
+private struct ScrollViewport: Equatable, Sendable {
+    var size: CGSize = .zero
+    var insets = EdgeInsets()
 }
 
 /// The content, moved by the finger, as UIScrollView moves it. The offset is how far the content is
@@ -80,17 +99,76 @@ private struct ScrollingContent<Content: View>: View {
     /// The offset when the drag began.
     @State private var start: CGSize?
     @State private var extent = ScrollExtent()
+    @State private var viewport = ScrollViewport()
+    /// Whether the content has left where `defaultScrollAnchor(_:)` puts it.
+    @State private var isMoved = false
+
+    @Environment(\.scrollConfiguration)
+    private var configuration
+
+    @Environment(\.self)
+    private var environment
+
+    @Environment(\.navigationBarScroll)
+    private var navigationBar
+
+    @Environment(\.navigationBarCollapse)
+    private var collapse
+
+    /// Whether content is left past the viewport's end, under a bar there.
+    @State private var isUnderBottomBar = false
+
+    private var isVertical: Bool { axes.contains(.vertical) }
 
     var body: some View {
-        ScrollViewLayout(axes: axes, extent: extent) {
-            content.offset(x: -offsetX, y: -offsetY)
+        // A large title scrolled away leaves its height to the viewport: the content does not move with
+        // the viewport's top, it is scrolled.
+        ScrollViewLayout(
+            axes: axes, extent: extent, anchor: configuration.defaultAnchor, isMoved: isMoved,
+            collapse: isVertical && viewport.insets.top > 0 ? collapse : 0
+        ) {
+            content
+                .padding(configuration.contentMargins)
+                .transformEnvironment(\.self) { [isVertical, viewport, collapse] environment in
+                    environment.scrollConfiguration.defaultAnchor = nil
+                    environment.scrollConfiguration.targetBehavior = nil
+                    environment.scrollConfiguration.contentMargins = EdgeInsets()
+                    if viewport.size != .zero {
+                        environment.containerRelativeSize = CGSize(
+                            width: viewport.size.width,
+                            height: viewport.size.height - (isVertical && viewport.insets.top > 0 ? collapse : 0)
+                        )
+                    }
+                    // The bars follow the outermost scroll view.
+                    guard isVertical else { return }
+                    environment.navigationBarScroll = nil
+                    environment.navigationBarCollapse = 0
+                }
+                .transformPreference(ContentUnderBottomBarKey.self) { [isVertical] in if isVertical { $0 = false } }
+                // The safe area is the scroll view's: what is in it scrolls through it, and a row's
+                // background does not reach into it.
+                .modifier(_SafeAreaInsetsModifier(elements: [], nextInsets: .empty))
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { _ in tellBars() }
+                .offset(x: -offsetX, y: -offsetY)
         }
-        .modifier(ScrollViewPlatformGroup())
+        .modifier(ScrollViewPlatformGroup(clipOutsets: isVertical
+            ? EdgeInsets(top: viewport.insets.top, leading: 0, bottom: viewport.insets.bottom, trailing: 0)
+            : EdgeInsets()))
+        .onGeometryChange(for: ScrollViewport.self, of: { ScrollViewport(size: $0.size, insets: $0.safeAreaInsets) }) {
+            viewport = $0
+            tellBars(touching: $0.insets)
+        }
+        .transformPreference(ContentUnderBottomBarKey.self) { [isUnderBottomBar] in $0 = $0 || isUnderBottomBar }
+        // A finger scrolls from anywhere in the viewport, between its rows and below them too.
+        // (Behind the content: a shape of the scroll view's own would be its rows' accessibility frame.)
+        .background { Color.clear.contentShape(Rectangle()).accessibilityHidden(true) }
         .highPriorityGesture(
             // From the finger's first 5 points, as the oracle's scroll view: its content moves on the
             // first 5-point step of a finger and follows the whole translation (motu's ScrollMotionProbe,
             // captures 50755749498 and 50921653622: finger 5, content 2.67 past the edge, banded).
-            DragGesture(minimumDistance: 5)
+            // Under a navigation bar, in the window: the viewport's top moves as a large title collapses, and
+            // a finger measured from it would seem to move with it.
+            DragGesture(minimumDistance: 5, coordinateSpace: isVertical && navigationBar != nil ? .global : .local)
                 .onChanged { value in
                     if start == nil {
                         // A finger stops a fling or a bounce where it shows the content.
@@ -99,6 +177,10 @@ private struct ScrollingContent<Content: View>: View {
                         withTransaction(stop) {
                             if let x = shownX.take() { offsetX = x }
                             if let y = shownY.take() { offsetY = y }
+                            if configuration.defaultAnchor != nil, !isMoved {
+                                (offsetX, offsetY) = (extent.start.width, extent.start.height)
+                                isMoved = true
+                            }
                         }
                     }
                     let from = start ?? CGSize(width: offsetX, height: offsetY)
@@ -108,28 +190,64 @@ private struct ScrollingContent<Content: View>: View {
                     }
                     if axes.contains(.vertical) {
                         offsetY = ScrollMotion.banded(from.height - value.translation.height, in: bounds(.vertical))
+                        tellBars()
                     }
                 }
                 .onEnded { value in
                     let from = start ?? CGSize(width: offsetX, height: offsetY)
                     start = nil
+                    let target = target(from: from, value)
                     if axes.contains(.horizontal) {
                         let raw = from.width - value.translation.width
-                        release($offsetX, raw: raw, velocity: -value.velocity.width, bounds: bounds(.horizontal), shown: shownX)
+                        release($offsetX, raw: raw, velocity: -value.velocity.width, target: target?.x, bounds: bounds(.horizontal), shown: shownX)
                     }
                     if axes.contains(.vertical) {
                         let raw = from.height - value.translation.height
-                        release($offsetY, raw: raw, velocity: -value.velocity.height, bounds: bounds(.vertical), shown: shownY)
+                        release($offsetY, raw: raw, velocity: -value.velocity.height, target: target?.y, bounds: bounds(.vertical), shown: shownY)
                     }
                 }
         )
     }
 
+    /// Tells the bars this viewport touches where the content is.
+    private func tellBars(touching insets: EdgeInsets? = nil) {
+        guard isVertical else { return }
+        let insets = insets ?? viewport.insets
+        let offset = configuration.defaultAnchor != nil && !isMoved ? extent.start.height : offsetY
+        if insets.top > 0 { navigationBar?.moved(offset) }
+        // Half a pixel at the largest scale is not content left.
+        let isUnder = insets.bottom > 0 && extent.upper.height - offset > 1.0 / 6
+        if isUnderBottomBar != isUnder { isUnderBottomBar = isUnder }
+    }
+
     /// The offsets the content can rest at along `axis`, and the viewport's length along it.
     private func bounds(_ axis: Axis) -> ScrollMotion.Bounds {
-        let content = axis == .horizontal ? extent.content.width : extent.content.height
-        let viewport = axis == .horizontal ? extent.viewport.width : extent.viewport.height
-        return ScrollMotion.Bounds(upper: max(0, content - viewport), viewport: viewport)
+        axis == .horizontal
+            ? ScrollMotion.Bounds(upper: extent.upper.width, viewport: extent.viewport.width)
+            : ScrollMotion.Bounds(upper: extent.upper.height, viewport: extent.viewport.height)
+    }
+
+    /// Where a `scrollTargetBehavior` has the content come to rest, for a finger lifted as `value` after a
+    /// drag that began with the content at `from`: nil without a behavior.
+    private func target(from: CGSize, _ value: DragGesture.Value) -> CGPoint? {
+        guard let behavior = configuration.targetBehavior else { return nil }
+        func rest(_ axis: Axis, _ from: CGFloat, _ translation: CGFloat, _ velocity: CGFloat) -> CGFloat {
+            guard axes.contains(axis == .horizontal ? .horizontal : .vertical) else { return from }
+            let bounds = bounds(axis), here = ScrollMotion.banded(from - translation, in: bounds)
+            return ScrollMotion(from: here, velocity: -velocity, bounds: bounds)?.rest ?? here
+        }
+        let original = ScrollTarget(rect: CGRect(origin: CGPoint(x: from.width, y: from.height), size: extent.viewport))
+        var target = ScrollTarget(rect: CGRect(
+            x: rest(.horizontal, from.width, value.translation.width, value.velocity.width),
+            y: rest(.vertical, from.height, value.translation.height, value.velocity.height),
+            width: extent.viewport.width, height: extent.viewport.height
+        ))
+        behavior.updateTarget(&target, context: ScrollTargetBehaviorContext(
+            originalTarget: original,
+            velocity: CGVector(dx: -value.velocity.width, dy: -value.velocity.height),
+            contentSize: extent.content, containerSize: extent.viewport, axes: axes, environment: environment
+        ))
+        return target.rect.origin
     }
 
     /// The finger lifted: the offset where the finger left it, then on as UIScrollView moves it.
@@ -138,13 +256,23 @@ private struct ScrollingContent<Content: View>: View {
         _ offset: Binding<CGFloat>,
         raw: CGFloat,
         velocity: CGFloat,
+        target: CGFloat? = nil,
         bounds: ScrollMotion.Bounds,
         shown: ScrollMotion.Shown
     ) {
         let here = ScrollMotion.banded(raw, in: bounds)
         offset.wrappedValue = here
+        tellBars()
+        // To another rest: at the velocity that decays there.
+        var velocity = velocity
+        if let target, here >= 0, here <= bounds.upper {
+            velocity = (min(max(target, 0), bounds.upper) - here) * CGFloat(ScrollMotion.decayRate)
+        }
         guard let motion = ScrollMotion(from: here, velocity: velocity, bounds: bounds, shown: shown) else { return }
-        withAnimation(Animation(motion)) { offset.wrappedValue = motion.rest }
+        withAnimation(Animation(motion)) {
+            offset.wrappedValue = motion.rest
+            tellBars()
+        }
     }
 }
 
@@ -287,8 +415,12 @@ struct ScrollMotion: CustomAnimation {
 /// What SwiftUI puts a scroll view's content in on iOS: a platform group, its UIScrollView, which
 /// clips to the scroll view's bounds (SWIFTUI_PRINT_TREE prints `(item … #:required true (effect
 /// #:platform-group …))` where a clip would be: SettleKit's YouPicker, oracle run 49976586837).
-/// Off UIKit there is no view to make: the group draws its list clipped to its size.
-private struct ScrollViewPlatformGroup: RendererEffect, PlatformGroupFactory {
+/// Off UIKit there is no view to make: the group draws its list clipped to its size, and as far past it as
+/// the viewport touches a safe area: the content goes on under the bars and the home indicator (motu's
+/// TabBarProbe and ScrollEdgeProbe, capture 51113133664).
+private struct ScrollViewPlatformGroup: RendererEffect, PlatformGroupFactory, PlatformGroupClipping {
+    var clipOutsets: EdgeInsets
+
     var viewType: any Any.Type { Self.self }
 
     func effectValue(size: CGSize) -> DisplayList.Effect {
@@ -310,7 +442,11 @@ private struct ScrollViewPlatformGroup: RendererEffect, PlatformGroupFactory {
         renderer: DisplayList.GraphicsRenderer
     ) {
         var ctx = ctx
-        ctx.clip(to: Path(CGRect(origin: .zero, size: size)))
+        ctx.clip(to: Path(CGRect(
+            x: -clipOutsets.leading, y: -clipOutsets.top,
+            width: size.width + clipOutsets.leading + clipOutsets.trailing,
+            height: size.height + clipOutsets.top + clipOutsets.bottom
+        )))
         renderer.render(list: list, in: &ctx)
     }
 }
@@ -323,6 +459,12 @@ private struct ScrollViewLayout: Layout {
     /// Where the layout says how far the content can scroll.
     #if !(canImport(CoreText) && canImport(Darwin))
     var extent: ScrollExtent?
+    /// What of the content shows first (`defaultScrollAnchor(_:)`), until it `isMoved`; content smaller
+    /// than the viewport stays there.
+    var anchor: UnitPoint?
+    var isMoved = false
+    /// How much taller the viewport is than under the whole navigation bar.
+    var collapse: CGFloat = 0
     #endif
 
     private func contentProposal(_ proposal: ProposedViewSize) -> ProposedViewSize {
@@ -351,10 +493,24 @@ private struct ScrollViewLayout: Layout {
         #if !(canImport(CoreText) && canImport(Darwin))
         extent?.content = content
         extent?.viewport = bounds.size
+        extent?.collapse = collapse
+        var origin = CGPoint(x: bounds.minX, y: bounds.minY + collapse)
+        if let anchor {
+            let room = CGSize(width: content.width - bounds.width, height: content.height - (bounds.height - collapse))
+            let start = CGSize(
+                width: axes.contains(.horizontal) ? anchor.x * room.width : 0,
+                height: axes.contains(.vertical) ? anchor.y * room.height : 0
+            )
+            extent?.start = CGSize(width: max(0, start.width), height: max(0, start.height))
+            if !isMoved || room.width < 0 { origin.x -= start.width }
+            if !isMoved || room.height < 0 { origin.y -= start.height }
+        }
+        #else
+        let origin = bounds.origin
         #endif
         for subview in subviews {
             subview.place(
-                at: bounds.origin,
+                at: origin,
                 anchor: .topLeading,
                 proposal: contentProposal(ProposedViewSize(bounds.size))
             )

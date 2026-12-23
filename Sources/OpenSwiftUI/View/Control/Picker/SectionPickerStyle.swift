@@ -44,12 +44,15 @@ struct SectionPickerStyle: PickerStyle {
 
 struct SectionPicker<SelectionValue>: View where SelectionValue: Hashable {
     @Environment(\.labelsVisibility) var labelsVisibility
+    #if !canImport(Darwin)
+    @Environment(\.openMenu) private var openMenu
+    #endif
     var configuration: PickerStyleConfiguration<SelectionValue>
     var children: SubviewsCollection
 
     var body: some View {
         let content = PickerContentView(selection: configuration.multiSelection, items: children)
-            #if os(iOS) || os(visionOS)
+            #if os(iOS) || os(visionOS) || !canImport(Darwin)
             .toggleStyle(CheckmarkToggleStyle())
             #endif
         return StaticIf(in: .menu) {
@@ -72,9 +75,17 @@ struct SectionPicker<SelectionValue>: View where SelectionValue: Hashable {
         #endif
     }
 
+    /// An open menu says no picker's label, unless asked to.
+    private var showsLabel: Bool {
+        #if !canImport(Darwin)
+        if openMenu != nil { return labelsVisibility == .visible }
+        #endif
+        return labelsVisibility != .hidden
+    }
+
     @ViewBuilder
     private var styledHeader: some View {
-        if labelsVisibility != .hidden {
+        if showsLabel {
             configuration.label
         }
     }

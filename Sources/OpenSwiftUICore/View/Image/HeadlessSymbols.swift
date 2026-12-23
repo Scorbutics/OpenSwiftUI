@@ -220,7 +220,19 @@ package enum HeadlessSymbols {
         decorative: Bool,
         in context: ImageResolutionContext
     ) -> Image.Resolved? {
-        guard !table.isEmpty else { return nil }
+        guard let symbol = table[name] else { return nil }
+        return resolve(symbol, name: name, location: location, label: label, decorative: decorative, in: context)
+    }
+
+    /// The image of a symbol, the system's or an app's own.
+    package static func resolve(
+        _ symbol: Symbol,
+        name: String,
+        location: Image.Location,
+        label: AccessibilityImageLabel?,
+        decorative: Bool,
+        in context: ImageResolutionContext
+    ) -> Image.Resolved? {
         let key = NamedImage.VectorKey(
             name: name,
             location: location,
@@ -228,9 +240,7 @@ package enum HeadlessSymbols {
             textStyle: context.textStyle,
             idiom: 0
         )
-        guard let symbol = table[name],
-              let size = size(of: symbol, pointSize: key.pointSize, weight: key.weight.value, scale: key.imageScale)
-        else {
+        guard let size = size(of: symbol, pointSize: key.pointSize, weight: key.weight.value, scale: key.imageScale) else {
             return nil
         }
         let box = CGSize(width: size.width, height: size.height)

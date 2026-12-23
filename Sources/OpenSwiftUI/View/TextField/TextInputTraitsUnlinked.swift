@@ -87,19 +87,24 @@ public struct UITextContentType: RawRepresentable, Hashable, Sendable {
 
 @available(OpenSwiftUI_v1_0, *)
 extension View {
+    // (Disfavored: a module that brings its own UIKit has these over its types.)
+
     /// Sets the keyboard type for this view.
+    @_disfavoredOverload
     nonisolated public func keyboardType(_ type: UIKeyboardType) -> some View {
         self
     }
 
     /// Sets whether to apply auto-capitalization to this view.
     @available(*, deprecated, renamed: "textInputAutocapitalization(_:)")
+    @_disfavoredOverload
     nonisolated public func autocapitalization(_ style: UITextAutocapitalizationType) -> some View {
         self
     }
 
     /// Sets the text content type for this view, which the system uses to
     /// offer suggestions while the user enters text.
+    @_disfavoredOverload
     nonisolated public func textContentType(_ textContentType: UITextContentType?) -> some View {
         self
     }

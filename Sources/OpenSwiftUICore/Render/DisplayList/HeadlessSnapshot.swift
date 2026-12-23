@@ -97,11 +97,20 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var clips: [Clip]?
     }
 
+    /// How a backdrop shows what is under it: blurred by a Gaussian of `blur` points that sees only what
+    /// is under the item (mirrored at its edges), its colours `saturation` times as far from their grey.
+    public struct Backdrop: Codable, Equatable, Sendable {
+        public var blur: CGFloat
+        public var saturation: CGFloat
+    }
+
     public struct Item: Codable, Equatable, Sendable {
         public enum Kind: String, Codable, Sendable {
             case fill
             case text
             case image
+            /// What is drawn under the item so far, seen through it (``Item/backdrop``): a bar's blur.
+            case backdrop
             case other
         }
 
@@ -138,6 +147,28 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         /// Set on an image drawn from an asset catalog's image set: its file (PNG or JPEG), drawn
         /// stretched to the item's frame, as the template's colour (``color``) when it is one.
         public var image: String?
+        /// Set on a ``Kind/backdrop``.
+        public var backdrop: Backdrop?
+        /// Set on a text or an image that is turned, scaled (a text) or mirrored: how it is placed, its
+        /// ``frame`` being only the rectangle around it.
+        public var placement: Placement?
+    }
+
+    /// A text or an image drawn in a box of `size` at the origin, taken to the snapshot by `matrix`
+    /// (`a, b, c, d, tx, ty`, as a `CGAffineTransform`'s).
+    public struct Placement: Codable, Equatable, Sendable {
+        public var matrix: [CGFloat]
+        public var size: [CGFloat]
+
+        /// The placement of a box at `frame`, or nil when moving it there is all there is to do; an image
+        /// is stretched to its frame, so its scale is in the frame already.
+        init?(of frame: CGRect, transform t: CGAffineTransform, stretched: Bool) {
+            let isUpright = t.b == 0 && t.c == 0
+            guard !(isUpright && (stretched ? t.a >= 0 && t.d >= 0 : t.a == 1 && t.d == 1)) else { return nil }
+            let m = CGAffineTransform(translationX: frame.minX, y: frame.minY).concatenating(t)
+            matrix = [m.a, m.b, m.c, m.d, m.tx, m.ty]
+            size = [frame.width, frame.height]
+        }
     }
 
     /// `culled`: what lies wholly outside the view's bounds, or outside a scroll view's, is left out
@@ -187,8 +218,9 @@ private struct HeadlessSnapshotVisitor {
             switch effect {
             case let .opacity(alpha):
                 append(list: list, transform: inner, opacity: opacity * alpha)
-            case let .transform(.affine(affine)):
-                append(list: list, transform: affine.concatenating(inner), opacity: opacity)
+            case let .transform(placement) where placement.affineTransform != nil:
+                // `rotationEffect` is a transform of its own, not an affine one.
+                append(list: list, transform: placement.affineTransform!.concatenating(inner), opacity: opacity)
             case let .filter(.shadow(style)) where !style.kind.contains(.inner):
                 // What the list draws, and under it the shadow of each thing it draws, in the shape
                 // it is drawn in: clipped by the clips inside the shadow, not by those around it.
@@ -226,10 +258,15 @@ private struct HeadlessSnapshotVisitor {
                 for index in items.indices[start...] {
                     items[index].multiply(by: color)
                 }
-            case .platformGroup:
+            case let .platformGroup(factory):
                 // Off UIKit the only platform group is a scroll view's (ScrollView.swift): what it
                 // shows is clipped to its bounds, as its UIScrollView clips on iOS.
-                let bounds = Path(CGRect(origin: .zero, size: item.frame.size))
+                let outsets = (factory as? any PlatformGroupClipping)?.clipOutsets ?? .zero
+                let bounds = Path(CGRect(
+                    x: -outsets.leading, y: -outsets.top,
+                    width: item.frame.width + outsets.leading + outsets.trailing,
+                    height: item.frame.height + outsets.top + outsets.bottom
+                ))
                 clips.append(.init(path: bounds.headlessSVG(transform: inner), evenOdd: nil))
                 // Culling: only what the scroll view's bounds show can show.
                 let saved = visible
@@ -254,6 +291,12 @@ private struct HeadlessSnapshotVisitor {
         case .empty:
             break
         }
+    }
+
+    /// Where a shape is: its own rectangle, which need not fill its view (`Path(ellipseIn:)` as a view).
+    private static func frame(of rect: CGRect, in item: DisplayList.Item, transform: CGAffineTransform) -> [CGFloat] {
+        let bounds = rect.offsetBy(dx: item.frame.minX, dy: item.frame.minY).applying(transform)
+        return [bounds.minX, bounds.minY, bounds.width, bounds.height]
     }
 
     private mutating func append(
@@ -289,15 +332,16 @@ private struct HeadlessSnapshotVisitor {
             let local = CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY).concatenating(transform)
             entry.gradient = paintVisitor.gradient(bounds: paintVisitor.bounds ?? path.boundingRect, transform: local)
             switch path.storage {
-            case .rect:
+            case let .rect(rect):
                 entry.outline = .rect
-            case .ellipse:
+                entry.frame = Self.frame(of: rect, in: item, transform: transform)
+            case let .ellipse(rect):
                 entry.outline = .ellipse
+                entry.frame = Self.frame(of: rect, in: item, transform: transform)
             case let .roundedRect(rounded) where rounded.style == .circular:
                 entry.outline = .roundedRect
                 entry.cornerRadius = min(rounded.cornerSize.width, rounded.cornerSize.height)
-                let bounds = rounded.rect.offsetBy(dx: item.frame.minX, dy: item.frame.minY).applying(transform)
-                entry.frame = [bounds.minX, bounds.minY, bounds.width, bounds.height]
+                entry.frame = Self.frame(of: rounded.rect, in: item, transform: transform)
             default:
                 // Paths, and continuous corners: their curve is not a radius the renderer can
                 // draw from (ORBPathStorage+ContinuousCorners.swift).
@@ -305,9 +349,23 @@ private struct HeadlessSnapshotVisitor {
                 entry.path = path.headlessSVG(transform: local)
                 entry.evenOdd = fillStyle.isEOFilled ? true : nil
             }
+        case let .backdrop(effect):
+            var backdrop = _HeadlessSnapshot.Backdrop(blur: 0, saturation: 1)
+            for filter in effect.filters {
+                switch filter {
+                case let .blur(style): backdrop.blur = style.radius
+                case let .saturation(amount): backdrop.saturation = CGFloat(amount)
+                default: break
+                }
+            }
+            if backdrop.blur > 0 {
+                entry.kind = .backdrop
+                entry.backdrop = backdrop
+            }
         case let .text(text, _):
             entry.kind = .text
             entry.text = text.text.storage?.string
+            entry.placement = .init(of: item.frame, transform: transform, stretched: false)
             #if !(canImport(CoreText) && canImport(Darwin))
             let glyphs = text.headlessGlyphs(size: item.frame.size)
             if glyphs.contains(where: { RedactionGlyph.isRedacted($0.text) }) {
@@ -344,6 +402,7 @@ private struct HeadlessSnapshotVisitor {
             } else if case let .vectorLayer(layer) = image.contents,
                       let bitmap = layer.contents as? HeadlessBitmapContents {
                 entry.image = bitmap.file.path
+                entry.placement = .init(of: item.frame, transform: transform, stretched: true)
                 entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
             }
             #endif

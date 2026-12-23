@@ -4,9 +4,8 @@
 //
 //  Written from the public interface and documentation of SwiftUI's List (MIT), and the oracle's
 //  outputs (motu, oracle/): sizes, insets and colours are what the oracle draws.
-//  Status: the inset grouped style (iOS's default) at its initial scroll position: sections, rows,
-//  separators, row backgrounds and insets. Selection, editing, swipe actions, outlines (children:)
-//  and the other styles' own looks are not implemented.
+//  Status: every style at rest: sections, rows, separators, row backgrounds and insets. Selection,
+//  editing, swipe actions and outlines (children:) are not implemented.
 //
 
 public import Foundation
@@ -155,11 +154,10 @@ extension List {
 
 // MARK: - ListBody
 
-/// The list's content: a background behind a vertical scroll view of sections. Inset grouped (the
-/// default), each section is a rounded card of rows. Plain and grouped, as their documentation and
-/// UITableView's describe them, not measured yet (no capture shows a list in either): the rows go from
-/// edge to edge, plain ones on the system background with no gap between sections and headers as they are
-/// written, grouped ones on the grouped background with inset grouped's gaps and headers.
+/// The list's content: a background behind a vertical scroll view of sections. Inset grouped (iOS's
+/// default) and sidebar, each section is a rounded card of rows; grouped, its rows go from edge to edge
+/// between two separators; plain and inset, every row is in one run on the system background (motu's
+/// ListStyleProbe, capture 51113133664: the same list in each style).
 struct ListBody<Content: View>: View {
     let content: Content
 
@@ -179,8 +177,14 @@ struct ListBody<Content: View>: View {
             } else {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(sections) { section in
-                            ListSectionView(section: section, pixelLength: pixelLength, style: style)
+                        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                            ListSectionView(
+                                section: section,
+                                pixelLength: pixelLength,
+                                style: style,
+                                isFirst: index == 0,
+                                followsFooter: index > 0 && !sections[index - 1].footer.isEmpty
+                            )
                         }
                     }
                     .padding(.bottom, style.isPlain ? 0 : ListMetrics.sectionGap)
@@ -201,22 +205,42 @@ extension _ListStyleKind {
     /// Rows in one run on the system background.
     var isPlain: Bool { self == .plain || self == .inset }
 
-    /// How far the rows' card is from the list's edges.
-    var cardMargin: CGFloat { isPlain || self == .grouped ? 0 : ListMetrics.margin }
+    /// Rows in rounded cards, away from the list's edges.
+    var hasCards: Bool { !isPlain && self != .grouped }
+
+    /// Whether a button in a row has the text's colour, not the accent's (the oracle: plain, inset and
+    /// sidebar; blue in the grouped ones).
+    var hasPlainButtons: Bool { isPlain || self == .sidebar }
 }
 
 enum ListMetrics {
     /// Above a section that has no header (the oracle: the first row's top at 35).
     static let sectionGap: CGFloat = 35
+    /// The same under another section's footer (the oracle: the footer's cell ends at 249, the card
+    /// begins at 266.67).
+    static let gapUnderFooter: CGFloat = 17 + 2.0 / 3
+    /// Above a plain list's header (the oracle: its cell begins at 22).
+    static let plainHeaderGap: CGFloat = 22
     /// A list with no rows.
     static var emptyHeight: CGFloat { 21 + 1.0 / 3 }
     /// A row's minimum height (the oracle: `defaultMinListRowHeight` is 44).
     static let minRowHeight: CGFloat = 44
-    /// The card's inset from the list's edges, and a row's content inset from the card's.
-    static let margin: CGFloat = 16
-    /// Above and below a row's content (the oracle: a 20.67-high text centred in 44).
-    static let rowVerticalInset: CGFloat = 11
+    /// Above and below a row's content. The oracle's 34-point content is centred in 44, so it is 5 at
+    /// most; no capture shows a taller row, and a header's label has 4.
+    static let rowVerticalInset: CGFloat = 4
     static let cornerRadius: CGFloat = 10
+
+    /// The card's inset from the list's edges, and a row's content inset from the card's: 16 in a list
+    /// 240 wide, 20 in one 402 wide (the oracle). Where it changes between the two is not measured; the
+    /// phones up to 393 wide are documented with margins of 16.
+    static func margin(listWidth: CGFloat) -> CGFloat { listWidth < 400 ? 16 : 20 }
+
+    /// The margin of what is in a cell `width` wide, whose list's cards are inset or not.
+    static func margin(cellWidth width: CGFloat, hasCards: Bool) -> CGFloat {
+        guard hasCards else { return margin(listWidth: width) }
+        let wide = margin(listWidth: .infinity)
+        return margin(listWidth: width + 2 * wide) == wide ? wide : margin(listWidth: 0)
+    }
 
     /// The oracle's grouped background: 242, 242, 247.
     static let groupedBackground = Color(red: 242 / 255, green: 242 / 255, blue: 247 / 255)
@@ -225,41 +249,143 @@ enum ListMetrics {
     static let rowBackground = Color.white
 }
 
+/// A card's place in the list: its margin from both edges, by the list's width.
+private struct ListCardLayout: Layout {
+    var hasCards: Bool
+
+    private func margin(_ width: CGFloat?) -> CGFloat {
+        hasCards ? ListMetrics.margin(listWidth: width ?? 0) : 0
+    }
+
+    private func inner(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        let margin = margin(proposal.width)
+        return ProposedViewSize(width: proposal.width.map { max(0, $0 - 2 * margin) }, height: proposal.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(inner(proposal)) ?? .zero
+        return CGSize(width: size.width + 2 * margin(proposal.width), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let margin = margin(bounds.width)
+        for subview in subviews {
+            subview.place(
+                at: CGPoint(x: bounds.minX + margin, y: bounds.minY),
+                proposal: ProposedViewSize(width: max(0, bounds.width - 2 * margin), height: bounds.height)
+            )
+        }
+    }
+}
+
+/// What a cell holds, as wide as the cell it is in: at its leading margin, or, wider than what the insets
+/// leave, centred in it and past both its ends (the oracle: a 402-point row in a 362-point card shows its
+/// middle 362). Insets left out are the list's own.
+private struct ListCellLayout: Layout {
+    var hasCards: Bool
+    var insets: EdgeInsets?
+    var top: CGFloat = 0
+    var bottom: CGFloat = 0
+    var minHeight: CGFloat = 0
+    /// A separator's: nothing kept at the trailing end.
+    var isSeparator = false
+
+    private func resolved(_ width: CGFloat?) -> EdgeInsets {
+        if let insets { return insets }
+        let margin = ListMetrics.margin(cellWidth: width ?? 0, hasCards: hasCards)
+        return EdgeInsets(top: top, leading: margin, bottom: bottom, trailing: isSeparator ? 0 : margin)
+    }
+
+    private func content(_ width: CGFloat?, _ insets: EdgeInsets) -> ProposedViewSize {
+        ProposedViewSize(width: width.map { max(0, $0 - insets.leading - insets.trailing) }, height: nil)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let insets = resolved(proposal.width)
+        let size = subviews.first?.sizeThatFits(content(proposal.width, insets)) ?? .zero
+        return CGSize(
+            width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? size.width + insets.leading + insets.trailing,
+            height: max(size.height + insets.top + insets.bottom, minHeight)
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let insets = resolved(bounds.width)
+        let proposal = content(bounds.width, insets)
+        let available = proposal.width ?? 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(proposal)
+            let slack = bounds.height - insets.top - insets.bottom - size.height
+            subview.place(
+                at: CGPoint(
+                    x: bounds.minX + insets.leading + min(0, (available - size.width) / 2),
+                    y: bounds.minY + insets.top + slack / 2
+                ),
+                proposal: proposal
+            )
+        }
+    }
+}
+
 struct ListSectionView: View {
     let section: SectionConfiguration
     let pixelLength: CGFloat
     let style: _ListStyleKind
+    let isFirst: Bool
+    let followsFooter: Bool
 
     var body: some View {
+        let rows = section.content.enumerated()
+        // A plain list's footer is a row like the others; an inset one's, drawn as its header is.
+        let footerIsRow = style == .plain
         VStack(alignment: .leading, spacing: 0) {
             if !section.header.isEmpty {
                 ListSectionHeader(header: section.header, style: style)
             } else if !style.isPlain {
-                Color.clear.frame(height: ListMetrics.sectionGap)
+                Color.clear.frame(height: followsFooter ? ListMetrics.gapUnderFooter : ListMetrics.sectionGap)
             }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(section.content.enumerated(), id: \.element.id) { pair in
-                    ListRow(
-                        subview: pair.element,
-                        // A plain list draws the separator under a section's last row too.
-                        isLast: !style.isPlain && pair.offset == section.content.count - 1,
-                        pixelLength: pixelLength
-                    )
+            ListCardLayout(hasCards: style.hasCards) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows, id: \.element.id) { pair in
+                        ListRow(
+                            subview: pair.element,
+                            style: style,
+                            top: pair.offset == 0 ? topSeparator : .none,
+                            bottom: pair.offset == rows.count - 1 ? lastSeparator : .content,
+                            pixelLength: pixelLength
+                        )
+                    }
+                    if footerIsRow {
+                        ForEach(section.footer) { footer in
+                            ListRow(subview: footer, style: style, top: .none, bottom: .content, pixelLength: pixelLength)
+                        }
+                    }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: style.hasCards ? ListMetrics.cornerRadius : 0))
             }
-            .clipShape(RoundedRectangle(cornerRadius: style.cardMargin == 0 ? 0 : ListMetrics.cornerRadius))
-            .padding(.horizontal, style.cardMargin)
-            if !section.footer.isEmpty {
+            if !section.footer.isEmpty, !footerIsRow {
                 ListSectionFooter(footer: section.footer, style: style)
             }
         }
+    }
+
+    /// Above the section's first row: a grouped list's from edge to edge; a plain list's under a header, or
+    /// at the list's top (the oracle: none above a section that has no header, after another's footer).
+    private var topSeparator: ListRow.Separator {
+        if style == .grouped { return .cell }
+        return style.isPlain && (isFirst || !section.header.isEmpty) ? .content : .none
+    }
+
+    private var lastSeparator: ListRow.Separator {
+        if style == .grouped { return .cell }
+        return style.isPlain ? .content : .none
     }
 }
 
 /// A section's footer, under its card (the oracle, inset grouped: Section(header:footer:content:)
 /// in a List, capture 50331892333: a 34-point cell whose label, in footnote type, in the secondary
-/// colour, as written, is 16 from the row's edge and 6 from the cell's top; one element, the whole
-/// cell, read after the section's header).
+/// colour, as written, is at the row's margin and 6 from the cell's top; one element, the whole
+/// cell, read after the section's header). In an inset list, it is drawn as the header is.
 struct ListSectionFooter: View {
     let footer: SubviewsCollection
     let style: _ListStyleKind
@@ -268,25 +394,29 @@ struct ListSectionFooter: View {
     static let bottom: CGFloat = 12
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(footer) { $0 }
+        ListCardLayout(hasCards: style.hasCards) {
+            ListCellLayout(
+                hasCards: style.hasCards,
+                top: style.isPlain ? ListSectionHeader.plainInset : Self.top,
+                bottom: style.isPlain ? ListSectionHeader.plainInset : Self.bottom
+            ) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(footer) { $0 }
+                }
+            }
+            .font(style.isPlain ? ListSectionHeader.plainFont : .footnote)
+            .foregroundStyle(.secondary)
+            .contentShape(.accessibility, Rectangle())
+            .accessibilityElement(children: .combine)
+            .accessibilitySortPriority(-2)
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .padding(.leading, ListMetrics.margin)
-        .padding(.top, Self.top)
-        .padding(.bottom, Self.bottom)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.accessibility, Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilitySortPriority(-2)
-        .padding(.horizontal, style.cardMargin)
     }
 }
 
 /// A section's header, above its card in place of the gap (the oracle, inset grouped: a 39-point
-/// cell whose label, in footnote type, uppercased, in the secondary colour, is 16 from the row's
-/// edge and 17 from the cell's top; a heading).
+/// cell whose label, in footnote type, uppercased, in the secondary colour, is at the row's
+/// margin and 17 from the cell's top; a heading). In a plain list, as written, in semibold subheadline
+/// type, in a 26.33-point cell 22 below what is over it (capture 51113133664).
 struct ListSectionHeader: View {
     let header: SubviewsCollection
     let style: _ListStyleKind
@@ -294,27 +424,33 @@ struct ListSectionHeader: View {
     /// The label's top in the cell, and the cell's height below it (the oracle: 17, and 39 in all).
     static let top: CGFloat = 17
     static let bottom: CGFloat = 6
+    static let plainInset: CGFloat = 4
+    static var plainFont: Font { .subheadline.weight(.semibold) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(header) { $0 }
+        ListCardLayout(hasCards: style.hasCards) {
+            ListCellLayout(
+                hasCards: style.hasCards,
+                top: style.isPlain ? Self.plainInset : Self.top,
+                bottom: style.isPlain ? Self.plainInset : Self.bottom
+            ) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(header) { $0 }
+                }
+            }
+            .font(style.isPlain ? Self.plainFont : .footnote)
+            .textCase(style.isPlain ? nil : .uppercase)
+            // The label's default only: a button in a header keeps its tint.
+            .defaultForegroundStyle(HierarchicalShapeStyle.secondary)
+            // One element, the whole cell (the oracle: the heading's frame is the header's cell).
+            .contentShape(.accessibility, Rectangle())
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            // Read after the section's rows, as a collection view orders its cells before their
+            // header (the oracle: Section(header:) in a List reads its row, then its header).
+            .accessibilitySortPriority(-1)
         }
-        .font(style.isPlain ? .subheadline.weight(.semibold) : .footnote)
-        .textCase(style.isPlain ? nil : .uppercase)
-        // The label's default only: a button in a header keeps its tint.
-        .defaultForegroundStyle(HierarchicalShapeStyle.secondary)
-        .padding(.leading, ListMetrics.margin)
-        .padding(.top, Self.top)
-        .padding(.bottom, Self.bottom)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // One element, the whole cell (the oracle: the heading's frame is the header's cell).
-        .contentShape(.accessibility, Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        // Read after the section's rows, as a collection view orders its cells before their
-        // header (the oracle: Section(header:) in a List reads its row, then its header).
-        .accessibilitySortPriority(-1)
-        .padding(.horizontal, style.cardMargin)
+        .padding(.top, style.isPlain ? ListMetrics.plainHeaderGap : 0)
     }
 }
 
@@ -325,40 +461,139 @@ extension SubviewsCollection {
 }
 
 struct ListRow: View {
+    /// A line at the row's edge: none, from its content's leading edge, or from the cell's own.
+    enum Separator { case none, content, cell }
+
     let subview: Subview
-    let isLast: Bool
+    let style: _ListStyleKind
+    let top: Separator
+    let bottom: Separator
     let pixelLength: CGFloat
 
+    @Environment(\.editMode)
+    private var editMode
+
+    /// While editing: its delete button is shown, its red one having been touched.
+    @State
+    private var isDeleting = false
+
+    @State
+    private var link = ListRowLink()
+
     var body: some View {
-        let insets = subview[ListRowInsetsTraitKey.self] ?? EdgeInsets(
-            top: ListMetrics.rowVerticalInset,
-            leading: ListMetrics.margin,
-            bottom: ListMetrics.rowVerticalInset,
-            trailing: ListMetrics.margin
-        )
+        let insets = subview[ListRowInsetsTraitKey.self]
+        let isEditing = editMode?.wrappedValue.isEditing == true
         let separator = subview[ListRowSeparatorTraitKey.self]
-        let showsSeparator = !isLast && separator.visibility != .hidden
-        subview
-            .padding(insets)
-            .frame(maxWidth: .infinity, minHeight: ListMetrics.minRowHeight, alignment: .leading)
+        let tint = separator.tint ?? ListMetrics.separator
+        HStack(spacing: 0) {
+            if isEditing, deletion?.onDelete != nil {
+                deleteControl
+            }
+            ListCellLayout(
+                hasCards: style.hasCards,
+                insets: insets,
+                top: ListMetrics.rowVerticalInset,
+                bottom: ListMetrics.rowVerticalInset,
+                minHeight: ListMetrics.minRowHeight
+            ) {
+                subview
+            }
+            .background {
+                // To a screen reader the row's one action is its link's, hidden though it is.
+                if let follow = link.follow, !isEditing {
+                    // Read after the row's content, whose label a second action would take away.
+                    Color.clear.accessibilityElement().accessibilityAction { follow() }
+                        .accessibilitySortPriority(-1)
+                }
+            }
             // A row is one element, the whole cell (the oracle: a row's text reads with the row's frame).
             .contentShape(.accessibility, Rectangle())
             .accessibilityElement(children: .combine)
-            .background {
-                if let background = subview[ListRowBackgroundTraitKey.self] {
-                    background
-                } else {
-                    ListMetrics.rowBackground
-                }
+            .accessibilityAddTraits(link.follow == nil ? [] : .isButton)
+            if isEditing, subview[OnMoveTraitKey.self] != nil, !subview[IsMoveDisabledTraitKey.self] {
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.tertiary)
+                    .padding(.trailing, ListMetrics.margin(listWidth: 0))
+                    .accessibilityHidden(true)
             }
-            .overlay(alignment: .bottomLeading) {
-                if showsSeparator {
-                    Rectangle()
-                        .fill(separator.tint ?? ListMetrics.separator)
-                        .frame(height: pixelLength)
-                        .padding(.leading, insets.leading)
-                }
+            if isEditing, isDeleting { deleteButton }
+        }
+        .contentShape(Rectangle())
+        .gesture(TapGesture().onEnded { link.follow?() }, including: link.follow == nil || isEditing ? .subviews : .all)
+        .onPreferenceChange(ListRowLinkKey.self) { link = $0 }
+        .transformPreference(ListRowLinkKey.self) { $0 = ListRowLink() }
+        .onChange(of: isEditing) { _, _ in isDeleting = false }
+        .background {
+            if let background = subview[ListRowBackgroundTraitKey.self] {
+                background
+            } else {
+                ListMetrics.rowBackground
             }
+        }
+        .overlay(alignment: .topLeading) {
+            if separator.isShown(.top), top != .none { line(top, insets, tint) }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if separator.isShown(.bottom), bottom != .none { line(bottom, insets, tint) }
+        }
+    }
+
+    private var deletion: DeleteInteraction? { subview.base.traits.deleteInteraction }
+
+    /// The red button before a row that can be deleted, while its list is edited: it shows the row's delete
+    /// button (UITableView's documented editing; how it looks is not measured).
+    private var deleteControl: some View {
+        Button {
+            withAnimation { isDeleting.toggle() }
+        } label: {
+            Circle().fill(Color.red)
+                .frame(width: 22, height: 22)
+                .overlay { Capsule().fill(Color.white).frame(width: 11, height: 2) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Remove"))
+        .padding(.leading, ListMetrics.margin(listWidth: 0))
+    }
+
+    private var deleteButton: some View {
+        Button {
+            withAnimation { deletion?.delete() }
+        } label: {
+            Text("Delete")
+                .foregroundStyle(.white)
+                .frame(width: 74)
+                .frame(maxHeight: .infinity)
+                .background { Color.red }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func line(_ separator: Separator, _ insets: EdgeInsets?, _ tint: Color) -> some View {
+        let leading = separator == .cell ? 0 : insets?.leading
+        return ListCellLayout(
+            hasCards: style.hasCards,
+            insets: leading.map { EdgeInsets(top: 0, leading: $0, bottom: 0, trailing: 0) },
+            isSeparator: true
+        ) {
+            Rectangle().fill(tint).frame(height: pixelLength)
+        }
+    }
+}
+
+/// What touching a row does, as the navigation link in it says.
+struct ListRowLink: Equatable {
+    var follow: (() -> Void)?
+
+    static func == (lhs: ListRowLink, rhs: ListRowLink) -> Bool { (lhs.follow == nil) == (rhs.follow == nil) }
+}
+
+struct ListRowLinkKey: PreferenceKey {
+    static var defaultValue: ListRowLink { ListRowLink() }
+
+    static func reduce(value: inout ListRowLink, nextValue: () -> ListRowLink) {
+        if value.follow == nil { value = nextValue() }
     }
 }
 
@@ -374,8 +609,9 @@ extension EnvironmentValues {
     }
 }
 
-/// The chevron at the end of a row that leads somewhere, in the tertiary label colour. Its size is not
-/// measured yet: no capture shows a link in a list at rest.
+/// The chevron at the end of a row that leads somewhere, in the tertiary label colour: 7 by 12 points,
+/// 8 after what comes before it, its box ending at the row's margin (motu's ListStyleProbe, capture
+/// 51113133664).
 struct ListDisclosure: View {
     static let gap: CGFloat = 8
 

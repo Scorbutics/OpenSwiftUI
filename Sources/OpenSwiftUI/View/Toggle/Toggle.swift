@@ -497,7 +497,6 @@ extension Toggle where Label == OpenSwiftUI.Label<Text, Image> {
     }
 }
 
-#if canImport(DeveloperToolsSupport)
 // MARK: - Toggle + ImageResource
 
 @available(OpenSwiftUI_v5_0, *)
@@ -622,4 +621,3 @@ extension Toggle where Label == OpenSwiftUI.Label<Text, Image> {
         }
     }
 }
-#endif

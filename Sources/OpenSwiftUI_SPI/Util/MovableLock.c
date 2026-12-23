@@ -17,6 +17,13 @@
 extern pthread_t pthread_main_thread_np(void);
 #endif
 
+#if !OPENSWIFTUI_TARGET_OS_DARWIN
+/// Off Darwin the lock excludes nobody yet, but it still answers whether the calling thread is inside
+/// it: a Binding read while a view updates marks its state as read by that answer.
+/// There is one MovableLock in the process (Update's), so one level per thread is enough.
+static _Thread_local uint32_t thread_lock_level = 0;
+#endif
+
 static void wait_for_lock(MovableLock lock, pthread_t thread);
 static void sync_main_callback(MovableLock lock);
 
@@ -47,13 +54,21 @@ void _MovableLockDestroy(MovableLock lock) {
 }
 
 bool _MovableLockIsOwner(MovableLock lock) {
+    #if OPENSWIFTUI_TARGET_OS_DARWIN
     pthread_t owner = lock->owner_thread;
     return pthread_self() == owner;
+    #else
+    return thread_lock_level != 0;
+    #endif
 }
 
 bool _MovableLockIsOutermostOwner(MovableLock lock) {
+    #if OPENSWIFTUI_TARGET_OS_DARWIN
     pthread_t owner = lock->owner_thread;
     return pthread_self() == owner && lock->lock_level == 1;
+    #else
+    return thread_lock_level == 1;
+    #endif
 }
 
 void _MovableLockLock(MovableLock lock) {
@@ -70,6 +85,8 @@ void _MovableLockLock(MovableLock lock) {
     }
     lock->owner_thread = owner;
     lock->lock_level = 1;
+    #else
+    thread_lock_level += 1;
     #endif
 }
 
@@ -84,6 +101,8 @@ void _MovableLockUnlock(MovableLock lock) {
     }
     lock->owner_thread = NULL;
     pthread_mutex_unlock(&lock->mutex);
+    #else
+    thread_lock_level -= 1;
     #endif
 }
 

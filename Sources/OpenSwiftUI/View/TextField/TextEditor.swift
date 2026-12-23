@@ -19,6 +19,8 @@ public import OpenSwiftUICore
 @available(watchOS, unavailable)
 public struct TextEditor: View {
     var text: String
+    /// Takes a new text, as typed.
+    var edit: ((String) -> Void)?
 
     static let horizontalInset: CGFloat = 5
 
@@ -27,12 +29,14 @@ public struct TextEditor: View {
     /// Creates a plain text editor.
     public init(text: Binding<String>) {
         self.text = text.wrappedValue
+        edit = { text.wrappedValue = $0 }
     }
 
     /// Creates a plain text editor whose selection is bound.
     @available(OpenSwiftUI_v6_0, *)
     public init(text: Binding<String>, selection: Binding<TextSelection?>) {
         self.text = text.wrappedValue
+        edit = { text.wrappedValue = $0 }
     }
 
     public var body: some View {
@@ -43,6 +47,7 @@ public struct TextEditor: View {
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: text))
+            .headlessTextInput(edit)
     }
 }
 

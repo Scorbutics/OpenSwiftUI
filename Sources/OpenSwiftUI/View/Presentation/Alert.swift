@@ -32,6 +32,7 @@ extension View {
     }
 
     /// Presents an alert when a given condition is true, using a string variable as a title.
+    @_disfavoredOverload
     nonisolated public func alert<S, A>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -77,6 +78,7 @@ extension View {
 
     /// Presents an alert with a message when a given condition is true using a string variable as
     /// a title.
+    @_disfavoredOverload
     nonisolated public func alert<S, A, M>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -124,6 +126,7 @@ extension View {
 
     /// Presents an alert using the given data to produce the alert's content and a string variable
     /// as a title.
+    @_disfavoredOverload
     nonisolated public func alert<S, A, T>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -173,6 +176,7 @@ extension View {
 
     /// Presents an alert with a message using the given data to produce the alert's content and a
     /// string variable as a title.
+    @_disfavoredOverload
     nonisolated public func alert<S, A, M, T>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -245,6 +249,7 @@ extension View {
 
     /// Presents a confirmation dialog when a given condition is true, using a string variable as a
     /// title.
+    @_disfavoredOverload
     nonisolated public func confirmationDialog<S, A>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -288,6 +293,7 @@ extension View {
 
     /// Presents a confirmation dialog with a message when a given condition is true, using a string
     /// variable for the title.
+    @_disfavoredOverload
     nonisolated public func confirmationDialog<S, A, M>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -333,6 +339,7 @@ extension View {
 
     /// Presents a confirmation dialog using data to produce the dialog's content and a string
     /// variable for the title.
+    @_disfavoredOverload
     nonisolated public func confirmationDialog<S, A, T>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -379,6 +386,7 @@ extension View {
 
     /// Presents a confirmation dialog with a message using data to produce the dialog's content and
     /// a string variable for the title.
+    @_disfavoredOverload
     nonisolated public func confirmationDialog<S, A, M, T>(
         _ title: S,
         isPresented: Binding<Bool>,
@@ -545,12 +553,26 @@ extension View {
     /// Conditionally prevents interactive dismissal of presentations like popovers, sheets, and
     /// inspectors.
     nonisolated public func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View {
-        self
+        preference(key: InteractiveDismissDisabledKey.self, value: isDisabled)
+    }
+}
+
+/// Whether anything a sheet shows keeps a swipe from dismissing it.
+struct InteractiveDismissDisabledKey: PreferenceKey {
+    static var defaultValue: Bool { false }
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
     }
 }
 
 @available(OpenSwiftUI_v4_0, *)
 extension View {
+    /// Sets the visibility of the drag indicator on top of a sheet.
+    nonisolated public func presentationContentInteraction(_ behavior: PresentationContentInteraction) -> some View {
+        self
+    }
+
     /// Sets the visibility of the drag indicator on top of a sheet.
     nonisolated public func presentationDragIndicator(_ visibility: Visibility) -> some View {
         self
@@ -586,4 +608,21 @@ extension View {
     ) -> some View {
         self
     }
+}
+
+/// A behavior that you can use to influence how a presentation responds to swipe gestures. Nothing resizes a
+/// sheet by a swipe here.
+@available(OpenSwiftUI_v4_0, *)
+public struct PresentationContentInteraction: Equatable, Sendable {
+    private enum Kind { case automatic, resizes, scrolls }
+
+    private let kind: Kind
+
+    public static var automatic: PresentationContentInteraction { .init(kind: .automatic) }
+
+    /// A behavior that resizes the presentation first.
+    public static var resizes: PresentationContentInteraction { .init(kind: .resizes) }
+
+    /// A behavior that scrolls the content first.
+    public static var scrolls: PresentationContentInteraction { .init(kind: .scrolls) }
 }

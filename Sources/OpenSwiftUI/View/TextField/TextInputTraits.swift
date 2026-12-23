@@ -95,7 +95,7 @@ private struct TextInputTraitsKey: EnvironmentKey {
     static var defaultValue: TextInputTraits { .init() }
 }
 
-/// The submit actions in scope, outermost last.
+/// The submit actions in scope, outermost first.
 struct SubmitAction {
     var triggers: SubmitTriggers
     var action: () -> Void
@@ -165,5 +165,11 @@ extension View {
         _ action: @escaping () -> Void
     ) -> some View {
         transformEnvironment(\.submitActions) { $0.append(SubmitAction(triggers: triggers, action: action)) }
+    }
+
+    /// Prevents submission triggers originating from this view to invoke a submission action configured by a
+    /// submission modifier higher up in the view hierarchy.
+    nonisolated public func submitScope(_ isBlocking: Bool = true) -> some View {
+        transformEnvironment(\.submitActions) { if isBlocking { $0 = [] } }
     }
 }

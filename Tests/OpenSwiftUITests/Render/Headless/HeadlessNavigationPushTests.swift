@@ -53,6 +53,37 @@ private struct Bound: View {
     }
 }
 
+/// A link with no label of its own, pushed by a button in the bar (iOS 13's way to push from code).
+private struct FromTheBar: View {
+    @State private var shows = false
+
+    var body: some View {
+        NavigationView {
+            VStack {
+                NavigationLink(destination: Text("Pushed"), isActive: $shows) {}
+                Text("Root")
+            }
+            .navigationBarTitle(Text("Title"))
+            .navigationBarItems(trailing: Button("Go") { shows = true })
+        }
+    }
+}
+
+/// Tabs chosen from code: only the tab view reads the selection, through an optional binding.
+private struct Tabs: View {
+    @State private var tab = 0
+
+    var body: some View {
+        VStack {
+            TabView(selection: $tab) {
+                Text("First").tag(0).tabItem { Text("One") }
+                Text("Second").tag(1).tabItem { Text("Two") }
+            }
+            Button("Go") { tab = 1 }
+        }
+    }
+}
+
 // The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
@@ -88,6 +119,21 @@ struct HeadlessNavigationPushTests {
         let shown = labels(r)
         #expect(shown.contains("Details"))
         #expect(!shown.contains("Open"))
+    }
+
+    @Test
+    func aBarButtonPushesThroughALinkWithNoLabel() {
+        let r = renderer(FromTheBar())
+        press("Go", in: r)
+        #expect(labels(r).contains("Pushed"))
+    }
+
+    /// State read only through an optional binding still updates the view that read it.
+    @Test
+    func aTabChosenFromCodeIsShown() {
+        let r = renderer(Tabs())
+        press("Go", in: r)
+        #expect(labels(r).contains("Second") && !labels(r).contains("First"))
     }
 
     @Test
