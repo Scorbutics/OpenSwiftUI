@@ -49,7 +49,7 @@ struct SectionPicker<SelectionValue>: View where SelectionValue: Hashable {
 
     var body: some View {
         let content = PickerContentView(selection: configuration.multiSelection, items: children)
-            #if os(iOS) || os(visionOS)
+            #if os(iOS) || os(visionOS) || !canImport(Darwin)
             .toggleStyle(CheckmarkToggleStyle())
             #endif
         return StaticIf(in: .menu) {
