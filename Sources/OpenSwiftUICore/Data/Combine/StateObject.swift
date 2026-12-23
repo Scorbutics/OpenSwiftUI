@@ -319,10 +319,11 @@ public struct StateObject<ObjectType>: DynamicProperty where ObjectType: Observa
                 }
                 changed = true
             }
-            let object = object!
-            // NOTE: This should be withUnsafeMutablePointer IMO. Currently align with SwiftUI implementation.
-            let updated = withUnsafePointer(to: object) { pointer in
-                links.update(container: UnsafeMutableRawPointer(mutating: pointer), phase: phase) || changed
+            // Written through its own storage: the seed the update counts must be in the object the view is
+            // given, or a view that hands the object on unread (to a GeometryReader's content) looks unchanged.
+            var object = object!
+            let updated = withUnsafeMutablePointer(to: &object) { pointer in
+                links.update(container: UnsafeMutableRawPointer(pointer), phase: phase) || changed
             }
             property.storage = .object(object)
             return updated

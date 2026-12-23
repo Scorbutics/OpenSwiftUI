@@ -19,11 +19,38 @@ private struct Counted: View {
     var body: some View { Text("Count \(model.count)") }
 }
 
+/// Its body reads nothing of the model: only the geometry reader's content does.
+private struct ReadWithin: View {
+    @StateObject private var model = Model()
+
+    var body: some View {
+        GeometryReader { _ in
+            VStack {
+                Text("Count \(model.count)")
+                Button("Add") { model.count += 1 }
+            }
+        }
+    }
+}
+
 /// An app that publishes from a background thread, as many do from a download's completion: iOS warns, and
 /// shows the change.
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
 struct HeadlessBackgroundPublishTests {
+    @Test
+    func aChangeReadOnlyInAGeometryReadersContentIsShown() throws {
+        let renderer = _HeadlessRenderer(rootView: AnyView(ReadWithin()), width: 200, height: 200, scale: 1)
+        renderer.enableAccessibility()
+        for count in 1 ... 3 {
+            _ = renderer.render()
+            let add = try #require(renderer.accessibilityNodes().first { $0.label == "Add" }?.id)
+            #expect(renderer.performAccessibilityAction(on: add))
+            _ = renderer.render()
+            #expect(renderer.accessibilityNodes().contains { $0.label == "Count \(count)" })
+        }
+    }
+
     @Test
     func aChangePublishedFromAnotherThreadIsShownWhileFramesAreDrawn() async throws {
         let model = Model()
