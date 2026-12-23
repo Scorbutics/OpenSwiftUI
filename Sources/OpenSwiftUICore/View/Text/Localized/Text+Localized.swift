@@ -260,7 +260,6 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation {
             #endif
             }
         }
-        #if canImport(Darwin)
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: false,
             interpretedSyntax: .inlineOnlyPreservingWhitespace,
@@ -279,9 +278,6 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation {
         ].contains { inlinePresentationIntent, link, _ in
             inlinePresentationIntent != nil || link != nil
         }
-        #else
-        return false
-        #endif
     }
 
     package func resolve(
@@ -360,6 +356,34 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation {
         #else
         let bundle = bundle ?? .main
         let localizedString = _LocalizeString(bundle, key, table, environment.locale)
+        if Semantics.MarkdownSupportForLocalizedStringKey.isEnabled {
+            let markdown = _LocalizeAttributedString(bundle, key, table, environment.locale)
+            // Text without Markdown keeps the plain route.
+            if markdown.string != localizedString || markdown.hasAttributes {
+                guard hasFormatting else {
+                    result.append(markdown, in: environment, with: options)
+                    return
+                }
+                let inflectionArguments = getArgumentsForInflection(
+                    for: markdown,
+                    in: environment,
+                    idiom: result.idiom,
+                    with: options,
+                    including: result.style
+                )
+                resolveArguments(
+                    from: markdown.formatted(
+                        locale: environment.locale,
+                        arguments: inflectionArguments.arguments
+                    ),
+                    into: &result,
+                    in: environment,
+                    options: options,
+                    isUniqueSizeVariant: inflectionArguments.isUniqueSizeVariant
+                )
+                return
+            }
+        }
         guard hasFormatting else {
             result.append(localizedString, in: environment, with: options)
             return
@@ -1290,7 +1314,14 @@ package func _LocalizeString(_ bundle: Bundle, _ key: String, _ table: String?, 
 }
 
 package func _LocalizeAttributedString(_ bundle: Bundle, _ key: String, _ table: String?, _ locale: Locale?) -> NSAttributedString {
-    NSAttributedString(string: bundle.localizedString(forKey: key, value: nil, table: table))
+    let string = bundle.localizedString(forKey: key, value: nil, table: table)
+    guard let markdown = try? AttributedString(
+        markdown: string,
+        options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    ) else {
+        return NSAttributedString(string: string)
+    }
+    return NSAttributedString(openSwiftUIAttributedString: markdown)
 }
 
 // Linux Foundation does not provide libswiftObjectiveC's NSObject CVarArg conformance yet.

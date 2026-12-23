@@ -639,7 +639,7 @@ extension NSAttributedString {
             self.init(string: String(attributedString.characters))
         }
         #else
-        self.init(string: String(attributedString.characters))
+        self.init(attributedString: .bridging(attributedString))
         #endif
     }
 }
