@@ -169,7 +169,12 @@ private struct ScrollingContent<Content: View>: View {
             // captures 50755749498 and 50921653622: finger 5, content 2.67 past the edge, banded).
             // Under a navigation bar, in the window: the viewport's top moves as a large title collapses, and
             // a finger measured from it would seem to move with it.
-            DragGesture(minimumDistance: 5, coordinateSpace: isVertical && navigationBar != nil ? .global : .local)
+            // One that begins across what this view scrolls along is left to what is in it.
+            DragGesture(
+                minimumDistance: 5,
+                coordinateSpace: isVertical && navigationBar != nil ? .global : .local,
+                allowedDirections: axes == .vertical ? .vertical : axes == .horizontal ? .horizontal : .all
+            )
                 .onChanged { value in
                     if start == nil {
                         // A finger stops a fling or a bounce where it shows the content.

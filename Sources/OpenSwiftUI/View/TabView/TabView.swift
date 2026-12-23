@@ -107,6 +107,34 @@ public enum _HeadlessTabBar {
     public static var isHiddenByDefault: @MainActor () -> Bool = { false }
 }
 
+/// The bar of the tab view a view is in, for an app's UIKit code to hide while its tab is shown
+/// (`tabBarController?.tabBar.isHidden`). The same object as long as the tab is: a new one would have
+/// everything under the tab updated.
+@_spi(Headless)
+@MainActor
+public final class _HeadlessTabBarHold {
+    public var isHidden = false {
+        didSet { if isHidden != oldValue { changed(isHidden) } }
+    }
+
+    fileprivate var changed: (Bool) -> Void = { _ in }
+
+    fileprivate init() {}
+}
+
+private struct HeadlessTabBarHoldKey: EnvironmentKey {
+    static var defaultValue: _HeadlessTabBarHold? { nil }
+}
+
+@_spi(Headless)
+extension EnvironmentValues {
+    /// The bar of the tab view this is in.
+    public var _headlessTabBar: _HeadlessTabBarHold? {
+        get { self[HeadlessTabBarHoldKey.self] }
+        set { self[HeadlessTabBarHoldKey.self] = newValue }
+    }
+}
+
 // MARK: - TabViewLayout
 
 private struct TabViewLayout: View {
@@ -141,9 +169,17 @@ private struct TabViewLayout: View {
     @State
     private var visibilities: [Int: Visibility] = [:]
 
+    /// The tabs whose UIKit code hid the bar.
+    @State
+    private var hiding: Set<Int> = []
+
+    @State
+    private var holds = TabBarHolds()
+
     /// Whether the bar is hidden: by the tab shown, or by the app for every tab bar.
     private var isBarHidden: Bool {
-        switch visibilities[selected] ?? .automatic {
+        if hiding.contains(selected) { return true }
+        return switch visibilities[selected] ?? .automatic {
         case .hidden: true
         case .visible: false
         case .automatic: _HeadlessTabBar.isHiddenByDefault()
@@ -171,6 +207,9 @@ private struct TabViewLayout: View {
                     .transformPreference(ContentUnderBottomBarKey.self) { $0 = false }
                     .onPreferenceChange(TabBarAppearanceKey.self) { visibilities[index] = $0[.tabBar]?.visibility }
                     .transformPreference(TabBarAppearanceKey.self) { $0 = [:] }
+                    .environment(\._headlessTabBar, holds.of(index) { isHidden in
+                        if isHidden { hiding.insert(index) } else { hiding.remove(index) }
+                    })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
                     .accessibilityElement(children: .contain)
@@ -242,6 +281,19 @@ private struct TabViewLayout: View {
 }
 
 /// A tab is shown or not; a page is where it is.
+/// Each tab's hold on the bar.
+@MainActor
+private final class TabBarHolds {
+    private var tabs: [Int: _HeadlessTabBarHold] = [:]
+
+    func of(_ index: Int, changed: @escaping (Bool) -> Void) -> _HeadlessTabBarHold {
+        let hold = tabs[index] ?? _HeadlessTabBarHold()
+        tabs[index] = hold
+        hold.changed = changed
+        return hold
+    }
+}
+
 private struct TabPlace: ViewModifier {
     var isSelected: Bool
     var page: CGFloat?

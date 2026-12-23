@@ -627,6 +627,10 @@ private struct NavigationLevel<Content: View>: View {
     @State
     private var isBackHidden = false
 
+    /// The safe area the level was given, a tab bar's under it, which it goes past.
+    @State
+    private var given = EdgeInsets()
+
     var body: some View {
         // Each level is edited on its own: its bar's edit button and its list share the mode.
         level.modifier(EditModeScopeModifier(isActive: true))
@@ -657,13 +661,15 @@ private struct NavigationLevel<Content: View>: View {
                 search: search.flatMap { $0.isInDrawer ? $0 : nil },
                 motion: NavigationBarMotion(slid: slid, cover: cover, width: width, isLeaving: isBarLeaving),
                 barScroll: barScroll,
-                scrolled: scrolled
+                scrolled: scrolled,
+                given: given
             )
             GeometryReader { proxy in
                 layout.placed(in: proxy)
             }
         }
         .ignoresSafeArea()
+        .onGeometryChange(for: EdgeInsets.self, of: { $0.safeAreaInsets }) { given = $0 }
         .onPreferenceChange(NavigationTitleKey.self) { title = $0 }
         .onPreferenceChange(ToolbarKey.self) { toolbar = $0 }
         .onPreferenceChange(NavigationBarAppearanceKey.self) { barAppearance = $0 }
@@ -739,11 +745,13 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
     var motion: NavigationBarMotion
     /// The stack's frame in the window, but for how far along it is, which its motion changes.
     var frame: CGRect = .zero
-    /// The safe area the stack was given, for a window the renderer does not describe.
+    /// The safe area the stack was given above and below, once placed.
     var safeArea: EdgeInsets = EdgeInsets()
     /// How the content's scroll view tells the bar where it is, and how far it is scrolled.
     var barScroll: BarScroll
     var scrolled: CGFloat
+    /// The safe area its level was given.
+    var given: EdgeInsets
 
     var animatableData: CGFloat {
         get { scrolled }
@@ -752,9 +760,9 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
 
     func placed(in proxy: GeometryProxy) -> Self {
         var layout = self
-        let frame = proxy.frame(in: .global), safeArea = proxy.safeAreaInsets
+        let frame = proxy.frame(in: .global)
         layout.frame = CGRect(x: 0, y: frame.minY, width: frame.width, height: frame.height)
-        layout.safeArea = EdgeInsets(top: safeArea.top, leading: 0, bottom: safeArea.bottom, trailing: 0)
+        layout.safeArea = EdgeInsets(top: given.top, leading: 0, bottom: given.bottom, trailing: 0)
         return layout
     }
 
@@ -763,9 +771,9 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
 
     var body: some View {
         let window = window ?? _HeadlessWindow(
-            size: CGSize(width: frame.maxX, height: frame.maxY + safeArea.bottom),
-            safeArea: EdgeInsets(top: frame.minY + safeArea.top, leading: 0, bottom: safeArea.bottom, trailing: 0),
-            statusBarHeight: frame.minY + safeArea.top
+            size: CGSize(width: frame.maxX, height: frame.maxY),
+            safeArea: EdgeInsets(top: frame.minY, leading: 0, bottom: 0, trailing: 0),
+            statusBarHeight: frame.minY
         )
         let titleText = title?.title
         // A title, or a principal item in its place, keeps the large title's band (the oracle,

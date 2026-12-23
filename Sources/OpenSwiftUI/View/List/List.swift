@@ -527,7 +527,7 @@ struct ListSectionHeader: View {
 
 extension SubviewsCollection {
     func enumerated() -> [(offset: Int, element: Subview)] {
-        Array(zip(indices, self)).map { (offset: $0.0 - startIndex, element: $0.1) }
+        base.allElements.enumerated().map { (offset: $0.offset, element: Subview($0.element)) }
     }
 }
 

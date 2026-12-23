@@ -112,6 +112,31 @@ extension _VariadicView.Children: RandomAccessCollection {
         }
         return element
     }
+
+    /// Every element, in one pass over the list: each subscript is one from its beginning.
+    package var allElements: [Element] {
+        var elements: [Element] = []
+        Update.ensure {
+            var start = 0
+            var transform = transform
+            list.applySublists(from: &start, list: nil, transform: &transform) { sublist in
+                for index in sublist.start ..< Swift.max(sublist.start, sublist.count) {
+                    elements.append(Element(
+                        view: .init(
+                            elements: sublist.elements,
+                            id: sublist.id,
+                            index: index,
+                            count: sublist.count,
+                            contentSubgraph: contentSubgraph
+                        ),
+                        traits: sublist.traits
+                    ))
+                }
+                return true
+            }
+        }
+        return elements
+    }
 }
 
 @available(*, unavailable)

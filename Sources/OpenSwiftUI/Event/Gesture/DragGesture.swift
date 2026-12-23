@@ -159,11 +159,11 @@ public struct DragGesture: PrimitiveGesture, PubliclyPrimitiveGesture, Gesture {
 
     init(
         minimumDistance: CGFloat,
-        coordinateSpace: some CoordinateSpaceProtocol,
+        coordinateSpace: CoordinateSpace,
         allowedDirections: _EventDirections
     ) {
         self.minimumDistance = minimumDistance
-        self.coordinateSpace = coordinateSpace.coordinateSpace
+        self.coordinateSpace = coordinateSpace
         self.allowedDirections = allowedDirections
     }
 
@@ -257,10 +257,12 @@ private struct SpatialDragGesture: Gesture {
             )
             if state.value == nil, minimumDistance > 0 {
                 let translation = start.globalLocation - currentEvent.globalLocation
-                guard Double(minimumDistance) <= translation.magnitude,
-                      translation.withinRange(axes: allowedDirections, rangeCosine: 0.5)
-                else {
+                guard Double(minimumDistance) <= translation.magnitude else {
                     return event.isEnded ? .failed : .possible(state.value)
+                }
+                // Begun another way, it is another gesture's (a sideways row in a page that scrolls down).
+                guard translation.withinRange(axes: allowedDirections, rangeCosine: 0.5) else {
+                    return .failed
                 }
             }
             state.value = value
