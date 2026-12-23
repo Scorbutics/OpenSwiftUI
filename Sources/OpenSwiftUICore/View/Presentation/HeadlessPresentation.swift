@@ -160,6 +160,14 @@ package struct HeadlessPresentationRoot: View {
             if isReceded {
                 Color.black
                     .ignoresSafeArea()
+                // The presenter's own background goes back with it, where the app paints none (the oracle, motu's
+                // recording of dime, run 51396649769: 10 points of it, dimmed, over the sheet).
+                PresenterPage(window: window, origin: CGPoint(x: 0, y: topInset))
+                    .fill(.background)
+                    .transition(.modifier(
+                        active: PresenterRecede(amount: 0, origin: CGPoint(x: 0, y: topInset), windowWidth: window.width, top: topInset),
+                        identity: PresenterRecede(amount: 1, origin: CGPoint(x: 0, y: topInset), windowWidth: window.width, top: topInset)
+                    ))
             }
             // Each layer takes every touch in the window and is modal to a screen reader, so the
             // presenter under it is neither touched nor read (PresentationLayers.swift).
@@ -168,7 +176,7 @@ package struct HeadlessPresentationRoot: View {
             content
                 .overlay {
                     if isReceded {
-                        PresenterCorners(radius: 10 * window.width / (window.width - 32))
+                        PresenterPage(window: window, origin: presenterFrame.origin, isAround: true)
                             .fill(Color.black, style: FillStyle(eoFill: true))
                             .transition(.opacity)
                     }
@@ -270,13 +278,18 @@ package struct HeadlessPresentationRoot: View {
     }
 }
 
-/// What is outside a rounded rectangle as large as the view: its four corners.
-private struct PresenterCorners: Shape {
-    var radius: CGFloat
+/// The window with its corners rounded to 10 points once it has receded, for a view at `origin` in it; or what is
+/// around that, its four corners.
+private struct PresenterPage: Shape {
+    var window: CGSize
+    var origin: CGPoint
+    var isAround = false
 
-    nonisolated func path(in rect: CGRect) -> Path {
-        var path = Path(rect)
-        path.addRoundedRect(in: rect, cornerSize: CGSize(width: radius, height: radius), style: .continuous)
+    nonisolated func path(in _: CGRect) -> Path {
+        let page = CGRect(origin: CGPoint(x: -origin.x, y: -origin.y), size: window)
+        let radius = 10 * window.width / (window.width - 32)
+        var path = isAround ? Path(page) : Path()
+        path.addRoundedRect(in: page, cornerSize: CGSize(width: radius, height: radius), style: .continuous)
         return path
     }
 }

@@ -180,6 +180,9 @@ struct HeadlessPresentationTests {
         let presenter = try #require(item("Root", in: r)?.frame)
         #expect(abs(presenter[0] - receded.x) < 0.5)
         #expect(abs(presenter[1] - receded.y) < 0.5)
+        // Its background goes back with it, whatever the app paints: 16 points from each side, its top at 62.
+        let page = try #require(r.renderFrame(after: 0).items.first { $0.color?.red == 1 && abs($0.frame[0] - 16) < 0.5 }?.path)
+        #expect(page.contains("C24.32 62.126 26.041 62 33.952 62 L368.048 62"))
         // The receded presenter is dimmed by black at 12 %, over the whole window.
         let dims = r.renderFrame(after: 0).items.filter { item in
             guard item.frame == [0, 0, 402, 874], let color = item.color, color.red == 0 else { return false }
