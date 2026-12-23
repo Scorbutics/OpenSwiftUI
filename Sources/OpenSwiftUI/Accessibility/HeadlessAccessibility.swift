@@ -228,17 +228,20 @@ private struct HeadlessImageAccessibilityProvider: ImageAccessibilityProvider {
     @ViewBuilder
     static func makeView(image: Image, resolved: Image.Resolved) -> some View {
         if !resolved.decorative, let label = resolved.label {
+            // An image's own name is not read with other text (the oracle, motu's recordings of Wiggles, Skailer and
+            // Expenso, run 51371440023: a button of a picture or symbol and texts is its texts; of one alone, its name).
+            let storage = AccessibilityLabelStorage(texts: [label.text], placement: label.isName ? .optional : .assign)
             if let glyph = glyphInsets(resolved) {
                 resolved.overlay {
                     Color.clear
                         .accessibilityElement()
-                        .accessibilityLabel(label.text)
+                        .accessibility(AccessibilityProperties.LabelKey.self, storage)
                         .accessibilityAddTraits(.isImage)
                         .padding(glyph)
                 }
             } else {
                 resolved
-                    .accessibilityLabel(label.text)
+                    .accessibility(AccessibilityProperties.LabelKey.self, storage)
                     .accessibilityAddTraits(.isImage)
             }
         } else {

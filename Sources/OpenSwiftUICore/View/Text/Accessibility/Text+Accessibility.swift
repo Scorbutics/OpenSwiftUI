@@ -299,6 +299,8 @@ final package class AccessibilityTextModifier: AnyTextModifier {
 package enum AccessibilityImageLabel: Equatable {
     case text(Text)
     case systemSymbol(String)
+    /// The image's own name, for want of a label: other text read with it takes its place.
+    case name(Text)
 
     package init?(_ description: String?) {
         guard let description else { return nil }
@@ -342,9 +344,17 @@ package enum AccessibilityImageLabel: Equatable {
         }
     }
 
+    /// The image's own name, or its symbol's: not a label someone gave it.
+    package var isName: Bool {
+        switch self {
+        case .text: false
+        case .systemSymbol, .name: true
+        }
+    }
+
     package var text: Text {
         switch self {
-        case let .text(text):
+        case let .text(text), let .name(text):
             text
         case let .systemSymbol(string):
             Text(anyTextStorage: SystemSymbolTextStorage(symbolName: string))

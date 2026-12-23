@@ -707,7 +707,7 @@ extension Image {
             NamedImageProvider(
                 name: name,
                 location: .bundle(bundle ?? Bundle.main),
-                label: AccessibilityImageLabel(Text(LocalizedStringKey(name), bundle: bundle)),
+                label: .name(Text(LocalizedStringKey(name), bundle: bundle)),
                 decorative: false
             )
         )
@@ -1180,7 +1180,7 @@ extension Image {
                 name: name,
                 value: variableValue.map { Float($0) },
                 location: .bundle(bundle ?? Bundle.main),
-                label: AccessibilityImageLabel(Text(LocalizedStringKey(name), bundle: bundle)),
+                label: .name(Text(LocalizedStringKey(name), bundle: bundle)),
                 decorative: false
             )
         )

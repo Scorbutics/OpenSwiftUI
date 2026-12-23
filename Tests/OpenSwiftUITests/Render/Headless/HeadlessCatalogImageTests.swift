@@ -65,6 +65,21 @@ private enum Catalog {
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
 struct HeadlessCatalogImageTests {
+    /// As iOS reads them (motu's recordings of Wiggles and Expenso, run 51371440023).
+    @Test
+    func aPicturesNameIsNotReadWithOtherText() {
+        _ = Catalog.root
+        let renderer = _HeadlessRenderer(rootView: AnyView(VStack {
+            Button {} label: { Image("catalog_dog"); Text("Dog") }
+            Button {} label: { Image("catalog_dog") }
+            Button {} label: { Image("catalog_dog", label: Text("A dog")); Text("Rex") }
+            Button {} label: { Image(systemName: "star"); Text("Star") }
+        }), width: 200, scale: 3)
+        renderer.enableAccessibility()
+        _ = renderer.render()
+        #expect(renderer.accessibilityNodes().map(\.label) == ["Dog", "catalog_dog", "A dog, Rex", "Star"])
+    }
+
     private func images<V: View>(_ view: V, scale: CGFloat = 3) -> [_HeadlessSnapshot.Item] {
         _ = Catalog.root
         return _HeadlessRenderer(rootView: AnyView(view), width: 200, scale: scale).render().items.filter { $0.kind == .image }
