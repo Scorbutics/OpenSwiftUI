@@ -1,0 +1,2 @@
+# A patch carries its upstream context verbatim, trailing spaces included.
+Scripts/wasm/*.patch -whitespace

@@ -5,8 +5,11 @@
 //  Status: WIP. A field at rest, as an iPhone draws it (motu oracle, iPhone 16 Pro, iOS 18.5): as
 //  wide as it is offered, 22⅓ points tall, its text on one line at its leading edge, in the middle
 //  of its height; empty, its prompt (else its title) in the placeholder colour. One accessibility
-//  element, labelled with its title. A headless host types into it
-//  (HeadlessTextInput.swift). Focus, a caret and the field styles' looks are not implemented.
+//  element, read as its text, else its prompt or title. Without UIKit it is edited through _HeadlessTextInput: tapped, it
+//  takes what is typed at its end, a steady caret after it (the caret is not measured against the
+//  oracle; it does not move, and nothing is selected). FocusState and the field styles' looks are not
+//  implemented, nor a formatted value edited by the
+//  keyboard. A host may also type a whole text at once (HeadlessTypedText.swift).
 
 public import Foundation
 public import OpenSwiftUICore
@@ -15,13 +18,14 @@ public import OpenSwiftUICore
 
 @available(OpenSwiftUI_v1_0, *)
 public struct TextField<Label>: View where Label: View {
-    var text: String
+    /// What the field edits; a constant for a field at rest only (a formatted value).
+    var text: Binding<String>
     var prompt: Text?
     var title: Text?
     var label: Label
     var axis: Axis = .horizontal
-    /// Takes a new text, as typed.
-    var edit: ((String) -> Void)?
+    /// What a whole text typed at once does, where that is more than to be the text (a value parsed, a commit).
+    var typed: ((String) -> Void)?
 
     /// A field's height with one line of body text (the oracle: 22⅓).
     static var lineHeight: CGFloat { 22 + 1.0 / 3 }
@@ -30,7 +34,18 @@ public struct TextField<Label>: View where Label: View {
     /// TextField(_:text:axis:) with Axis.vertical, 21⅓).
     static var verticalLineHeight: CGFloat { 21 + 1.0 / 3 }
 
+    #if !canImport(Darwin)
+    @State private var id: Int?
+    @State private var isEditing = false
+    @Environment(\.submitActions) private var submitActions
+    @Environment(\.isEnabled) private var isEnabled
+    #endif
+
     init(text: String, prompt: Text?, title: Text?, label: Label) {
+        self.init(text: .constant(text), prompt: prompt, title: title, label: label)
+    }
+
+    init(text: Binding<String>, prompt: Text?, title: Text?, label: Label) {
         self.text = text
         self.prompt = prompt
         self.title = title
@@ -41,29 +56,74 @@ public struct TextField<Label>: View where Label: View {
         StyledTextField(field: TextField<_TextFieldStyleLabel>(self), plain: plain)
     }
 
+    /// The same field, as a style is given it.
     init<L>(_ field: TextField<L>) where Label == _TextFieldStyleLabel {
         self.init(text: field.text, prompt: field.prompt, title: field.title, label: _TextFieldStyleLabel())
         axis = field.axis
-        edit = field.edit
+        typed = field.typed
     }
 
     private var plain: some View {
+        #if canImport(Darwin)
+        field
+        #else
+        field
+            .onTapGesture { if isEnabled { edit() } }
+            .accessibilityAction { if isEnabled { edit() } }
+            // Gone from the screen, it is not edited any more.
+            .onDisappear { if let id, _HeadlessTextInput.field?.id == id { _HeadlessTextInput.end() } }
+        #endif
+    }
+
+    private var field: some View {
         ZStack(alignment: .leading) {
-            if text.isEmpty {
+            if text.wrappedValue.isEmpty {
                 if let placeholder = prompt ?? title {
                     placeholder.foregroundStyle(Self.placeholderColor)
                 }
-            } else {
-                Text(verbatim: text)
             }
+            #if canImport(Darwin)
+            if !text.wrappedValue.isEmpty { Text(verbatim: text.wrappedValue) }
+            #else
+            if isEditing {
+                HStack(alignment: .lastTextBaseline, spacing: 0) {
+                    Text(verbatim: text.wrappedValue)
+                    // As tall as a line and nothing wide: the caret is in the middle of the text's last one.
+                    Text(verbatim: "\u{200B}").overlay {
+                        Capsule().fill(.tint).frame(width: 2, height: 21)
+                    }
+                }
+            } else if !text.wrappedValue.isEmpty {
+                Text(verbatim: text.wrappedValue)
+            }
+            #endif
         }
-        .lineLimit(1)
+        // A field that grows vertically wraps its text; the other keeps it on one line.
+        .lineLimit(axis == .vertical ? nil : 1)
         .frame(maxWidth: .infinity, minHeight: axis == .vertical ? Self.verticalLineHeight : Self.lineHeight, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title ?? prompt ?? Text(verbatim: ""))
-        .headlessTextInput(submits: axis == .vertical ? nil : .text, edit)
+        // As the oracle reads one: its text; empty, its prompt, else its title.
+        .accessibilityLabel(text.wrappedValue.isEmpty ? prompt ?? title ?? Text(verbatim: "") : Text(verbatim: text.wrappedValue))
+        .headlessTextInput(submits: axis == .vertical ? nil : .text) { [text, typed] in
+            if let typed { typed($0) } else { text.wrappedValue = $0 }
+        }
     }
+
+    #if !canImport(Darwin)
+    private func edit() {
+        let id = self.id ?? _HeadlessTextInput.makeID()
+        self.id = id
+        isEditing = true
+        let state = $isEditing
+        let actions = submitActions
+        _HeadlessTextInput.begin(.init(
+            id: id, text: text, isMultiline: axis == .vertical,
+            submit: { actions.submit(.text) },
+            ended: { state.wrappedValue = false }
+        ))
+    }
+    #endif
 
     /// The colour of a prompt (the documented placeholder text colour: #3C3C43 at 30%).
     static var placeholderColor: Color {
@@ -80,26 +140,22 @@ extension TextField: Sendable {}
 extension TextField where Label == Text {
     /// Creates a text field with a text label generated from a localized title string.
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>) {
-        self.init(text: text.wrappedValue, prompt: nil, title: Text(titleKey), label: Text(titleKey))
-        edit = { text.wrappedValue = $0 }
+        self.init(text: text, prompt: nil, title: Text(titleKey), label: Text(titleKey))
     }
 
     /// Creates a text field with a text label generated from a title string.
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>) where S: StringProtocol {
-        self.init(text: text.wrappedValue, prompt: nil, title: Text(title), label: Text(title))
-        edit = { text.wrappedValue = $0 }
+        self.init(text: text, prompt: nil, title: Text(title), label: Text(title))
     }
 
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?) {
-        self.init(text: text.wrappedValue, prompt: prompt, title: Text(titleKey), label: Text(titleKey))
-        edit = { text.wrappedValue = $0 }
+        self.init(text: text, prompt: prompt, title: Text(titleKey), label: Text(titleKey))
     }
 
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, prompt: Text?) where S: StringProtocol {
-        self.init(text: text.wrappedValue, prompt: prompt, title: Text(title), label: Text(title))
-        edit = { text.wrappedValue = $0 }
+        self.init(text: text, prompt: prompt, title: Text(title), label: Text(title))
     }
 
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, axis: Axis) {
@@ -127,25 +183,25 @@ extension TextField where Label == Text {
     @available(*, deprecated, message: "Renamed TextField.init(_:text:onEditingChanged:). Use FocusState<T> and View.focused(_:equals:) for functionality previously provided by the onCommit parameter.")
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void) {
         self.init(titleKey, text: text)
-        edit = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false); onCommit() }
+        typed = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false); onCommit() }
     }
 
     @available(*, deprecated)
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void) where S: StringProtocol {
         self.init(title, text: text)
-        edit = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false); onCommit() }
+        typed = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false); onCommit() }
     }
 
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) {
         self.init(titleKey, text: text)
-        edit = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false) }
+        typed = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false) }
     }
 
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) where S: StringProtocol {
         self.init(title, text: text)
-        edit = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false) }
+        typed = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false) }
     }
 }
 
@@ -156,8 +212,7 @@ extension TextField {
     /// Creates a text field with a prompt and a label view (which an iPhone does not show outside a
     /// form).
     nonisolated public init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) {
-        self.init(text: text.wrappedValue, prompt: prompt, title: nil, label: label())
-        edit = { text.wrappedValue = $0 }
+        self.init(text: text, prompt: prompt, title: nil, label: label())
     }
 
     nonisolated public init(text: Binding<String>, prompt: Text? = nil, axis: Axis, @ViewBuilder label: () -> Label) {
@@ -178,7 +233,7 @@ extension TextField {
         @ViewBuilder label: () -> Label
     ) where F: ParseableFormatStyle, F.FormatOutput == String {
         self.init(text: format.format(value.wrappedValue), prompt: prompt, title: nil, label: label())
-        edit = { if let typed = try? format.parseStrategy.parse($0) { value.wrappedValue = typed } }
+        typed = { if let typed = try? format.parseStrategy.parse($0) { value.wrappedValue = typed } }
     }
 
     nonisolated public init<F>(
@@ -188,7 +243,7 @@ extension TextField {
         @ViewBuilder label: () -> Label
     ) where F: ParseableFormatStyle, F.FormatOutput == String {
         self.init(text: value.wrappedValue.map(format.format) ?? "", prompt: prompt, title: nil, label: label())
-        edit = { value.wrappedValue = $0.isEmpty ? nil : (try? format.parseStrategy.parse($0)) ?? value.wrappedValue }
+        typed = { value.wrappedValue = $0.isEmpty ? nil : (try? format.parseStrategy.parse($0)) ?? value.wrappedValue }
     }
 }
 
@@ -196,24 +251,24 @@ extension TextField {
 extension TextField where Label == Text {
     nonisolated public init<F>(_ titleKey: LocalizedStringKey, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil) where F: ParseableFormatStyle, F.FormatOutput == String {
         self.init(text: format.format(value.wrappedValue), prompt: prompt, title: Text(titleKey), label: Text(titleKey))
-        edit = { if let typed = try? format.parseStrategy.parse($0) { value.wrappedValue = typed } }
+        typed = { if let typed = try? format.parseStrategy.parse($0) { value.wrappedValue = typed } }
     }
 
     nonisolated public init<F>(_ titleKey: LocalizedStringKey, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil) where F: ParseableFormatStyle, F.FormatOutput == String {
         self.init(text: value.wrappedValue.map(format.format) ?? "", prompt: prompt, title: Text(titleKey), label: Text(titleKey))
-        edit = { value.wrappedValue = $0.isEmpty ? nil : (try? format.parseStrategy.parse($0)) ?? value.wrappedValue }
+        typed = { value.wrappedValue = $0.isEmpty ? nil : (try? format.parseStrategy.parse($0)) ?? value.wrappedValue }
     }
 
     @_disfavoredOverload
     nonisolated public init<S, F>(_ title: S, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil) where S: StringProtocol, F: ParseableFormatStyle, F.FormatOutput == String {
         self.init(text: format.format(value.wrappedValue), prompt: prompt, title: Text(title), label: Text(title))
-        edit = { if let typed = try? format.parseStrategy.parse($0) { value.wrappedValue = typed } }
+        typed = { if let typed = try? format.parseStrategy.parse($0) { value.wrappedValue = typed } }
     }
 
     @_disfavoredOverload
     nonisolated public init<S, F>(_ title: S, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil) where S: StringProtocol, F: ParseableFormatStyle, F.FormatOutput == String {
         self.init(text: value.wrappedValue.map(format.format) ?? "", prompt: prompt, title: Text(title), label: Text(title))
-        edit = { value.wrappedValue = $0.isEmpty ? nil : (try? format.parseStrategy.parse($0)) ?? value.wrappedValue }
+        typed = { value.wrappedValue = $0.isEmpty ? nil : (try? format.parseStrategy.parse($0)) ?? value.wrappedValue }
     }
 }
 
@@ -222,24 +277,24 @@ extension TextField where Label == Text {
     /// Creates a text field that applies a formatter to a bound value.
     nonisolated public init<V>(_ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter) {
         self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: nil, title: Text(titleKey), label: Text(titleKey))
-        edit = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
+        typed = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
     }
 
     @_disfavoredOverload
     nonisolated public init<S, V>(_ title: S, value: Binding<V>, formatter: Formatter) where S: StringProtocol {
         self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: nil, title: Text(title), label: Text(title))
-        edit = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
+        typed = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
     }
 
     nonisolated public init<V>(_ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter, prompt: Text?) {
         self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: prompt, title: Text(titleKey), label: Text(titleKey))
-        edit = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
+        typed = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
     }
 
     @_disfavoredOverload
     nonisolated public init<S, V>(_ title: S, value: Binding<V>, formatter: Formatter, prompt: Text?) where S: StringProtocol {
         self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: prompt, title: Text(title), label: Text(title))
-        edit = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
+        typed = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
     }
 }
 
@@ -247,7 +302,7 @@ extension TextField where Label == Text {
 extension TextField {
     nonisolated public init<V>(value: Binding<V>, formatter: Formatter, prompt: Text? = nil, @ViewBuilder label: () -> Label) {
         self.init(text: formatter.string(for: value.wrappedValue) ?? "", prompt: prompt, title: nil, label: label())
-        edit = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
+        typed = { if let typed = formatter.typedValue(of: $0, as: V.self) { value.wrappedValue = typed } }
     }
 }
 

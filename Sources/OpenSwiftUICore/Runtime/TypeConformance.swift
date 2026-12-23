@@ -49,8 +49,26 @@ package struct TypeConformance<P> where P: ProtocolDescriptor {
     }
 }
 
+#if os(WASI)
+// The runtime's function is a C function. Declared with @_silgen_name it is called with the Swift
+// calling convention, which on WebAssembly has another signature (swiftself, swifterror): the call
+// would trap.
+@_extern(c, "swift_conformsToProtocol")
+private func swiftConformsToProtocolC(
+    _ type: UnsafeRawPointer,
+    _ protocolDescriptor: UnsafeRawPointer
+) -> UnsafeRawPointer?
+
+func swiftConformsToProtocol(
+    _ type: Any.Type,
+    _ protocolDescriptor: UnsafeRawPointer
+) -> UnsafeRawPointer? {
+    swiftConformsToProtocolC(unsafeBitCast(type, to: UnsafeRawPointer.self), protocolDescriptor)
+}
+#else
 @_silgen_name("swift_conformsToProtocol")
 func swiftConformsToProtocol(
     _ type: Any.Type,
     _ protocolDescriptor: UnsafeRawPointer
 ) -> UnsafeRawPointer?
+#endif

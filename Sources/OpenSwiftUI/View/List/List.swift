@@ -511,7 +511,8 @@ struct ListSectionHeader: View {
             }
             .font(style.isPlain ? Self.plainFont : .footnote)
             .textCase(style.isPlain ? nil : .uppercase)
-            .foregroundStyle(.secondary)
+            // The label's default only: a button in a header keeps its tint.
+            .defaultForegroundStyle(HierarchicalShapeStyle.secondary)
             // One element, the whole cell (the oracle: the heading's frame is the header's cell).
             .contentShape(.accessibility, Rectangle())
             .accessibilityElement(children: .combine)

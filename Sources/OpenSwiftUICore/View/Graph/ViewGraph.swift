@@ -138,7 +138,18 @@ package final class ViewGraph: GraphHost {
 
         package private(set) var reasons: Set<UInt32> = []
 
+        /// OpenSwiftUI addition: whether a request came from something that still moves. An
+        /// animation whose value has come to rest at its target keeps asking for frames until it
+        /// ends (``atRest(_:)``); a headless host stepping frames reads this to stop asking.
+        package private(set) var isMoving: Bool = false
+
         package mutating func at(_ next: Time) {
+            time.formMin(next)
+            isMoving = true
+        }
+
+        /// A frame asked for by an animation whose value has come to rest at its target.
+        package mutating func atRest(_ next: Time) {
             time.formMin(next)
         }
 

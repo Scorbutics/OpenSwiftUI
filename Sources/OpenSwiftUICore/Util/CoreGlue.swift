@@ -54,6 +54,12 @@ open class CoreGlue: NSObject {
         _openSwiftUIBaseClassAbstractMethod()
     }
 
+    /// OpenSwiftUI addition: ``nextUpdate(nextTime:interval:reason:)`` for an animation whose value
+    /// has come to rest at its target but has not ended. By default the same request.
+    open func nextRestingUpdate(nextTime: Time, interval: Double, reason: UInt32?) {
+        nextUpdate(nextTime: nextTime, interval: interval, reason: reason)
+    }
+
     open func hasTestHost() -> Bool {
         _openSwiftUIBaseClassAbstractMethod()
     }

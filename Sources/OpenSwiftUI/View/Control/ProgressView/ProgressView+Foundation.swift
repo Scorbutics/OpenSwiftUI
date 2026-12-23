@@ -6,6 +6,9 @@
 //  Status: Complete
 //  ID: 3E94A30D8C602D81EB55934DA2DC2E22 (SwiftUI)
 
+// WASI's Foundation has no Progress.
+#if !os(WASI)
+
 #if OPENSWIFTUI_OPENCOMBINE
 import OpenCombine
 import OpenCombineFoundation
@@ -190,3 +193,4 @@ struct FoundationProgressView: View {
         }
     }
 }
+#endif

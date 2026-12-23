@@ -88,7 +88,10 @@ extension View {
         for data: D.Type,
         @ViewBuilder destination: @escaping (D) -> C
     ) -> some View where D: Hashable, C: View {
-        modifier(ValueDestination(destination: destination))
+        transformPreference(NavigationDestinationsKey.self) {
+            // Said outside another for the same type, this one wins.
+            $0.views[ObjectIdentifier(D.self)] = { value in (value.base as? D).map { AnyView(destination($0)) } }
+        }
     }
 
     /// Associates a destination view with a bound value for use within a navigation stack.
@@ -100,18 +103,6 @@ extension View {
             isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }),
             destination: item.wrappedValue.map { destination($0) }
         ))
-    }
-}
-
-/// `navigationDestination(for:destination:)`: tells the stack what to show for its values.
-private struct ValueDestination<D: Hashable, Destination: View>: ViewModifier {
-    var destination: (D) -> Destination
-
-    func body(content: Content) -> some View {
-        let entry = NavigationDestinationsKey.Entry(version: PresentationCounters.nextVersion()) { [destination] value in
-            (value.base as? D).map { AnyView(destination($0)) }
-        }
-        content.transformPreference(NavigationDestinationsKey.self) { $0[ObjectIdentifier(D.self)] = entry }
     }
 }
 

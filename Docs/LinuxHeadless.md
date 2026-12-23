@@ -18,6 +18,51 @@ least half a second and the view renders again. Animations read the time, not th
 frames, so they reach the same end in a few passes. The clock stops after 10 s: an animation that
 never ends (`repeatForever`) is drawn where it is then.
 
+## Frame by frame (`renderFrame(at:)`)
+
+A host that draws its own frames (a browser at 30 FPS) steps the view instead of settling it:
+
+    renderer.update(rootView: AnyView(Card(expanded: true)))
+    for frame in 0..<30 {
+        let snapshot = renderer.renderFrame(at: start + Double(frame) / 30)
+    }
+
+Each call renders ONE frame with the renderer's clock set to the timestamp, what is in motion drawn
+where it is then; nothing settles. A view never rendered is first sized to fit, as `render()` sizes
+it, and keeps that size from then on. The clock never goes back: an earlier timestamp renders at the
+clock as it is. Animations read the time, so frames at the same timestamps draw the same; over its
+first frames an animator sets its clock from the frames it gets (`AnimatorState.update`), so a spring
+starts 1/60 s before the first frame it moves in. Touches (`touch(_:id:at:time:)`) placed at frame
+times step a scroll or a push the same way. `render()` is unchanged: still settled.
+`renderFrame(after:)` moves the clock by an interval instead.
+
+A snapshot is also one flat buffer per frame (`binaryEncoded()`, read back with
+`_HeadlessSnapshot(binary:)`), laid out in [BinaryDisplayList.md](BinaryDisplayList.md).
+
+## Culling (`cullsToBounds`)
+
+With `renderer.cullsToBounds = true`, a snapshot leaves out drawings wholly outside the view's bounds,
+or outside the bounds of the scroll view they are in. A long list's rows off screen are not laid out
+as text, encoded or drawn, so a frame costs what the screen shows. A shadow's caster is kept as far
+out as its blur reaches (3 radii plus its offset). It is off by default: the oracle compares every
+item a view draws. A host that only draws frames (the browser's app worker) turns it on.
+
+## Frame timings (`HeadlessFrameTracer.swift`)
+
+With `OPENSWIFTUI_HEADLESS_FRAME_TRACE=1` (or `renderer.tracesFrames = true`) each frame the renderer
+draws is timed, phase by phase, in wall-clock seconds, and kept as data until it is taken:
+
+    renderer.tracesFrames = true
+    _ = renderer.renderFrame(after: 1.0 / 30)
+    let frames = renderer.takeFrameTimings()     // [_HeadlessFrameTiming], Codable
+
+`input` is the touches sent since the last frame, the clock moving on, the transactions the graph had
+queued (state changes) and the host's own changes; `update` is the graph brought up to date (bodies,
+layout, outputs); `displayList` is the display list handed off, for the frame a render returns the
+`_HeadlessSnapshot` built from it. A settled render is several frames. The fitting-height queries a
+settled render makes between frames are in none of them. Off, the default, a frame costs one branch
+per phase more.
+
 Shapes are data too. A fill that is not a rect, a rounded rect or an ellipse carries its path
 (`Item.path`, SVG path data in root coordinates, `evenOdd` when it says so). A gradient fill carries
 its kind (linear, radial or elliptical as `radial` with an `aspect`, angular), its stops and its

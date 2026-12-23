@@ -486,7 +486,12 @@ extension Target {
 
     func addOpenCombineSettings() {
         dependencies.append(.product(name: "OpenCombine", package: "OpenCombine"))
-        dependencies.append(.product(name: "OpenCombineFoundation", package: "OpenCombine"))
+        // OpenCombineFoundation needs a run loop and OperationQueue, which WASI does not have.
+        dependencies.append(.product(
+            name: "OpenCombineFoundation",
+            package: "OpenCombine",
+            condition: .when(platforms: .darwinPlatforms + [.linux, .android, .openbsd, .windows])
+        ))
         var swiftSettings = swiftSettings ?? []
         swiftSettings.append(.define("OPENSWIFTUI_OPENCOMBINE"))
         self.swiftSettings = swiftSettings
@@ -909,6 +914,54 @@ if versionedDocCPlugin {
 
 if renderGTKCondition {
     package.targets.append(cgtkTarget)
+}
+
+// A headless view rendered to JSON, built for Linux and for wasm32-wasi to compare their display
+// lists (Docs/Wasm.md). Not on Darwin: it reads the SPI Headless renderer of non-Darwin builds.
+if !buildForDarwinPlatform {
+    package.targets.append(
+        .executableTarget(
+            name: "HeadlessWasmBench",
+            dependencies: ["OpenSwiftUI", "OpenSwiftUICore"],
+            swiftSettings: sharedSwiftSettings,
+            linkerSettings: [
+                .linkedLibrary("wasi-emulated-signal", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-mman", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-process-clocks", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-getpid", .when(platforms: [.wasi])),
+            ]
+        )
+    )
+    package.targets.append(
+        .executableTarget(
+            name: "HeadlessWasmExample",
+            dependencies: ["OpenSwiftUI", "OpenSwiftUICore"],
+            swiftSettings: sharedSwiftSettings,
+            linkerSettings: [
+                // wasi-libc's emulations the dependencies are compiled against (Scripts/build_wasm.sh).
+                .linkedLibrary("wasi-emulated-signal", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-mman", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-process-clocks", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-getpid", .when(platforms: [.wasi])),
+            ]
+        )
+    )
+    // The same view with state, for a browser page (motu packages/ios-wasm): a WASI reactor whose
+    // exports the page calls (Sources/HeadlessWasmBrowser/Exports.swift).
+    package.targets.append(
+        .executableTarget(
+            name: "HeadlessWasmBrowser",
+            dependencies: ["OpenSwiftUI", "OpenSwiftUICore"],
+            swiftSettings: sharedSwiftSettings,
+            linkerSettings: [
+                .linkedLibrary("wasi-emulated-signal", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-mman", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-process-clocks", .when(platforms: [.wasi])),
+                .linkedLibrary("wasi-emulated-getpid", .when(platforms: [.wasi])),
+                .unsafeFlags(["-Xclang-linker", "-mexec-model=reactor"], .when(platforms: [.wasi])),
+            ]
+        )
+    )
 }
 
 if textHarfBuzzCondition {

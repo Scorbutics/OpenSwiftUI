@@ -98,5 +98,29 @@ struct HeadlessTouchTests {
         _ = renderer.renderFrame(after: 0.016)
         #expect(Seen.taps == 1)
     }
+
+    /// The touch after one whose gesture replaced what it touched: the new view takes it.
+    @Test
+    func aViewThatReplacesTheOneTappedTakesTheNextTap() {
+        struct Replaced: View {
+            @State private var step = 0
+            var body: some View {
+                if step == 0 {
+                    Button("First") { step = 1 }.frame(width: 200, height: 200)
+                } else {
+                    Color.red.overlay { Text("Step \(step)") }.onTapGesture { step += 1 }
+                }
+            }
+        }
+        let renderer = _HeadlessRenderer(rootView: AnyView(Replaced()), width: 200, height: 200, touches: true)
+        _ = renderer.render()
+        for step in 1 ... 3 {
+            renderer.touch(.began, id: 1, at: CGPoint(x: 100, y: 100))
+            _ = renderer.renderFrame(after: 0.05)
+            renderer.touch(.ended, id: 1, at: CGPoint(x: 100, y: 100))
+            _ = renderer.renderFrame(after: 0.05)
+            #expect(renderer.render().items.contains { $0.text == "Step \(step)" })
+        }
+    }
 }
 #endif

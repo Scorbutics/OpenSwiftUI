@@ -171,11 +171,14 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         }
     }
 
-    package init(_ list: DisplayList, size: CGSize, scale: CGFloat) {
+    /// `culled`: what lies wholly outside the view's bounds, or outside a scroll view's, is left out
+    /// (``_HeadlessRenderer/cullsToBounds``). Nil: everything the list holds.
+    package init(_ list: DisplayList, size: CGSize, scale: CGFloat, culled: Bool = false) {
         width = size.width
         height = size.height
         self.scale = scale
         var visitor = HeadlessSnapshotVisitor()
+        if culled { visitor.visible = CGRect(origin: .zero, size: size) }
         visitor.append(list: list, transform: .identity, opacity: 1)
         items = visitor.items
     }
@@ -187,6 +190,17 @@ private struct HeadlessSnapshotVisitor {
     var items: [_HeadlessSnapshot.Item] = []
     /// The clips around what is being visited.
     var clips: [_HeadlessSnapshot.Clip] = []
+    /// When culling, the part of the root that can show (root coordinates): the view's bounds, within
+    /// the scroll views around what is being visited, grown by the reach of the shadows around it. What
+    /// lies wholly outside is left out. Nil: nothing is culled.
+    var visible: CGRect?
+
+    /// Whether a rect (root coordinates) can show.
+    private func shows(_ rect: CGRect) -> Bool {
+        guard let visible, !rect.isNull, !rect.isInfinite else { return true }
+        // Half a point out: a hairline (zero wide or high) intersects nothing, yet draws.
+        return rect.insetBy(dx: -0.5, dy: -0.5).intersects(visible)
+    }
 
     mutating func append(list: DisplayList, transform: CGAffineTransform, opacity: Float) {
         for item in list.items {
@@ -212,7 +226,14 @@ private struct HeadlessSnapshotVisitor {
                 // it is drawn in: clipped by the clips inside the shadow, not by those around it.
                 let start = items.count
                 let around = clips.count
+                // A caster just outside can blur into view: its reach grows what can show, meanwhile.
+                let saved = visible
+                if let shown = visible {
+                    let reach = 3 * style.radius + max(abs(style.offset.width), abs(style.offset.height))
+                    visible = shown.insetBy(dx: -reach, dy: -reach)
+                }
                 append(list: list, transform: inner, opacity: opacity)
+                visible = saved
                 let shadow = _HeadlessSnapshot.Shadow(
                     color: .init(style.color),
                     radius: style.radius,
@@ -247,7 +268,13 @@ private struct HeadlessSnapshotVisitor {
                     height: item.frame.height + outsets.top + outsets.bottom
                 ))
                 clips.append(.init(path: bounds.headlessSVG(transform: inner), evenOdd: nil))
+                // Culling: only what the scroll view's bounds show can show.
+                let saved = visible
+                if let shown = visible {
+                    visible = shown.intersection(CGRect(origin: .zero, size: item.frame.size).applying(inner))
+                }
                 append(list: list, transform: inner, opacity: opacity)
+                visible = saved
                 clips.removeLast()
             case let .clip(path, style, options) where !options.contains(.inverse):
                 clips.append(.init(path: path.headlessSVG(transform: inner), evenOdd: style.isEOFilled ? true : nil))
@@ -279,6 +306,11 @@ private struct HeadlessSnapshotVisitor {
         opacity: Float
     ) {
         let frame = item.frame.applying(transform)
+        // Culling: a drawing wholly outside what can show is left out, before its text is laid out.
+        // A flattened list is visited item by item instead.
+        if visible != nil, !shows(frame) {
+            if case .flattened = content.value {} else { return }
+        }
         var entry = _HeadlessSnapshot.Item(
             kind: .other,
             frame: [frame.minX, frame.minY, frame.width, frame.height],
