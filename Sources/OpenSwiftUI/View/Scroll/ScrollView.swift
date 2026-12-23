@@ -143,6 +143,7 @@ private struct ScrollingContent<Content: View>: View {
                     guard isVertical else { return }
                     environment.navigationBarScroll = nil
                     environment.navigationBarCollapse = 0
+                    environment.isUnderLargeTitle = false
                 }
                 .transformPreference(ContentUnderBottomBarKey.self) { [isVertical] in if isVertical { $0 = false } }
                 // The safe area is the scroll view's: what is in it scrolls through it, and a row's

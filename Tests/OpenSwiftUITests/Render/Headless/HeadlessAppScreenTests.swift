@@ -266,6 +266,68 @@ struct HeadlessAppScreenTests {
         #expect(background.frame[1] == 0 && background.frame[3] == 844)
     }
 
+    /// Rows as the oracle draws them under a large title (motu's RowHeightProbe, capture 51336562188).
+    private struct Rows: View {
+        var body: some View {
+            NavigationStack {
+                List {
+                    Color.blue.frame(width: 60, height: 34)
+                    Color.blue.frame(width: 60, height: 60)
+                    HStack { Color.blue.frame(width: 60, height: 60); Text("Beside") }
+                    VStack(alignment: .leading) { Text("Over"); Text("Under") }
+                    Text("Last")
+                }
+                .navigationTitle("Rows")
+            }
+        }
+    }
+
+    @Test
+    func aRowGrowsAroundWhatIsTallerThanItAndBeginsItsSeparatorAtItsText() throws {
+        let items = _HeadlessRenderer(rootView: AnyView(Rows()), width: 402, height: 874, scale: 3).render().items
+        let boxes = items.filter { $0.kind == .fill && $0.frame[2] == 60 }.map { $0.frame }
+        try #require(boxes.count == 3)
+        // 34 in a 44-point row; 60 with 11 above and below.
+        #expect(abs(boxes[1][1] - boxes[0][1] - (34 + 5 + 11)) < 0.5)
+        #expect(abs(boxes[2][1] - boxes[1][1] - 82) < 0.5)
+        let lines = items.filter { $0.kind == .fill && $0.frame[3] < 0.5 && $0.frame[3] > 0 }.map { $0.frame }
+        #expect(lines.map { $0[0].rounded() } == [40, 40, 108, 40])
+        #expect(lines.allSatisfy { abs($0[0] + $0[2] - 382) < 0.5 })
+    }
+
+    /// `VerticalAlignment.firstTextBaseline`: the topmost text baseline in a view, in the view's coordinates.
+    @Test
+    func aStacksGuidesAreWhereItsChildrenAre() throws {
+        let items = renderer(HStack(alignment: .firstTextBaseline) {
+            VStack { Color.red.frame(width: 20, height: 30); Text("Under") }
+            Text("Beside")
+        }).render().items
+        func top(_ text: String) throws -> CGFloat { try #require(items.first { $0.text == text }).frame[1] }
+        #expect(try abs(top("Beside") - top("Under")) < 0.5)
+    }
+
+    @Test
+    func aListsFirstRowBeginsAtALargeTitlesEnd() throws {
+        func top<V: View>(_ list: V) throws -> CGFloat {
+            let items = _HeadlessRenderer(rootView: AnyView(NavigationStack { list }), width: 402, height: 874, scale: 3).render().items
+            return try #require(items.first { $0.text == "Row" }).frame[1]
+        }
+        let list = List { Text("Row") }.navigationTitle("Title")
+        let under = try top(list), inline = try top(list.navigationBarTitleDisplayMode(.inline))
+        // 52 for the large title, and 35 kept over the section only under an inline one.
+        #expect(abs(under - inline - (52 - 35)) < 0.5)
+        // Below something else on the page, a list keeps its gap.
+        let below = try top(VStack(spacing: 0) { Color.red.frame(height: 50); List { Text("Row") } }.navigationTitle("Title"))
+        #expect(abs(below - under - (50 + 35)) < 0.5)
+    }
+
+    @Test
+    func aRowsThingsAreReadOneByOne() {
+        let all = labels(renderer(Rows()))
+        #expect(all.contains("Over") && all.contains("Under") && !all.contains("Over, Under"))
+        #expect(all.contains("Beside"))
+    }
+
     @Test
     func aTabIsChosenByItsItemAndKeepsItsState() {
         let r = renderer(Tabs())

@@ -20,6 +20,10 @@ private struct NavigationBarCollapseKey: EnvironmentKey {
     static var defaultValue: CGFloat { 0 }
 }
 
+private struct IsUnderLargeTitleKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+
 /// Whether a scroll view's content goes on under the bar at the window's bottom, past where it is
 /// scrolled to: a tab bar over it then has a background.
 struct ContentUnderBottomBarKey: PreferenceKey {
@@ -41,6 +45,12 @@ extension EnvironmentValues {
     var navigationBarCollapse: CGFloat {
         get { self[NavigationBarCollapseKey.self] }
         set { self[NavigationBarCollapseKey.self] = newValue }
+    }
+
+    /// Whether the navigation bar over this view has a large title, shown or scrolled away.
+    var isUnderLargeTitle: Bool {
+        get { self[IsUnderLargeTitleKey.self] }
+        set { self[IsUnderLargeTitleKey.self] = newValue }
     }
 }
 

@@ -410,8 +410,9 @@ extension StackLayout {
             guard !childrenPtr.isEmpty else {
                 return nil
             }
-            let alignments = childrenPtr.map {
-                $0.geometry.dimensions[explicit: key]
+            // In the stack's coordinates, not the child's.
+            let alignments = childrenPtr.map { child in
+                child.geometry.dimensions[explicit: key].map { child.geometry.origin[key.axis] + $0 }
             }
             return key.id.combineExplicit(alignments)
         }

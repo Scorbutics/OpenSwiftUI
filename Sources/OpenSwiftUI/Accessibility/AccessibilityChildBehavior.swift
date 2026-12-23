@@ -168,6 +168,9 @@ extension AccessibilityChildBehavior {
 
     static let automatic = AccessibilityChildBehavior(modifier: AccessibilityChildBehaviorBox(provider: Automatic()))
 
+    /// A list row's: alone, what it holds is the row's element; with others, each is its own.
+    static let listRow = AccessibilityChildBehavior(modifier: AccessibilityChildBehaviorBox(provider: ListRow()))
+
     static let host = AccessibilityChildBehavior(modifier: AccessibilityChildBehaviorBox(provider: Host()))
 
     static let automation = AccessibilityChildBehavior(modifier: AccessibilityChildBehaviorBox(provider: Automation()))
@@ -417,6 +420,30 @@ extension AccessibilityChildBehavior {
             static let reuseLabelNodes = Options(rawValue: 1 << 1)
             static let allActionsCustom = Options(rawValue: 1 << 2)
             static let includeHiddenChild = Options(rawValue: 1 << 3)
+        }
+    }
+
+    struct ListRow: AccessibilityChildBehaviorProvider {
+        private func base(for nodes: [AccessibilityNode]) -> any AccessibilityChildBehaviorProvider {
+            func count(_ nodes: [AccessibilityNode]) -> Int {
+                nodes.reduce(0) { sum, node in
+                    guard !node.visibility.resolvesToHidden, !node.isPlaceholderOrIgnored else { return sum }
+                    return sum + (node.visibility.resolved == .element || node.children.isEmpty ? 1 : count(node.children))
+                }
+            }
+            return count(nodes) > 1 ? Contain() : Combine(options: [])
+        }
+
+        func initialAttachment(for nodes: [AccessibilityNode]) -> AccessibilityAttachment {
+            base(for: nodes).initialAttachment(for: nodes)
+        }
+
+        func willCreateNode(for nodes: [AccessibilityNode]) -> Bool {
+            base(for: nodes).willCreateNode(for: nodes)
+        }
+
+        func visibility(for token: AccessibilityAttachmentToken, nodes: [AccessibilityNode]) -> AccessibilityVisibilityStorage {
+            base(for: nodes).visibility(for: token, nodes: nodes)
         }
     }
 

@@ -163,6 +163,10 @@ struct ListBody<Content: View>: View {
 
     @Environment(\.pixelLength) private var pixelLength
     @Environment(\.listStyleKind) private var style
+    @Environment(\.isUnderLargeTitle) private var isUnderLargeTitle
+
+    /// Whether the list begins at the bar, not below something else on the page: its safe area says so.
+    @State private var isAtBar = true
 
     var body: some View {
         // Said before the content is split into rows: a subview keeps what its own view was given.
@@ -183,6 +187,7 @@ struct ListBody<Content: View>: View {
                                 pixelLength: pixelLength,
                                 style: style,
                                 isFirst: index == 0,
+                                isUnderLargeTitle: index == 0 && isUnderLargeTitle && isAtBar,
                                 followsFooter: index > 0 && !sections[index - 1].footer.isEmpty
                             )
                         }
@@ -192,6 +197,7 @@ struct ListBody<Content: View>: View {
                 // A list takes the width it is offered (the oracle: a list in an HStack fills what
                 // its siblings leave).
                 .frame(maxWidth: .infinity)
+                .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.top > 0 }) { isAtBar = $0 }
                 .background(style.isPlain ? ListMetrics.rowBackground : ListMetrics.groupedBackground)
                 // A container: its rows are read together, before or after what is beside the list
                 // (the oracle: a text beside a list reads after every row).
@@ -214,7 +220,8 @@ extension _ListStyleKind {
 }
 
 enum ListMetrics {
-    /// Above a section that has no header (the oracle: the first row's top at 35).
+    /// Above a section that has no header (the oracle: the first row's top at 35), but for the first under a
+    /// large title, which begins where the bar ends (motu's RowHeightProbe, capture 51336562188: at 152.33).
     static let sectionGap: CGFloat = 35
     /// The same under another section's footer (the oracle: the footer's cell ends at 249, the card
     /// begins at 266.67).
@@ -225,9 +232,12 @@ enum ListMetrics {
     static var emptyHeight: CGFloat { 21 + 1.0 / 3 }
     /// A row's minimum height (the oracle: `defaultMinListRowHeight` is 44).
     static let minRowHeight: CGFloat = 44
-    /// Above and below a row's content. The oracle's 34-point content is centred in 44, so it is 5 at
-    /// most; no capture shows a taller row, and a header's label has 4.
+    /// What a row's content keeps above and below in a row of the minimum height, or else has it grow (the
+    /// oracle, motu's RowHeightProbe, capture 51336562188: 34-point content in a 44-point row, 36.67-point
+    /// content in one of 58.67; what lies between is not measured, and a header's label has 4).
     static let rowVerticalInset: CGFloat = 4
+    /// Above and below the content of a row that grows (the same capture: 60 in 82, 41.33 in 63.33).
+    static let tallRowVerticalInset: CGFloat = 11
     static let cornerRadius: CGFloat = 10
 
     /// The card's inset from the list's edges, and a row's content inset from the card's: 16 in a list
@@ -287,13 +297,25 @@ private struct ListCellLayout: Layout {
     var top: CGFloat = 0
     var bottom: CGFloat = 0
     var minHeight: CGFloat = 0
-    /// A separator's: nothing kept at the trailing end.
-    var isSeparator = false
+    /// What is kept above and below content that `minHeight` does not hold; nil, `top` and `bottom` as ever.
+    var tallInset: CGFloat?
 
     private func resolved(_ width: CGFloat?) -> EdgeInsets {
         if let insets { return insets }
         let margin = ListMetrics.margin(cellWidth: width ?? 0, hasCards: hasCards)
-        return EdgeInsets(top: top, leading: margin, bottom: bottom, trailing: isSeparator ? 0 : margin)
+        return EdgeInsets(top: top, leading: margin, bottom: bottom, trailing: margin)
+    }
+
+    private func height(_ content: CGFloat, _ insets: EdgeInsets) -> CGFloat {
+        let height = content + insets.top + insets.bottom
+        guard height > minHeight else { return minHeight }
+        guard self.insets == nil, let tallInset else { return height }
+        return content + 2 * tallInset
+    }
+
+    /// Where the content begins in a cell `width` wide.
+    private func leading(_ size: CGSize, _ insets: EdgeInsets, _ width: CGFloat) -> CGFloat {
+        insets.leading + min(0, (max(0, width - insets.leading - insets.trailing) - size.width) / 2)
     }
 
     private func content(_ width: CGFloat?, _ insets: EdgeInsets) -> ProposedViewSize {
@@ -305,23 +327,70 @@ private struct ListCellLayout: Layout {
         let size = subviews.first?.sizeThatFits(content(proposal.width, insets)) ?? .zero
         return CGSize(
             width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? size.width + insets.leading + insets.trailing,
-            height: max(size.height + insets.top + insets.bottom, minHeight)
+            height: height(size.height, insets)
         )
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let insets = resolved(bounds.width)
         let proposal = content(bounds.width, insets)
-        let available = proposal.width ?? 0
         for subview in subviews {
             let size = subview.sizeThatFits(proposal)
             let slack = bounds.height - insets.top - insets.bottom - size.height
             subview.place(
                 at: CGPoint(
-                    x: bounds.minX + insets.leading + min(0, (available - size.width) / 2),
+                    x: bounds.minX + leading(size, insets, bounds.width),
                     y: bounds.minY + insets.top + slack / 2
                 ),
                 proposal: proposal
+            )
+        }
+    }
+
+    /// A row's separator begins at its text, whatever is before it, or else at its content (the oracle,
+    /// motu's RowHeightProbe, capture 51336562188: at the text beside a 60-point colour; at the margin under
+    /// a colour alone); a guide the content sets is followed.
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) -> CGFloat? {
+        guard guide == .listRowSeparatorLeading || guide == .listRowSeparatorTrailing, let subview = subviews.first else { return nil }
+        let insets = resolved(bounds.width)
+        let content = subview.dimensions(in: content(bounds.width, insets))
+        let start = leading(CGSize(width: content.width, height: content.height), insets, bounds.width)
+        if let explicit = content[explicit: guide] { return start + explicit }
+        guard guide == .listRowSeparatorLeading else { return nil }
+        return content[explicit: .leadingText].map { start + $0 } ?? insets.leading
+    }
+}
+
+/// A row, and the separators at its edges: each from the row's leading guide for them to its trailing one.
+private struct ListRowLines: Layout {
+    struct Line: LayoutValueKey, Equatable {
+        static var defaultValue: Line? { nil }
+
+        var edge: VerticalEdge
+        /// Whether it begins at the cell's own edge.
+        var isWhole: Bool
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let row = subviews.first else { return }
+        let size = ProposedViewSize(bounds.size)
+        row.place(at: bounds.origin, proposal: size)
+        guard subviews.count > 1 else { return }
+        let guides = row.dimensions(in: size)
+        for subview in subviews.dropFirst() {
+            guard let line = subview[Line.self] else { continue }
+            let leading = line.isWhole ? 0 : guides[.listRowSeparatorLeading]
+            let trailing = line.isWhole ? bounds.width : guides[.listRowSeparatorTrailing]
+            subview.place(
+                at: CGPoint(x: bounds.minX + leading, y: line.edge == .top ? bounds.minY : bounds.maxY),
+                anchor: line.edge == .top ? .topLeading : .bottomLeading,
+                proposal: ProposedViewSize(width: max(0, trailing - leading), height: nil)
             )
         }
     }
@@ -332,6 +401,8 @@ struct ListSectionView: View {
     let pixelLength: CGFloat
     let style: _ListStyleKind
     let isFirst: Bool
+    /// Whether the section is the first, at a bar whose large title is over it.
+    let isUnderLargeTitle: Bool
     let followsFooter: Bool
 
     var body: some View {
@@ -341,7 +412,7 @@ struct ListSectionView: View {
         VStack(alignment: .leading, spacing: 0) {
             if !section.header.isEmpty {
                 ListSectionHeader(header: section.header, style: style)
-            } else if !style.isPlain {
+            } else if !style.isPlain, !isUnderLargeTitle {
                 Color.clear.frame(height: followsFooter ? ListMetrics.gapUnderFooter : ListMetrics.sectionGap)
             }
             ListCardLayout(hasCards: style.hasCards) {
@@ -484,56 +555,57 @@ struct ListRow: View {
         let isEditing = editMode?.wrappedValue.isEditing == true
         let separator = subview[ListRowSeparatorTraitKey.self]
         let tint = separator.tint ?? ListMetrics.separator
-        HStack(spacing: 0) {
-            if isEditing, deletion?.onDelete != nil {
-                deleteControl
+        ListRowLines {
+            HStack(spacing: 0) {
+                if isEditing, deletion?.onDelete != nil {
+                    deleteControl
+                }
+                ListCellLayout(
+                    hasCards: style.hasCards,
+                    insets: insets,
+                    top: ListMetrics.rowVerticalInset,
+                    bottom: ListMetrics.rowVerticalInset,
+                    minHeight: ListMetrics.minRowHeight,
+                    tallInset: ListMetrics.tallRowVerticalInset
+                ) {
+                    subview
+                }
+                .background {
+                    // To a screen reader the row's one action is its link's, hidden though it is.
+                    if let follow = link.follow, !isEditing {
+                        // Read after the row's content, whose label a second action would take away.
+                        Color.clear.accessibilityElement().accessibilityAction { follow() }
+                            .accessibilitySortPriority(-1)
+                    }
+                }
+                // What a row holds alone is read as the whole cell (the oracle: a row's text reads with the row's
+                // frame), and a link's label together; several things are read one by one, each where it is
+                // (motu's RowHeightProbe, capture 51336562188: two texts in a stack, a stepper's buttons).
+                .contentShape(.accessibility, Rectangle())
+                .accessibilityElement(children: link.follow == nil ? .listRow : .combine)
+                .accessibilityAddTraits(link.follow == nil ? [] : .isButton)
+                if isEditing, subview[OnMoveTraitKey.self] != nil, !subview[IsMoveDisabledTraitKey.self] {
+                    Image(systemName: "line.3.horizontal")
+                        .foregroundStyle(.tertiary)
+                        .padding(.trailing, ListMetrics.margin(listWidth: 0))
+                        .accessibilityHidden(true)
+                }
+                if isEditing, isDeleting { deleteButton }
             }
-            ListCellLayout(
-                hasCards: style.hasCards,
-                insets: insets,
-                top: ListMetrics.rowVerticalInset,
-                bottom: ListMetrics.rowVerticalInset,
-                minHeight: ListMetrics.minRowHeight
-            ) {
-                subview
-            }
+            .contentShape(Rectangle())
+            .gesture(TapGesture().onEnded { link.follow?() }, including: link.follow == nil || isEditing ? .subviews : .all)
+            .onPreferenceChange(ListRowLinkKey.self) { link = $0 }
+            .transformPreference(ListRowLinkKey.self) { $0 = ListRowLink() }
+            .onChange(of: isEditing) { _, _ in isDeleting = false }
             .background {
-                // To a screen reader the row's one action is its link's, hidden though it is.
-                if let follow = link.follow, !isEditing {
-                    // Read after the row's content, whose label a second action would take away.
-                    Color.clear.accessibilityElement().accessibilityAction { follow() }
-                        .accessibilitySortPriority(-1)
+                if let background = subview[ListRowBackgroundTraitKey.self] {
+                    background
+                } else {
+                    ListMetrics.rowBackground
                 }
             }
-            // A row is one element, the whole cell (the oracle: a row's text reads with the row's frame).
-            .contentShape(.accessibility, Rectangle())
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(link.follow == nil ? [] : .isButton)
-            if isEditing, subview[OnMoveTraitKey.self] != nil, !subview[IsMoveDisabledTraitKey.self] {
-                Image(systemName: "line.3.horizontal")
-                    .foregroundStyle(.tertiary)
-                    .padding(.trailing, ListMetrics.margin(listWidth: 0))
-                    .accessibilityHidden(true)
-            }
-            if isEditing, isDeleting { deleteButton }
-        }
-        .contentShape(Rectangle())
-        .gesture(TapGesture().onEnded { link.follow?() }, including: link.follow == nil || isEditing ? .subviews : .all)
-        .onPreferenceChange(ListRowLinkKey.self) { link = $0 }
-        .transformPreference(ListRowLinkKey.self) { $0 = ListRowLink() }
-        .onChange(of: isEditing) { _, _ in isDeleting = false }
-        .background {
-            if let background = subview[ListRowBackgroundTraitKey.self] {
-                background
-            } else {
-                ListMetrics.rowBackground
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if separator.isShown(.top), top != .none { line(top, insets, tint) }
-        }
-        .overlay(alignment: .bottomLeading) {
-            if separator.isShown(.bottom), bottom != .none { line(bottom, insets, tint) }
+            if separator.isShown(.top), top != .none { line(.top, top, tint) }
+            if separator.isShown(.bottom), bottom != .none { line(.bottom, bottom, tint) }
         }
     }
 
@@ -569,15 +641,9 @@ struct ListRow: View {
         .buttonStyle(.plain)
     }
 
-    private func line(_ separator: Separator, _ insets: EdgeInsets?, _ tint: Color) -> some View {
-        let leading = separator == .cell ? 0 : insets?.leading
-        return ListCellLayout(
-            hasCards: style.hasCards,
-            insets: leading.map { EdgeInsets(top: 0, leading: $0, bottom: 0, trailing: 0) },
-            isSeparator: true
-        ) {
-            Rectangle().fill(tint).frame(height: pixelLength)
-        }
+    private func line(_ edge: VerticalEdge, _ separator: Separator, _ tint: Color) -> some View {
+        Rectangle().fill(tint).frame(height: pixelLength)
+            .layoutValue(key: ListRowLines.Line.self, value: ListRowLines.Line(edge: edge, isWhole: separator == .cell))
     }
 }
 
