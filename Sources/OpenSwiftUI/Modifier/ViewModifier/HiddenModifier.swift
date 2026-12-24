@@ -279,10 +279,18 @@ extension View {
     ///   above it: A, B, and D.](OpenSwiftUI-View-hidden-2.png)
     ///
     /// - Returns: A hidden view.
+    #if canImport(Darwin)
     @inlinable
     nonisolated public func hidden() -> some View {
         modifier(_HiddenModifier())
     }
+    #else
+    nonisolated public func hidden() -> some View {
+        // A hidden link does not make its row open, where a clear one does (the oracle, motu's recording of its own
+        // questions, run 51532585461; and of PostDemo, run 51474481705, whose rows have one).
+        modifier(_HiddenModifier()).transformPreference(ListRowLinkKey.self) { $0 = ListRowLink() }
+    }
+    #endif
 
     package func hiddenAllowingPlatformItemList() -> some View {
         modifier(HiddenModifierAllowingPlatformItemList())

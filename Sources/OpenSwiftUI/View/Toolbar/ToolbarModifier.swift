@@ -44,7 +44,7 @@ extension View {
     nonisolated public func toolbar<Content>(
         @ToolbarContentBuilder content: () -> Content
     ) -> some View where Content: ToolbarContent {
-        modifier(ToolbarModifier<Void, Content>(id: nil, content: content(), selection: nil))
+        modifier(KeyboardToolbar(toolbar: ToolbarModifier<Void, Content>(id: nil, content: content(), selection: nil)))
     }
 
     /// Populates the toolbar or navigation bar with the specified items,
@@ -63,7 +63,29 @@ extension View {
         id: String,
         @ToolbarContentBuilder content: () -> Content
     ) -> some View where Content: CustomizableToolbarContent {
-        modifier(ToolbarModifier<String, Content>(id: id, content: content(), selection: nil))
+        modifier(KeyboardToolbar(toolbar: ToolbarModifier<String, Content>(id: id, content: content(), selection: nil)))
+    }
+}
+
+// MARK: - KeyboardToolbar
+
+/// A toolbar, known to the fields under it: some of its items are the keyboard's.
+private struct KeyboardToolbar<ID, Items>: ViewModifier where Items: ToolbarContent {
+    var toolbar: ToolbarModifier<ID, Items>
+    #if !canImport(Darwin)
+    @State private var keyboard = HeadlessKeyboardItems()
+    @Environment(\.headlessKeyboardItems) private var outer
+    #endif
+
+    func body(content: Content) -> some View {
+        #if canImport(Darwin)
+        content.modifier(toolbar)
+        #else
+        let _ = keyboard.outer = outer
+        var toolbar = toolbar
+        toolbar.keyboard = keyboard
+        return content.environment(\.headlessKeyboardItems, keyboard).modifier(toolbar)
+        #endif
     }
 }
 
@@ -74,6 +96,9 @@ struct ToolbarModifier<ID, Content>: PrimitiveViewModifier, MultiViewModifier wh
     var id: String?
     var content: Content
     var selection: Binding<Int>?
+    #if !canImport(Darwin)
+    var keyboard: HeadlessKeyboardItems?
+    #endif
 
     nonisolated static func _makeView(
         modifier: _GraphValue<Self>,
@@ -101,6 +126,13 @@ struct ToolbarModifier<ID, Content>: PrimitiveViewModifier, MultiViewModifier wh
             content: modifier[offset: { .of(&$0.content) }],
             inputs: toolbarInputs
         )
+
+        var inputs = inputs
+        #if !canImport(Darwin)
+        if MainActor.assumeIsolated({ HeadlessKeyboard.isShown }), let storage = toolbarOutputs.preferences[ToolbarContentKey.self] {
+            inputs.environment = Attribute(KeyboardToolbarLink(environment: inputs.environment, modifier: modifier.value, storage: storage))
+        }
+        #endif
 
         var outputs = body(_Graph(), inputs)
 
@@ -139,6 +171,24 @@ struct ToolbarModifier<ID, Content>: PrimitiveViewModifier, MultiViewModifier wh
         ToolbarGraphUtilities.wrapOutputs(&outputs, bridge: bridge, inputs: inputs)
         return outputs
     }
+
+    #if !canImport(Darwin)
+    /// Gives the fields under the toolbar what it puts on their keyboard, as they are first updated: the modifier cannot
+    /// be read while its view is made. The environment goes through it as it is.
+    private struct KeyboardToolbarLink: StatefulRule {
+        @Attribute var environment: EnvironmentValues
+        @Attribute var modifier: ToolbarModifier
+        let storage: Attribute<ToolbarStorage>
+
+        typealias Value = EnvironmentValues
+
+        mutating func updateValue() {
+            modifier.keyboard?.storage = WeakAttribute(storage)
+            let (environment, isChanged) = $environment.changedValue()
+            if isChanged || !hasValue { value = environment }
+        }
+    }
+    #endif
 
     private struct TransformToolbar: StatefulRule {
         @Attribute var identifier: String?

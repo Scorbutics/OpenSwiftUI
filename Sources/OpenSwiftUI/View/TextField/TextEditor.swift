@@ -22,6 +22,10 @@ public struct TextEditor: View {
     /// Takes a new text, as typed.
     var edit: ((String) -> Void)?
 
+    #if !canImport(Darwin)
+    @State private var isEditing = false
+    #endif
+
     static let horizontalInset: CGFloat = 5
 
     static var verticalInset: CGFloat { 8 + 1.0 / 3 }
@@ -40,7 +44,24 @@ public struct TextEditor: View {
     }
 
     public var body: some View {
+        #if canImport(Darwin)
+        editor
+        #else
+        editor.modifier(HeadlessEditing(text: Binding(get: { text }, set: { [edit] in edit?($0) }), isMultiline: true, isEditing: $isEditing))
+        #endif
+    }
+
+    /// The text, and the caret at its end.
+    private var words: Text {
+        #if canImport(Darwin)
         Text(verbatim: text)
+        #else
+        isEditing ? Text(verbatim: text) + Text(verbatim: "|").foregroundStyle(.tint) : Text(verbatim: text)
+        #endif
+    }
+
+    private var editor: some View {
+        words
             .padding(.horizontal, Self.horizontalInset)
             .padding(.vertical, Self.verticalInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

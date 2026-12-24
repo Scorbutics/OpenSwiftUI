@@ -26,6 +26,11 @@ public struct TextField<Label>: View where Label: View {
     var axis: Axis = .horizontal
     /// What a whole text typed at once does, where that is more than to be the text (a value parsed, a commit).
     var typed: ((String) -> Void)?
+    /// Told as the editing begins and ends, and as the text is submitted.
+    var editingChanged: ((Bool) -> Void)?
+    var committed: (() -> Void)?
+    /// Whether it shows a bullet for each character (a secure field in a style).
+    var isSecure = false
 
     /// A field's height with one line of body text (the oracle: 22⅓).
     static var lineHeight: CGFloat { 22 + 1.0 / 3 }
@@ -35,10 +40,14 @@ public struct TextField<Label>: View where Label: View {
     static var verticalLineHeight: CGFloat { 21 + 1.0 / 3 }
 
     #if !canImport(Darwin)
-    @State private var id: Int?
-    @State private var isEditing = false
+    @State private var isEditingItself = false
+    /// Whether it is edited, when its owner has a say (a UIKit field's first responder).
+    var editing: Binding<Bool>?
+    /// The room around its text that is the field's too.
+    var insets = EdgeInsets()
     @Environment(\.submitActions) private var submitActions
-    @Environment(\.isEnabled) private var isEnabled
+    /// What is typed of a formatted value, which is the value's once the editing ends.
+    @State private var draft: String?
     #endif
 
     init(text: String, prompt: Text?, title: Text?, label: Label) {
@@ -61,6 +70,13 @@ public struct TextField<Label>: View where Label: View {
         self.init(text: field.text, prompt: field.prompt, title: field.title, label: _TextFieldStyleLabel())
         axis = field.axis
         typed = field.typed
+        editingChanged = field.editingChanged
+        committed = field.committed
+        isSecure = field.isSecure
+        #if !canImport(Darwin)
+        editing = field.editing
+        insets = field.insets
+        #endif
     }
 
     private var plain: some View {
@@ -68,62 +84,76 @@ public struct TextField<Label>: View where Label: View {
         field
         #else
         field
-            .onTapGesture { if isEnabled { edit() } }
-            .accessibilityAction { if isEnabled { edit() } }
-            // Gone from the screen, it is not edited any more.
-            .onDisappear { if let id, _HeadlessTextInput.field?.id == id { _HeadlessTextInput.end() } }
+            .modifier(HeadlessEditing(text: edited, isMultiline: axis == .vertical, endsOnSubmit: editing == nil, isEditing: isEditing) { [submitActions, committed] in
+                // What is submitted is the value read, not the one before.
+                if let draft { typed?(draft) }
+                committed?()
+                submitActions.submit(.text)
+            })
+            .onChange(of: isEditing.wrappedValue) { _, isEditing in
+                editingChanged?(isEditing)
+                if !isEditing, let draft {
+                    typed?(draft)
+                    self.draft = nil
+                }
+            }
         #endif
     }
 
     private var field: some View {
         ZStack(alignment: .leading) {
-            if text.wrappedValue.isEmpty {
+            if shown.isEmpty {
                 if let placeholder = prompt ?? title {
                     placeholder.foregroundStyle(Self.placeholderColor)
                 }
             }
             #if canImport(Darwin)
-            if !text.wrappedValue.isEmpty { Text(verbatim: text.wrappedValue) }
+            if !shown.isEmpty { Text(verbatim: shown) }
             #else
-            if isEditing {
+            if isEditing.wrappedValue {
                 HStack(alignment: .lastTextBaseline, spacing: 0) {
-                    Text(verbatim: text.wrappedValue)
-                    // As tall as a line and nothing wide: the caret is in the middle of the text's last one.
-                    Text(verbatim: "\u{200B}").overlay {
-                        Capsule().fill(.tint).frame(width: 2, height: 21)
-                    }
+                    Text(verbatim: shown)
+                    HeadlessCaret()
                 }
-            } else if !text.wrappedValue.isEmpty {
-                Text(verbatim: text.wrappedValue)
+            } else if !shown.isEmpty {
+                Text(verbatim: shown)
             }
             #endif
         }
         // A field that grows vertically wraps its text; the other keeps it on one line.
         .lineLimit(axis == .vertical ? nil : 1)
         .frame(maxWidth: .infinity, minHeight: axis == .vertical ? Self.verticalLineHeight : Self.lineHeight, alignment: .leading)
+        #if !canImport(Darwin)
+        .padding(insets)
+        #endif
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         // As the oracle reads one: its text; empty, its prompt, else its title.
-        .accessibilityLabel(text.wrappedValue.isEmpty ? prompt ?? title ?? Text(verbatim: "") : Text(verbatim: text.wrappedValue))
+        .accessibilityLabel(shown.isEmpty ? prompt ?? title ?? Text(verbatim: "") : Text(verbatim: shown))
         .headlessTextInput(submits: axis == .vertical ? nil : .text) { [text, typed] in
             if let typed { typed($0) } else { text.wrappedValue = $0 }
         }
     }
 
     #if !canImport(Darwin)
-    private func edit() {
-        let id = self.id ?? _HeadlessTextInput.makeID()
-        self.id = id
-        isEditing = true
-        let state = $isEditing
-        let actions = submitActions
-        _HeadlessTextInput.begin(.init(
-            id: id, text: text, isMultiline: axis == .vertical,
-            submit: { actions.submit(.text) },
-            ended: { state.wrappedValue = false }
-        ))
+    private var isEditing: Binding<Bool> { editing ?? $isEditingItself }
+
+    /// The text the keyboard changes: the binding's, or a formatted value's until it is parsed.
+    private var edited: Binding<String> {
+        guard typed != nil, editingChanged == nil else { return text }
+        let text = text, draft = $draft
+        return Binding(get: { draft.wrappedValue ?? text.wrappedValue }, set: { draft.wrappedValue = $0 })
     }
     #endif
+
+    private var shown: String {
+        #if canImport(Darwin)
+        let said = text.wrappedValue
+        #else
+        let said = draft ?? text.wrappedValue
+        #endif
+        return isSecure ? String(repeating: "\u{2022}", count: said.count) : said
+    }
 
     /// The colour of a prompt (the documented placeholder text colour: #3C3C43 at 30%).
     static var placeholderColor: Color {
@@ -133,6 +163,19 @@ public struct TextField<Label>: View where Label: View {
 
 @available(*, unavailable)
 extension TextField: Sendable {}
+
+#if !canImport(Darwin)
+@_spi(Headless)
+extension TextField where Label == Text {
+    /// A field whose owner says when it is edited, and is told.
+    public init(_text text: Binding<String>, prompt: Text?, axis: Axis = .horizontal, insets: EdgeInsets = EdgeInsets(), isEditing: Binding<Bool>) {
+        self.init(text: text, prompt: prompt, title: nil, label: Text(verbatim: ""))
+        self.axis = axis
+        self.insets = insets
+        editing = isEditing
+    }
+}
+#endif
 
 // MARK: - Text bindings
 
@@ -184,6 +227,8 @@ extension TextField where Label == Text {
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void) {
         self.init(titleKey, text: text)
         typed = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false); onCommit() }
+        editingChanged = onEditingChanged
+        committed = onCommit
     }
 
     @available(*, deprecated)
@@ -191,17 +236,21 @@ extension TextField where Label == Text {
     nonisolated public init<S>(_ title: S, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void) where S: StringProtocol {
         self.init(title, text: text)
         typed = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false); onCommit() }
+        editingChanged = onEditingChanged
+        committed = onCommit
     }
 
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) {
         self.init(titleKey, text: text)
         typed = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false) }
+        editingChanged = onEditingChanged
     }
 
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) where S: StringProtocol {
         self.init(title, text: text)
         typed = { onEditingChanged(true); text.wrappedValue = $0; onEditingChanged(false) }
+        editingChanged = onEditingChanged
     }
 }
 
@@ -333,7 +382,7 @@ private struct TextFieldStyleKey: EnvironmentKey {
 
 extension EnvironmentValues {
     /// What an app's own style makes of a field.
-    fileprivate var textFieldStyle: ((TextField<_TextFieldStyleLabel>) -> AnyView)? {
+    var textFieldStyle: ((TextField<_TextFieldStyleLabel>) -> AnyView)? {
         get { self[TextFieldStyleKey.self] }
         set { self[TextFieldStyleKey.self] = newValue }
     }
@@ -374,10 +423,40 @@ public struct PlainTextFieldStyle: SystemTextFieldStyle, Sendable {
 
 /// A text field style with a system-defined rounded border.
 @available(OpenSwiftUI_v1_0, *)
-public struct RoundedBorderTextFieldStyle: SystemTextFieldStyle, Sendable {
+public struct RoundedBorderTextFieldStyle: TextFieldStyle, Sendable {
     public init() {}
 
-    public func _body(configuration: TextField<Self._Label>) -> some View { configuration }
+    /// 34 points tall, white in a line of a pixel of black at 20 %, its corners rounded to 5, its text 7 in: all of it
+    /// is the field (motu's recording of its own questions, run 51532585461: a field at 16, 763.33, 370 × 34).
+    public func _body(configuration: TextField<Self._Label>) -> some View {
+        RoundedBorderField(field: configuration)
+    }
+}
+
+private struct RoundedBorderField: View {
+    var field: TextField<_TextFieldStyleLabel>
+    @Environment(\.pixelLength) private var pixel
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        inset
+            .frame(minHeight: 34)
+            .background(.background, in: shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.2), lineWidth: pixel).allowsHitTesting(false))
+    }
+
+    private var inset: some View {
+        #if canImport(Darwin)
+        field.padding(.horizontal, 7)
+        #else
+        var field = field
+        let vertical = (34 - (field.axis == .vertical ? TextField<Label>.verticalLineHeight : TextField<Label>.lineHeight)) / 2
+        field.insets = EdgeInsets(top: vertical, leading: 7, bottom: vertical, trailing: 7)
+        return field
+        #endif
+    }
+
+    private typealias Label = _TextFieldStyleLabel
 }
 
 extension TextFieldStyle where Self == DefaultTextFieldStyle {

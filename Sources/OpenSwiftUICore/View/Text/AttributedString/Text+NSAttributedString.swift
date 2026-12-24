@@ -297,7 +297,10 @@ extension NSAttributedString {
             capHeight = max(capHeight, font.capHeight)
             ascender = max(ascender, font.ascent)
             descender = max(descender, font.descent)
-            leading = leading.map { max($0, font.leading) } ?? font.leading
+            // With a style's own: two texts in a stack are as far apart as the lower one's lines (a subheadline under a
+            // title is 2⅓ lower than touching: CoronaVirusTracker's and Harbour's recordings, runs 51463261083 and 51474481705).
+            let own = font.leading + font.descriptor.styleLeading
+            leading = leading.map { max($0, own) } ?? own
         }
         return EncodedFontMetrics(
             capHeight: capHeight,

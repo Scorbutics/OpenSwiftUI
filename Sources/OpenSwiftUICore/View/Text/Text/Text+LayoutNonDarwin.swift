@@ -288,6 +288,9 @@ package struct NonDarwinTextLayout {
                     lineHasContent = true
                     pendingSpace = 0
                     word = word[fitted...]
+                    // A word cut before its last character has no style's leading there: "168,935" as 168,93 and 5 is
+                    // 40⅔ tall in CoronaVirusTracker's recording (run 51463261083), "5,961,143" as 5,961,1 and 43 is 42⅓.
+                    if tooWide, word.count == 1 { line.gap = spacing }
                     close()
                     include(font, shift: shift, spacing: spacing)
                 }

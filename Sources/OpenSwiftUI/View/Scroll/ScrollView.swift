@@ -81,6 +81,45 @@ private struct ScrollViewport: Equatable, Sendable {
     var insets = EdgeInsets()
 }
 
+/// The edited field in a scroll view, and where both are in the window: the scroll view moves its content so that the
+/// keyboard does not cover the field.
+final class ScrollReveal {
+    var field: CGRect?
+    var viewport: CGRect = .zero
+    var show: () -> Void = {}
+
+    /// How much further the content has to go for the field to be seen: nothing when it is. It stops where the field's
+    /// end is the keyboard's top (motu's recording of its own questions, run 51548095438: a field at 504, 34 tall, and
+    /// a form's at 516, 22 tall, over a keyboard at 538).
+    var distance: CGFloat {
+        guard let field, viewport.height > 0 else { return 0 }
+        if field.maxY > viewport.maxY { return field.maxY - viewport.maxY }
+        return field.minY < viewport.minY ? field.minY - viewport.minY : 0
+    }
+}
+
+private struct ListRevealKey: EnvironmentKey {
+    static var defaultValue: ScrollReveal? { nil }
+}
+
+private struct ScrollRevealKey: EnvironmentKey {
+    static var defaultValue: ScrollReveal? { nil }
+}
+
+extension EnvironmentValues {
+    /// The vertical scroll view around.
+    var scrollReveal: ScrollReveal? {
+        get { self[ScrollRevealKey.self] }
+        set { self[ScrollRevealKey.self] = newValue }
+    }
+
+    /// The one a list has given its rows, for the scroll view it puts them in: a row keeps the list's environment.
+    var listReveal: ScrollReveal? {
+        get { self[ListRevealKey.self] }
+        set { self[ListRevealKey.self] = newValue }
+    }
+}
+
 /// The content, moved by the finger, as UIScrollView moves it. The offset is how far the content is
 /// scrolled from its initial position (positive: towards its end). Inside its bounds it follows the
 /// finger; past an edge it follows it less and less (the rubber band). Lifted inside its bounds with a
@@ -100,6 +139,12 @@ private struct ScrollingContent<Content: View>: View {
     @State private var start: CGSize?
     @State private var extent = ScrollExtent()
     @State private var viewport = ScrollViewport()
+    @State private var ownReveal = ScrollReveal()
+
+    @Environment(\.listReveal)
+    private var listReveal
+
+    private var reveal: ScrollReveal { listReveal ?? ownReveal }
     /// Whether the content has left where `defaultScrollAnchor(_:)` puts it.
     @State private var isMoved = false
 
@@ -129,7 +174,9 @@ private struct ScrollingContent<Content: View>: View {
         ) {
             content
                 .padding(configuration.contentMargins)
-                .transformEnvironment(\.self) { [isVertical, viewport, collapse] environment in
+                .transformEnvironment(\.self) { [isVertical, viewport, collapse, reveal] environment in
+                    if isVertical { environment.scrollReveal = reveal }
+                    environment.listReveal = nil
                     environment.scrollConfiguration.defaultAnchor = nil
                     environment.scrollConfiguration.targetBehavior = nil
                     environment.scrollConfiguration.contentMargins = EdgeInsets()
@@ -158,6 +205,11 @@ private struct ScrollingContent<Content: View>: View {
         .onGeometryChange(for: ScrollViewport.self, of: { ScrollViewport(size: $0.size, insets: $0.safeAreaInsets) }) {
             viewport = $0
             tellBars(touching: $0.insets)
+        }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
+            reveal.viewport = $0
+            reveal.show = { showField() }
+            showField()
         }
         .transformPreference(ContentUnderBottomBarKey.self) { [isUnderBottomBar] in $0 = $0 || isUnderBottomBar }
         // A finger scrolls from anywhere in the viewport, between its rows and below them too.
@@ -208,6 +260,23 @@ private struct ScrollingContent<Content: View>: View {
                     }
                 }
         )
+    }
+
+    /// Moves the content so that the edited field is seen.
+    private func showField() {
+        guard isVertical, start == nil else { return }
+        let distance = reveal.distance
+        guard distance != 0 else { return }
+        if configuration.defaultAnchor != nil, !isMoved {
+            (offsetX, offsetY) = (extent.start.width, extent.start.height)
+            isMoved = true
+        }
+        let target = min(max(offsetY + distance, 0), max(extent.upper.height, 0))
+        guard target != offsetY else { return }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            offsetY = target
+            tellBars()
+        }
     }
 
     /// Tells the bars this viewport touches where the content is.

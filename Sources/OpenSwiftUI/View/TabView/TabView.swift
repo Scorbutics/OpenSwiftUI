@@ -107,6 +107,24 @@ public enum _HeadlessTabBar {
     public static var isHiddenByDefault: @MainActor () -> Bool = { false }
 }
 
+/// What a container's content keeps clear of the keyboard, past the container's own bars of `bottom` points.
+/// `below` is how far the container ends over the window's bottom.
+struct KeyboardOverBars: ViewModifier {
+    var bottom: CGFloat
+    var below: CGFloat
+    @Environment(\.headlessKeyboard) private var keyboard
+
+    func body(content: Content) -> some View {
+        if HeadlessKeyboard.isShown {
+            content
+                .environment(\.headlessKeyboard, HeadlessKeyboard(height: keyboard.height, containerBottom: bottom))
+                .headlessKeyboardInset(keyboard.height - below - bottom)
+        } else {
+            content
+        }
+    }
+}
+
 // MARK: - TabViewLayout
 
 private struct TabViewLayout: View {
@@ -172,6 +190,8 @@ private struct TabViewLayout: View {
                     .onPreferenceChange(TabBarAppearanceKey.self) { visibilities[index] = $0[.tabBar]?.visibility }
                     .transformPreference(TabBarAppearanceKey.self) { $0 = [:] }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // The keyboard goes over the bar, and the content keeps clear of it.
+                    .modifier(KeyboardOverBars(bottom: barHeight, below: window.size.height - frame.maxY))
                     .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
                     .accessibilityElement(children: .contain)
                     .modifier(TabPlace(

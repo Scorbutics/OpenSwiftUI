@@ -17,6 +17,8 @@ public enum _HeadlessTextInput {
         let id: Int
         var text: Binding<String>
         var isMultiline: Bool
+        /// Whether a submission ends the editing: SwiftUI's fields', not UIKit's, which resign when their owner says.
+        var endsOnSubmit = true
         var submit: () -> Void
         var ended: () -> Void
     }
@@ -29,8 +31,20 @@ public enum _HeadlessTextInput {
     /// Told when a field begins to be edited (the keyboard comes up), and when none is any more.
     public static var onChange: (_ isEditing: Bool) -> Void = { _ in }
 
+    /// Whether the renderer draws a keyboard under the field that is edited, which the app keeps clear of. A host
+    /// with a keyboard of its own (a phone's browser) leaves it out.
+    public static var showsKeyboard: Bool {
+        get { HeadlessKeyboard.isShown }
+        set { HeadlessKeyboard.isShown = newValue }
+    }
+
+    /// How tall the keyboard drawn is; 0 with none.
+    public internal(set) static var keyboardHeight: CGFloat = 0
+
     /// Whether the app wants a keyboard: a field is being edited.
     public static var isEditing: Bool { field != nil }
+
+    private static var toldHeight: CGFloat = 0
 
     static func makeID() -> Int { nextID += 1; return nextID }
 
@@ -41,7 +55,9 @@ public enum _HeadlessTextInput {
         let last = field
         field = next
         last?.ended()
-        if !wasEditing { onChange(true) }
+        // Another keyboard, as tall as another, is told too.
+        if !wasEditing || keyboardHeight != toldHeight { onChange(true) }
+        toldHeight = keyboardHeight
     }
 
     /// Ends the editing, as the field resigning first responder does.
@@ -50,6 +66,7 @@ public enum _HeadlessTextInput {
         composing = ""
         field = nil
         last.ended()
+        keyboardHeight = 0
         onChange(false)
     }
 
@@ -81,7 +98,7 @@ public enum _HeadlessTextInput {
     public static func submit() -> Bool {
         guard let field else { return false }
         if field.isMultiline { return insert("\n") }
-        end()
+        if field.endsOnSubmit { end() }
         field.submit()
         return true
     }
@@ -90,5 +107,121 @@ public enum _HeadlessTextInput {
     public static func reset() {
         field = nil
         composing = ""
+    }
+}
+
+#if !canImport(Darwin)
+/// Makes a view a field the keyboard can edit: a tap on it begins, and so does `isEditing` set by who owns it.
+struct HeadlessEditing: ViewModifier {
+    var text: Binding<String>
+    var isMultiline = false
+    var endsOnSubmit = true
+    @Binding var isEditing: Bool
+    var submit: () -> Void = {}
+
+    private static var keyboard: Int { -1 }
+
+    @State private var id: Int?
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.headlessFocus) private var focus
+    @Environment(\.textInputTraits) private var traits
+    @Environment(\.headlessEditsAtOnce) private var editsAtOnce
+    @Environment(\.scrollReveal) private var reveal
+    @Environment(\.headlessKeyboardItems) private var toolbars
+    private var items: [ToolbarStorage.Item] { toolbars?.all ?? [] }
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if isEditing, HeadlessKeyboard.isShown {
+                    // One keyboard, whichever field it is for: it stays while they change.
+                    PresentedLayerSource(
+                        id: Self.keyboard, kind: .keyboard,
+                        view: AnyView(HeadlessKeyboardView(traits: traits, text: text.wrappedValue, isMultiline: isMultiline, items: items)),
+                        anchor: CGRect(x: 0, y: 0, width: 0, height: HeadlessKeyboardView.height(traits, items: items))
+                    )
+                }
+            }
+            .background {
+                // Where the scroll view has to take its content while the keyboard is there.
+                if isEditing, HeadlessKeyboard.isShown, let reveal {
+                    GeometryReader { geometry in
+                        Color.clear
+                            .onAppear {
+                                reveal.field = geometry.frame(in: .global)
+                                reveal.show()
+                            }
+                            .onChange(of: geometry.frame(in: .global)) { reveal.field = $1 }
+                            .onDisappear { reveal.field = nil }
+                    }
+                    .accessibilityHidden(true)
+                }
+            }
+            .onAppear {
+                if focus?.wrappedValue == true || editsAtOnce && HeadlessKeyboard.isShown && !_HeadlessTextInput.isEditing { begin() }
+            }
+            .onChange(of: focus?.wrappedValue) { _, isFocused in
+                if isFocused == true { begin() } else if isFocused == false { end() }
+            }
+            .onTapGesture { if isEnabled { begin() } }
+            .accessibilityAction { if isEnabled { begin() } }
+            .onAppear { if isEditing { begin() } }
+            .onChange(of: isEditing) { _, isEditing in
+                if isEditing { begin() } else { end() }
+            }
+            // Gone from the screen, it is not edited any more.
+            .onDisappear { end() }
+    }
+
+    private func begin() {
+        let id = self.id ?? _HeadlessTextInput.makeID()
+        self.id = id
+        let state = $isEditing, focus = focus
+        if !isEditing { state.wrappedValue = true }
+        if focus?.wrappedValue == false { focus?.wrappedValue = true }
+        _HeadlessTextInput.keyboardHeight = HeadlessKeyboard.isShown ? HeadlessKeyboardView.height(traits, items: items) : 0
+        _HeadlessTextInput.begin(.init(
+            id: id, text: text, isMultiline: isMultiline, endsOnSubmit: endsOnSubmit, submit: submit,
+            ended: {
+                state.wrappedValue = false
+                focus?.wrappedValue = false
+            }
+        ))
+    }
+
+    private func end() {
+        if let id, _HeadlessTextInput.field?.id == id { _HeadlessTextInput.end() }
+    }
+}
+
+/// The caret: as tall as a line and nothing wide, in the middle of the text's last one.
+struct HeadlessCaret: View {
+    var body: some View {
+        Text(verbatim: "\u{200B}").overlay {
+            Capsule().fill(.tint).frame(width: 2, height: 21)
+        }
+    }
+}
+
+private struct HeadlessEditsAtOnceKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+#endif
+
+extension EnvironmentValues {
+    /// Whether a field here is edited as soon as it is on the screen, if none is.
+    var headlessEditsAtOnce: Bool {
+        get {
+            #if canImport(Darwin)
+            false
+            #else
+            self[HeadlessEditsAtOnceKey.self]
+            #endif
+        }
+        set {
+            #if !canImport(Darwin)
+            self[HeadlessEditsAtOnceKey.self] = newValue
+            #endif
+        }
     }
 }

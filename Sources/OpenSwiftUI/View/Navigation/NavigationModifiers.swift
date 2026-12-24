@@ -220,7 +220,7 @@ extension View {
         placement: SearchFieldPlacement = .automatic,
         prompt: Text? = nil
     ) -> some View {
-        searchable(text: text, placement: placement, prompt: prompt)
+        modifier(Searchable(text: text, isPresented: isPresented, prompt: prompt, placement: placement))
     }
 
     /// Marks this view as searchable with programmatic presentation of the search field.
@@ -249,6 +249,7 @@ extension View {
 
 private struct Searchable: ViewModifier {
     @Binding var text: String
+    var isPresented: Binding<Bool>?
     var prompt: Text?
     var placement: SearchFieldPlacement
 
@@ -257,10 +258,11 @@ private struct Searchable: ViewModifier {
 
     func body(content: Content) -> some View {
         content.preference(key: NavigationSearchKey.self, value: NavigationSearchField(
-            text: text, prompt: prompt, placement: placement, edit: {
+            text: text, prompt: prompt, placement: placement, isPresented: isPresented?.wrappedValue, edit: {
                 text = $0
                 submitActions.submit(.search)
-            }
+            },
+            binding: $text, submit: { submitActions.submit(.search) }, present: { isPresented?.wrappedValue = $0 }
         ))
     }
 }
@@ -272,8 +274,14 @@ struct NavigationSearchField: Equatable {
     var text: String
     var prompt: Text?
     var placement: SearchFieldPlacement
+    /// Whether its owner has it searching, when they have a say.
+    var isPresented: Bool?
     /// Takes a new text, as typed, and searches for it.
     var edit: ((String) -> Void)?
+    /// The text the keyboard changes, what its search key does, and who is told that the searching begins and ends.
+    var binding: Binding<String> = .constant("")
+    var submit: () -> Void = {}
+    var present: (Bool) -> Void = { _ in }
 
     /// Whether the field is in the bar's drawer, under the bar: on iPhone, wherever it is asked for (the automatic
     /// placement's; the toolbar's in motu's recording of OpenScanner, run 51474481705).
@@ -284,7 +292,7 @@ struct NavigationSearchField: Equatable {
     }
 
     static func == (lhs: NavigationSearchField, rhs: NavigationSearchField) -> Bool {
-        lhs.text == rhs.text && lhs.prompt == rhs.prompt && lhs.isInDrawer == rhs.isInDrawer
+        lhs.text == rhs.text && lhs.prompt == rhs.prompt && lhs.isInDrawer == rhs.isInDrawer && lhs.isPresented == rhs.isPresented
     }
 }
 
@@ -350,11 +358,45 @@ private struct IsSearchingKey: EnvironmentKey {
 
 @available(OpenSwiftUI_v3_0, *)
 extension EnvironmentValues {
-    /// A Boolean value that indicates when the user is searching (nothing searches here yet: never).
-    public var isSearching: Bool {
-        self[IsSearchingKey.self]
+    /// A Boolean value that indicates when the user is searching.
+    public internal(set) var isSearching: Bool {
+        get { self[IsSearchingKey.self] }
+        set { self[IsSearchingKey.self] = newValue }
+    }
+
+    /// An action that ends the current search interaction.
+    public internal(set) var dismissSearch: DismissSearchAction {
+        get { self[DismissSearchKey.self] }
+        set { self[DismissSearchKey.self] = newValue }
     }
 }
+
+private struct DismissSearchKey: EnvironmentKey {
+    static var defaultValue: DismissSearchAction { DismissSearchAction() }
+}
+
+/// An action that can end a search interaction.
+@available(OpenSwiftUI_v3_0, *)
+@MainActor
+@preconcurrency
+public struct DismissSearchAction {
+    /// What ends the search, the same for as long as its page is: an environment that changed with each of the page's
+    /// bodies would have a sheet's presentation in it made again in the frame that ends it.
+    final class Search {
+        nonisolated init() {}
+        var dismiss: () -> Void = {}
+    }
+
+    var search: Search?
+
+    nonisolated init(search: Search? = nil) { self.search = search }
+
+    /// Dismisses the current search operation, if any.
+    public func callAsFunction() { search?.dismiss() }
+}
+
+@available(*, unavailable)
+extension DismissSearchAction: Sendable {}
 
 // MARK: - Search tokens
 

@@ -30,6 +30,9 @@ package struct PresentedLayer: Identifiable, Equatable {
         /// An iPhone's confirmation dialog (an action sheet): a card that slides up from the bottom edge
         /// over the dimmed presenter, which stays. Its view is as large as the card.
         case actionSheet
+        /// The keyboard: it slides up from the bottom edge, over everything, and what is edited keeps clear of
+        /// it. Its height is its `anchor`'s.
+        case keyboard
     }
 
     /// Who presents it (each presenting modifier's own id), the same for as long as it is presented.
@@ -155,6 +158,10 @@ package struct HeadlessPresentationRoot: View {
 
     package var body: some View {
         let isReceded = layers.contains { $0.kind == .sheet }
+        let keyboard = layers.last { $0.kind == .keyboard }
+        // What is over the app, where the field is: only that moves for the keyboard (the oracle, motu's
+        // recording of github-contributions, run 51463261083: an alert's field; the page under it stays).
+        let top = layers.last { $0.kind != .keyboard }?.id
         ZStack {
             // What is seen around the presenter once it recedes: the window's own black.
             if isReceded {
@@ -173,7 +180,7 @@ package struct HeadlessPresentationRoot: View {
             // presenter under it is neither touched nor read (PresentationLayers.swift).
             // Receded, its corners are rounded to 10 points (the oracle's presenter layer: corner 10),
             // and it is dimmed by black at 12 % (the dimming view over it: rgba(0, 0, 0, 0.12)).
-            content
+            avoidingKeyboard(content, isOver: top == nil)
                 .overlay {
                     if isReceded {
                         PresenterPage(window: window, origin: presenterFrame.origin, isAround: true)
@@ -201,8 +208,8 @@ package struct HeadlessPresentationRoot: View {
                     .ignoresSafeArea()
                     .transition(.opacity)
             }
-            ForEach(layers.filter { $0.kind != .actionSheet }) { layer in
-                layer.view
+            ForEach(layers.filter { $0.kind != .actionSheet && $0.kind != .keyboard }) { layer in
+                avoidingKeyboard(layer.view, isOver: top == layer.id)
                     .transition(transition(layer))
                     .zIndex(1)
             }
@@ -221,6 +228,15 @@ package struct HeadlessPresentationRoot: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .zIndex(3)
+            if let keyboard {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    keyboard.view.frame(height: keyboard.anchor.height)
+                }
+                .ignoresSafeArea()
+                .transition(.modifier(active: SheetSlide(offset: keyboard.anchor.height), identity: SheetSlide(offset: 0)))
+                .zIndex(4)
+            }
         }
         .onPreferenceChange(PresenterFrameKey.self) { presenterFrame = $0 }
         .onPreferenceChange(PresentedLayersKey.self) { presented in
@@ -232,7 +248,7 @@ package struct HeadlessPresentationRoot: View {
             } else {
                 // UIKit animates a presentation whatever transaction presented it.
                 let animation: Animation
-                if moving.contains(where: { [.sheet, .formSheet, .cover].contains($0.kind) }) {
+                if moving.contains(where: { [.sheet, .formSheet, .cover, .keyboard].contains($0.kind) }) {
                     animation = PresentedLayer.sheetAnimation
                 } else if moving.contains(where: { $0.kind == .popover }) {
                     animation = added.isEmpty ? PresentedLayer.popoverOut : PresentedLayer.popoverIn
@@ -244,6 +260,19 @@ package struct HeadlessPresentationRoot: View {
         }
         .transformPreference(PresentedLayersKey.self) { $0 = [] }
         .transformPreference(PresenterFrameKey.self) { $0 = .zero }
+    }
+
+    /// A view, clear of the keyboard when that is over it.
+    @ViewBuilder
+    private func avoidingKeyboard(_ view: AnyView, isOver: Bool) -> some View {
+        if HeadlessKeyboard.isShown {
+            let height = isOver ? layers.last { $0.kind == .keyboard }?.anchor.height ?? 0 : 0
+            view
+                .environment(\.headlessKeyboard, HeadlessKeyboard(height: height))
+                .headlessKeyboardInset(height - bottomInset)
+        } else {
+            view
+        }
     }
 
     private func transition(_ layer: PresentedLayer) -> AnyTransition {
@@ -260,6 +289,8 @@ package struct HeadlessPresentationRoot: View {
         case .cover:
             // The oracle's cover: from {0, 1210} in a 1210-point window.
             return .modifier(active: SheetSlide(offset: window.height), identity: SheetSlide(offset: 0))
+        case .keyboard:
+            return .identity
         case .actionSheet:
             // Down by its own height and the safe area under it: its top from the window's bottom edge
             // (the oracle: from 290.67 below where it rests, 256.67 tall over a 34-point safe area).

@@ -4,8 +4,8 @@
 //
 //  Status: API only. Where UIKit is not there to take them, the text input traits the phone's
 //  modifiers name (UIKeyboardType, UITextContentType, UITextAutocapitalizationType, as UIKit's public
-//  documentation declares them) and the modifiers that set them. Nothing brings up a keyboard here:
-//  they change nothing drawn (motu oracle, capture 50331892333, ApiCases View.keyboardType(_:),
+//  documentation declares them) and the modifiers that set them, for the keyboard a headless host
+//  draws (HeadlessKeyboardView.swift). They change nothing else drawn (motu oracle, capture 50331892333, ApiCases View.keyboardType(_:),
 //  View.textContentType(_:), View.autocapitalization(_:): the field laid out as without them).
 
 #if !(canImport(UIKit) && canImport(Darwin))
@@ -92,14 +92,14 @@ extension View {
     /// Sets the keyboard type for this view.
     @_disfavoredOverload
     nonisolated public func keyboardType(_ type: UIKeyboardType) -> some View {
-        self
+        _keyboardType(type.rawValue)
     }
 
     /// Sets whether to apply auto-capitalization to this view.
     @available(*, deprecated, renamed: "textInputAutocapitalization(_:)")
     @_disfavoredOverload
     nonisolated public func autocapitalization(_ style: UITextAutocapitalizationType) -> some View {
-        self
+        _autocapitalization(style.rawValue)
     }
 
     /// Sets the text content type for this view, which the system uses to

@@ -92,6 +92,9 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ListDisclosure()
                 }
+                // As wide as the row, with no label too (the oracle, motu's recording of its own questions, run
+                // 51532585461: a text over a hidden or clear link is in the row's middle).
+                .frame(maxWidth: .infinity, alignment: .trailing)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

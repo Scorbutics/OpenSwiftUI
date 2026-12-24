@@ -85,10 +85,22 @@ public struct SubmitTriggers: OptionSet, Sendable {
 
 // MARK: - Environment
 
+/// The keyboards an iPhone has, numbered as UIKit's documentation numbers `UIKeyboardType`.
+enum TextInputKeyboard: Int {
+    case plain, ascii, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad, twitter, webSearch, asciiNumberPad
+
+    /// Digits alone.
+    var isPad: Bool { [.numberPad, .phonePad, .decimalPad, .asciiNumberPad].contains(self) }
+    /// One that begins a sentence with a capital.
+}
+
 struct TextInputTraits {
+    var keyboardType = TextInputKeyboard.plain
     var autocorrectionDisabled = false
     var autocapitalization: TextInputAutocapitalization?
     var submitLabel = SubmitLabel.return
+    /// Whether the return key waits for a text (a search's).
+    var submitsText = false
 }
 
 private struct TextInputTraitsKey: EnvironmentKey {
@@ -142,6 +154,20 @@ extension View {
     @available(*, deprecated, renamed: "autocorrectionDisabled(_:)")
     nonisolated public func disableAutocorrection(_ disable: Bool?) -> some View {
         environment(\.autocorrectionDisabled, disable ?? false)
+    }
+}
+
+@_spi(Headless)
+extension View {
+    /// `keyboardType(_:)`, by the number UIKit documents.
+    nonisolated public func _keyboardType(_ rawValue: Int) -> some View {
+        transformEnvironment(\.textInputTraits) { $0.keyboardType = TextInputKeyboard(rawValue: rawValue) ?? .plain }
+    }
+
+    /// `autocapitalization(_:)`, by the number UIKit documents.
+    nonisolated public func _autocapitalization(_ rawValue: Int) -> some View {
+        let all: [TextInputAutocapitalization] = [.never, .words, .sentences, .characters]
+        return textInputAutocapitalization(all.indices.contains(rawValue) ? all[rawValue] : nil)
     }
 }
 

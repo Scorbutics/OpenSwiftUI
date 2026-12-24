@@ -89,7 +89,7 @@ struct PresentationModifier: ViewModifier {
 
 /// Hands a layer to the root, in the environment of the view that presents it: what is presented inherits
 /// it, its environment objects among it, as documented for a sheet.
-private struct PresentedLayerSource: View {
+struct PresentedLayerSource: View {
     var id: Int
     var kind: PresentedLayer.Kind
     var view: AnyView
@@ -104,7 +104,12 @@ private struct PresentedLayerSource: View {
         Color.clear.preference(key: PresentedLayersKey.self, value: [
             PresentedLayer(
                 id: id, kind: kind, version: PresentationCounters.nextVersion(),
-                view: AnyView(view.transformEnvironment(\.self) { $0 = inherited }), anchor: anchor,
+                view: AnyView(view.transformEnvironment(\.self) {
+                    // The keyboard is over what is on top, which the root says.
+                    let keyboard = $0.headlessKeyboard
+                    $0 = inherited
+                    $0.headlessKeyboard = keyboard
+                }), anchor: anchor,
                 dimming: dimming
             ),
         ])
@@ -621,6 +626,8 @@ private struct AlertFieldStyle: TextFieldStyle {
             }
             .padding(.horizontal, 15)
             .containerValue(\.alertAction, .field)
+            // The first field has the keyboard as the alert comes (the same recording).
+            .environment(\.headlessEditsAtOnce, true)
     }
 }
 

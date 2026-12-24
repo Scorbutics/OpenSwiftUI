@@ -123,6 +123,10 @@ public struct FocusState<Value>: DynamicProperty where Value: Hashable {
         @OpenSwiftUICore.Binding
         private var binding: Value
 
+        #if !canImport(Darwin)
+        var stored: OpenSwiftUICore.Binding<Value> { _binding }
+        #endif
+
         init(binding: OpenSwiftUICore.Binding<Value>) {
             _binding = binding
         }
@@ -222,12 +226,18 @@ public struct FocusState<Value>: DynamicProperty where Value: Hashable {
         fieldOffset: Int,
         inputs: inout _GraphInputs
     ) {
+        #if canImport(Darwin)
         let box = Box(
             store: .init(inputs.focusStore),
             focusedItem: .init(inputs.focusedItem),
             location: nil
         )
         buffer.append(box, fieldOffset: fieldOffset)
+        #else
+        let signal = Attribute(value: ())
+        buffer.append(Box(signal: WeakAttribute(signal)), fieldOffset: fieldOffset)
+        addTreeValue(signal, as: Value.self, at: fieldOffset, in: V.self, flags: .stateSignal)
+        #endif
     }
 
     /// Creates a focus state that binds to a Boolean.
@@ -258,6 +268,7 @@ public struct FocusState<Value>: DynamicProperty where Value: Hashable {
         }
     }
 
+    #if canImport(Darwin)
     struct Box: DynamicPropertyBox {
         @OptionalAttribute var store: FocusStore?
         @OptionalAttribute var focusedItem: FocusItem??
@@ -294,6 +305,31 @@ public struct FocusState<Value>: DynamicProperty where Value: Hashable {
             return (changed && newLocation.wasRead) || oldLocation == nil
         }
     }
+    #else
+    /// No focus system: the value is what the app set, or what a field it is linked to set (`HeadlessFocus`).
+    struct Box: DynamicPropertyBox {
+        let signal: WeakAttribute<Void>
+        var location: StoredLocation<Value>?
+
+        mutating func reset() {
+            location?.invalidate()
+            location = nil
+        }
+
+        func destroy() { location?.invalidate() }
+
+        mutating func update(property: inout FocusState<Value>, phase: _GraphInputs.Phase) -> Bool {
+            let isNew = location == nil
+            let location = location ?? property.location as? StoredLocation<Value>
+                ?? StoredLocation(initialValue: property.resetValue, host: .currentHost, signal: signal)
+            self.location = location
+            let changed = signal.changedValue()?.changed ?? false
+            property.value = location.updateValue
+            property.location = location
+            return isNew || changed && location.wasRead
+        }
+    }
+    #endif
 }
 
 @available(*, unavailable)
@@ -367,7 +403,11 @@ extension View {
         _ binding: FocusState<Value>.Binding,
         equals value: Value
     ) -> some View where Value: Hashable {
+        #if canImport(Darwin)
         modifier(FocusStateBindingModifier(binding: binding, value: value))
+        #else
+        modifier(HeadlessFocus(value: binding.stored, equals: value))
+        #endif
     }
 
     /// Modifies this view by binding its focus state to the given Boolean state
@@ -421,6 +461,45 @@ extension View {
         focused(condition, equals: true)
     }
 }
+
+#if !canImport(Darwin)
+/// Links the fields in a view to a focus state: edited while its value is `equals`, which is what a tap on one
+/// sets it to; it is reset once the editing ends.
+private struct HeadlessFocus<Value>: ViewModifier where Value: Hashable {
+    @Binding var value: Value
+    var equals: Value
+
+    func body(content: Content) -> some View {
+        let value = $value, equals = equals
+        content.environment(\.headlessFocus, .init(
+            get: { value.wrappedValue == equals },
+            set: { isFocused in
+                if isFocused { value.wrappedValue = equals } else if value.wrappedValue == equals, let none = Self.none { value.wrappedValue = none }
+            }
+        ))
+        // Read, so a change of the state is a change of this.
+        .onChange(of: self.value) {}
+    }
+
+    /// Nothing focused: nil, or false.
+    private static var none: Value? {
+        if let type = Value.self as? any ExpressibleByNilLiteral.Type { return type.init(nilLiteral: ()) as? Value }
+        return false as? Value
+    }
+}
+
+private struct HeadlessFocusKey: EnvironmentKey {
+    static var defaultValue: OpenSwiftUICore.Binding<Bool>? { nil }
+}
+
+extension EnvironmentValues {
+    /// Whether the field here is edited, when a focus state has a say.
+    var headlessFocus: OpenSwiftUICore.Binding<Bool>? {
+        get { self[HeadlessFocusKey.self] }
+        set { self[HeadlessFocusKey.self] = newValue }
+    }
+}
+#endif
 
 // MARK: - FocusStateBindingResponder [WIP]
 

@@ -743,6 +743,29 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
     @Environment(\.isInPageSheet)
     private var isInPageSheet
 
+    @Environment(\.headlessKeyboard)
+    private var keyboard
+
+    /// Whether the search field is edited, or was and the search is not cancelled: it is in the title's place then
+    /// (motu's recording of its own questions, run 51532585461).
+    @State
+    private var isSearching = false
+
+    @State
+    private var isEditingSearch = false
+
+    @State
+    private var dismissal = DismissSearchAction.Search()
+
+    private func search(_ isOn: Bool) {
+        if isOn != isSearching {
+            withAnimation(.easeInOut(duration: 0.3)) { isSearching = isOn }
+            search?.present(isOn)
+        }
+        isEditingSearch = isOn
+        if !isOn { search?.binding.wrappedValue = "" }
+    }
+
     var body: some View {
         let window = window ?? _HeadlessWindow(
             size: CGSize(width: frame.maxX, height: frame.maxY + safeArea.bottom),
@@ -753,7 +776,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         // A title, or a principal item in its place, keeps the large title's band (the oracle,
         // capture 50331892333: ToolbarItemPlacement.principal with no title, a 96-point bar).
         let isLarge = (titleText != nil || !items.principal.isEmpty)
-            && mode != .inline
+            && mode != .inline && !isSearching
         // The bar begins where the status bar ends (the oracle: at 56.33 in the window, whether the
         // stack fills the screen or begins lower on it), or at the stack's top below it.
         let barTop = max(0, window.statusBarHeight - frame.minY)
@@ -761,21 +784,29 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         let largeHeight = !isLarge ? 0 : mode == .inlineLarge ? NavigationBar.inlineLargeHeight : NavigationBar.largeTitleHeight
         let itemsHeight = isInPageSheet ? NavigationBar.sheetBarHeight : NavigationBar.barHeight
         let collapse = hasBar ? min(max(scrolled, 0), largeHeight) : 0
-        let barHeight = itemsHeight + largeHeight - collapse
+        let barHeight = (isSearching ? 0 : itemsHeight) + largeHeight - collapse
             + (search != nil ? NavigationBar.drawerHeight : 0)
         let hasBottomBar = !items.bottom.isEmpty
         let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY)
         let safeBottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
-        // A tab bar under the stack is safe area it was given.
+        // A tab bar under the stack is safe area it was given; so is the keyboard, which goes over the bars.
+        let givenBottom = keyboard.height > 0 ? keyboard.containerBottom : givenBottom
         let bottom = max(safeBottom, givenBottom) + (hasBottomBar ? BottomBar.height : 0)
         ZStack(alignment: .top) {
             root
                 .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
                 .environment(\.navigationBarCollapse, collapse)
-                .environment(\.isUnderLargeTitle, hasBar && isLarge)
+                .environment(\.isUnderLargeTitle, hasBar && (isLarge || isSearching))
                 .environment(\.isInNavigationPage, true)
+                .environment(\.isSearching, isSearching)
+                .environment(\.dismissSearch, DismissSearchAction(search: dismissal))
+                .onAppear { dismissal.dismiss = { search(false) } }
+                .onChange(of: search?.isPresented, initial: true) { _, isPresented in
+                    if let isPresented, isPresented != isSearching { search(isPresented) }
+                }
                 .environment(\.containerRelativeSize, CGSize(width: frame.width, height: frame.height - top - collapse - bottom))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(KeyboardOverBars(bottom: bottom, below: window.size.height - frame.maxY))
                 // The bars are safe area: the content keeps clear of them, and what ignores the safe
                 // area (a list's background, a colour behind the screen) goes on under them. As padding
                 // does, they add to the size the content asks for.
@@ -790,8 +821,13 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                         .modifier(NavigationLevelTranslation(dx: -shift))
                 }
                 NavigationBar(
-                    title: titleText, isLarge: isLarge, isInlineLarge: mode == .inlineLarge, items: items, back: back,
-                    search: search, barHeight: itemsHeight, titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width, collapse: collapse
+                    title: isSearching ? nil : titleText, isLarge: isLarge, isInlineLarge: mode == .inlineLarge,
+                    items: isSearching ? NavigationBarItems(ToolbarStorage()) : items, back: isSearching ? nil : back,
+                    search: search, searching: search == nil ? nil : NavigationSearching(isOn: isSearching, isEditing: Binding(
+                        get: { isEditingSearch },
+                        set: { if $0 { search(true) } else { isEditingSearch = false } }
+                    ), cancel: { search(false) }),
+                    barHeight: isSearching ? 0 : itemsHeight, titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width, collapse: collapse
                 )
                 // However wide its items are, the bar is its stack's width, and does not widen the page.
                 .frame(width: frame.width)
@@ -890,6 +926,7 @@ struct NavigationBar: View {
     var items: NavigationBarItems
     var back: NavigationBack?
     var search: NavigationSearchField?
+    var searching: NavigationSearching?
     /// The height of what is over a large title.
     var barHeight: CGFloat = Self.barHeight
     /// How far an inline title still is from where it rests, as its level is pushed or popped
@@ -978,7 +1015,7 @@ struct NavigationBar: View {
                 .frame(height: barHeight)
             }
             if let search {
-                NavigationSearchFieldView(field: search)
+                NavigationSearchFieldView(field: search, searching: searching)
                     .padding(.horizontal, Self.margin)
                     .padding(.top, barHeight + largeHeight)
             }
@@ -1079,6 +1116,7 @@ extension EnvironmentValues {
 /// element read by the prompt and the text ("Search, Search").
 private struct NavigationSearchFieldView: View {
     var field: NavigationSearchField
+    var searching: NavigationSearching?
 
     static let height: CGFloat = 36
     static let top: CGFloat = 1
@@ -1087,19 +1125,34 @@ private struct NavigationSearchFieldView: View {
     static var textLeading: CGFloat { 31 + 1.0 / 3 }
 
     var body: some View {
+        let isOn = searching?.isOn == true
+        // Searching: the field 8 under the status bar, and "Cancel" 11 after it (run 51532585461: 16, 64.33, 306 × 36;
+        // the button's text at 333).
+        HStack(spacing: 11) {
+            box
+            if isOn {
+                Button { searching?.cancel() } label: { Text("Cancel").lineLimit(1).fixedSize() }
+            }
+        }
+        .padding(.top, isOn ? 8 : Self.top)
+        .frame(height: NavigationBar.drawerHeight, alignment: .top)
+    }
+
+    private var box: some View {
         let prompt = field.prompt ?? Text("Search")
-        ZStack(alignment: .leading) {
+        let isEditing = searching?.isEditing ?? .constant(false)
+        return ZStack(alignment: .leading) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .frame(width: Self.iconWidth)
                 .padding(.leading, Self.iconLeading)
                 .accessibilityHidden(true)
-            Group {
-                if field.text.isEmpty {
-                    prompt.foregroundStyle(.secondary)
-                } else {
-                    Text(verbatim: field.text)
-                }
+            HStack(spacing: 0) {
+                if !field.text.isEmpty { Text(verbatim: field.text) }
+                #if !canImport(Darwin)
+                if isEditing.wrappedValue { HeadlessCaret() }
+                #endif
+                if field.text.isEmpty { prompt.foregroundStyle(.secondary) }
             }
             .lineLimit(1)
             .padding(.leading, Self.textLeading)
@@ -1110,15 +1163,37 @@ private struct NavigationSearchFieldView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.12))
         )
+        .contentShape(Rectangle())
         .contentShape(.accessibility, Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(prompt)
         .accessibilityValue(field.text.isEmpty ? prompt : Text(verbatim: field.text))
         .accessibilityAddTraits(.isSearchField)
         .headlessTextInput(field.edit)
-        .padding(.top, Self.top)
-        .frame(height: NavigationBar.drawerHeight, alignment: .top)
+        #if !canImport(Darwin)
+        .modifier(HeadlessEditing(text: field.binding, isEditing: isEditing, submit: field.submit))
+        .transformEnvironment(\.textInputTraits) {
+            $0.submitLabel = .search
+            $0.submitsText = true
+        }
+        #endif
+        .overlay(alignment: .trailing) {
+            if searching?.isOn == true, !field.text.isEmpty {
+                Button { field.binding.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text("Clear text"))
+                    .padding(.trailing, 5 + 2.0 / 3)
+            }
+        }
     }
+}
+
+/// The search in a navigation bar: whether it is on, whether its field has the keyboard, and what ends it.
+struct NavigationSearching {
+    var isOn: Bool
+    var isEditing: Binding<Bool>
+    var cancel: () -> Void
 }
 
 /// The bottom toolbar at rest (the oracle, capture 50331892333: ToolbarItemPlacement.status): 49

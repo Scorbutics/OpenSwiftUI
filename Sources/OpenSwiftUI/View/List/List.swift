@@ -169,10 +169,11 @@ struct ListBody<Content: View>: View {
 
     /// Whether the list begins at the bar, not below something else on the page: its safe area says so.
     @State private var isAtBar = true
+    @State private var reveal = ScrollReveal()
 
     var body: some View {
         // Said before the content is split into rows: a subview keeps what its own view was given.
-        Group(sections: content.environment(\.isInListRow, true)) { sections in
+        Group(sections: content.environment(\.isInListRow, true).environment(\.scrollReveal, reveal)) { sections in
             if sections.isEmpty {
                 // No rows: nothing drawn and nothing read, 21⅓ tall beside other views (the oracle, capture
                 // 50331892333: List(_:id:rowContent:) over empty data, a 351 × 21⅓ list with no
@@ -201,6 +202,7 @@ struct ListBody<Content: View>: View {
                 // its siblings leave).
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.top > 0 }) { isAtBar = $0 }
+                .environment(\.listReveal, reveal)
                 .background(
                     scrollConfiguration.contentBackground == .hidden ? .clear
                         : style.isPlain ? ListMetrics.rowBackground : ListMetrics.groupedBackground

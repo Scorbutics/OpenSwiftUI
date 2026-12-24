@@ -80,7 +80,7 @@ private struct Edited: View {
                 ForEach(rows, id: \.self) { row in
                     ZStack {
                         Text(row)
-                        NavigationLink(destination: Text("Page \(row)")) { EmptyView() }.hidden()
+                        NavigationLink(destination: Text("Page \(row)")) { EmptyView() }.opacity(0)
                     }
                 }
                 .onDelete { rows.remove(atOffsets: $0) }
@@ -236,7 +236,7 @@ struct HeadlessListEditingTests {
     }
 
     @Test
-    func aRowFollowsItsHiddenLink() throws {
+    func aRowFollowsItsClearLink() throws {
         let renderer = renderer(Edited())
         try touch("Two", in: renderer)
         #expect(labels(renderer).contains("Page Two"), "\(labels(renderer))")

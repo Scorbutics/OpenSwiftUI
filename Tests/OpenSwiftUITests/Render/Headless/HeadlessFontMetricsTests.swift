@@ -32,6 +32,19 @@ struct HeadlessFontMetricsTests {
         return CGSize(width: item.frame[2], height: item.frame[3])
     }
 
+    /// The height of a stack of texts at the largest size, by what is put above and below it.
+    private func stackHeight<V: View>(@ViewBuilder _ texts: () -> V) throws -> CGFloat {
+        let renderer = _HeadlessRenderer(rootView: AnyView(
+            VStack(spacing: 0) {
+                Color.red.frame(width: 1, height: 1)
+                VStack { texts() }
+                Color.red.frame(width: 1, height: 1)
+            }.dynamicTypeSize(.accessibility5).fixedSize()
+        ), width: 400, height: 400, scale: 1)
+        let marks = renderer.render().items.filter { $0.text == nil }.map(\.frame)
+        return try #require(marks.last)[1] - (try #require(marks.first))[1] - 1
+    }
+
     private func withTable(_ body: () throws -> Void) throws {
         SystemFontMetrics.current = try JSONDecoder().decode(SystemFontMetrics.self, from: Data(Self.table.utf8))
         defer { SystemFontMetrics.current = nil }
@@ -49,6 +62,11 @@ struct HeadlessFontMetricsTests {
             try #expect(size(Text("A\nA").font(.system(size: 20))).height == 40)
             // A style and a size no other test resolves: a font resolved once is kept.
             try #expect(size(Text("A\nA\nA").font(.caption2).dynamicTypeSize(.accessibility5)).height == 40 * 3 + 6)
+            // A stack puts it between two texts too.
+            try #expect(stackHeight { Text("A").font(.caption2); Text("B").font(.caption2) } == 40 * 2 + 3)
+            // And not where a word is cut before its last character ("A" is 16 to 20 wide).
+            try #expect(stackHeight { Text("AA").font(.caption2).frame(width: 30) } == 40 * 2)
+            try #expect(stackHeight { Text("AAA").font(.caption2).frame(width: 30) } == 40 * 3 + 3)
         }
     }
 

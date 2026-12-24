@@ -21,6 +21,13 @@ public struct SecureField<Label>: View where Label: View {
     var label: Label
     /// Takes a new text, as typed.
     var edit: ((String) -> Void)?
+    var committed: (() -> Void)?
+
+    #if !canImport(Darwin)
+    @State private var isEditing = false
+    @Environment(\.submitActions) private var submitActions
+    @Environment(\.textFieldStyle) private var style
+    #endif
 
     init(text: String, prompt: Text?, title: Text?, label: Label) {
         self.text = text
@@ -35,6 +42,41 @@ public struct SecureField<Label>: View where Label: View {
     }
 
     public var body: some View {
+        #if canImport(Darwin)
+        field
+        #else
+        if let style {
+            // As a text field in it (motu's recording of its own questions, run 51536768696: 370 × 34 in the bordered one).
+            style(styled).environment(\.textFieldStyle, nil)
+        } else {
+            plain
+        }
+        #endif
+    }
+
+    #if !canImport(Darwin)
+    private var typed: Binding<String> { Binding(get: { text }, set: { [edit] in edit?($0) }) }
+
+    private var styled: TextField<_TextFieldStyleLabel> {
+        var field = TextField<_TextFieldStyleLabel>(text: typed, prompt: prompt, title: title, label: _TextFieldStyleLabel())
+        field.isSecure = true
+        field.committed = committed
+        return field
+    }
+
+    private var plain: some View {
+        field
+            .overlay(alignment: .leading) {
+                if isEditing { HStack(spacing: 0) { Text(verbatim: bullets).hidden(); HeadlessCaret() }.accessibilityHidden(true) }
+            }
+            .modifier(HeadlessEditing(text: typed, isEditing: $isEditing) { [submitActions, committed] in
+                committed?()
+                submitActions.submit(.text)
+            })
+    }
+    #endif
+
+    private var field: some View {
         ZStack(alignment: .leading) {
             if text.isEmpty {
                 if let placeholder = prompt ?? title {
@@ -99,13 +141,13 @@ extension SecureField where Label == Text {
     @available(*, deprecated, message: "Renamed SecureField.init(_:text:). Use View.onSubmit(of:_:) for functionality previously provided by the onCommit parameter.")
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onCommit: @escaping () -> Void) {
         self.init(titleKey, text: text)
-        edit = { text.wrappedValue = $0; onCommit() }
+        committed = onCommit
     }
 
     @available(*, deprecated, message: "Renamed SecureField.init(_:text:). Use View.onSubmit(of:_:) for functionality previously provided by the onCommit parameter.")
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, onCommit: @escaping () -> Void) where S: StringProtocol {
         self.init(title, text: text)
-        edit = { text.wrappedValue = $0; onCommit() }
+        committed = onCommit
     }
 }
