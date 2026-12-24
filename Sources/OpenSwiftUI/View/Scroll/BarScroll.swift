@@ -24,6 +24,10 @@ private struct IsUnderLargeTitleKey: EnvironmentKey {
     static var defaultValue: Bool { false }
 }
 
+private struct IsInNavigationPageKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+
 /// Whether a scroll view's content goes on under the bar at the window's bottom, past where it is
 /// scrolled to: a tab bar over it then has a background.
 struct ContentUnderBottomBarKey: PreferenceKey {
@@ -51,6 +55,12 @@ extension EnvironmentValues {
     var isUnderLargeTitle: Bool {
         get { self[IsUnderLargeTitleKey.self] }
         set { self[IsUnderLargeTitleKey.self] = newValue }
+    }
+
+    /// Whether this view is in a navigation stack's page.
+    var isInNavigationPage: Bool {
+        get { self[IsInNavigationPageKey.self] }
+        set { self[IsInNavigationPageKey.self] = newValue }
     }
 }
 

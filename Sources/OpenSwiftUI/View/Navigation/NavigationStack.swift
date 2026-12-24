@@ -773,6 +773,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                 .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
                 .environment(\.navigationBarCollapse, collapse)
                 .environment(\.isUnderLargeTitle, hasBar && isLarge)
+                .environment(\.isInNavigationPage, true)
                 .environment(\.containerRelativeSize, CGSize(width: frame.width, height: frame.height - top - collapse - bottom))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // The bars are safe area: the content keeps clear of them, and what ignores the safe
@@ -881,7 +882,7 @@ private struct NavigationBackRoom: Layout {
 /// leading ones 16 from the leading edge, the trailing ones 16 from the trailing edge, in the middle
 /// of the bar's height (the oracle); the title. Large, the title is below the 44 points, 16 from the
 /// leading edge; inline, it is in the middle of the bar.
-private struct NavigationBar: View {
+struct NavigationBar: View {
     var title: Text?
     var isLarge: Bool
     /// Whether the large title is in the bar beside its items, not under them.
@@ -897,6 +898,13 @@ private struct NavigationBar: View {
     var width: CGFloat = 0
     /// How much of the large title's height the scrolled content has taken: all of it, the title is inline.
     var collapse: CGFloat = 0
+    /// How wide the items at the bar's leading edge are.
+    @State
+    private var itemsWidth: CGFloat = 0
+
+    /// Whether the items leave no room for a title between them: it is not shown (motu's recording of PostDemo, run
+    /// 51474481705, whose leading item is as wide as the screen).
+    private var isTitleCrowdedOut: Bool { width > 0 && itemsWidth >= width - 2 * Self.margin }
 
     static let barHeight: CGFloat = 44
     /// The same in a page sheet (motu's recordings of Weather and github-contributions, run 51463261083: a bar
@@ -934,7 +942,7 @@ private struct NavigationBar: View {
                     largeTitle(title)
                         .padding(.top, barHeight + Self.largeTitleTop)
                 }
-            } else if let title, items.principal.isEmpty {
+            } else if let title, items.principal.isEmpty, !isTitleCrowdedOut {
                 title
                     .font(.headline)
                     .lineLimit(1)
@@ -962,6 +970,7 @@ private struct NavigationBar: View {
                         .padding(.leading, -Self.margin)
                     }
                     row(items.leading, at: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { itemsWidth = $0 }
                     Spacer(minLength: 0)
                     row(items.trailing, at: .trailing)
                 }

@@ -358,7 +358,7 @@ extension Font {
                 .boldTrait,
             ) ?? descriptor
             #else
-            descriptor = descriptor.copy(weight: boldTraitWeight(from: descriptor.weight, system: descriptor.familyName == nil))
+            descriptor = descriptor.copy(weight: descriptor.emphasizedWeight ?? boldTraitWeight(from: descriptor.weight, system: descriptor.familyName == nil))
             #endif
         }
 

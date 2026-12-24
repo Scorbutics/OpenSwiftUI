@@ -16,19 +16,23 @@ public class CTFontDescriptor: CFCompatObject {
     package var italic: Bool
     /// A family asked for by name (`Font.custom`), or `nil` for the system font.
     package var familyName: String?
+    /// The weight the bold trait gives this font, where its text style says (``Font/TextStyle/emphasizedWeight``).
+    package var emphasizedWeight: CGFloat?
 
     package init(
         pointSize: CGFloat,
         weight: CGFloat = 0,
         design: Font.Design? = nil,
         italic: Bool = false,
-        familyName: String? = nil
+        familyName: String? = nil,
+        emphasizedWeight: CGFloat? = nil
     ) {
         self.pointSize = pointSize
         self.weight = weight
         self.design = design
         self.italic = italic
         self.familyName = familyName
+        self.emphasizedWeight = emphasizedWeight
         super.init()
     }
 
@@ -42,7 +46,8 @@ public class CTFontDescriptor: CFCompatObject {
             weight: weight ?? self.weight,
             design: design,
             italic: italic ?? self.italic,
-            familyName: familyName
+            familyName: familyName,
+            emphasizedWeight: emphasizedWeight
         )
     }
 }

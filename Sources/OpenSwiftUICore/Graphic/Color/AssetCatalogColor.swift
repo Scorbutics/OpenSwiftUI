@@ -62,8 +62,12 @@ struct AssetColorEntry {
 
     func resolved(in environment: EnvironmentValues) -> Color.Resolved? {
         if let reference {
-            guard let type = AssetCatalogs.systemColors[reference] else { return nil }
-            return environment.systemColorDefinition.base.value(for: type, environment: environment)
+            if let type = AssetCatalogs.systemColors[reference] {
+                return environment.systemColorDefinition.base.value(for: type, environment: environment)
+            }
+            // The others UIKit names: systemGroupedBackgroundColor, separatorColor, systemGray2Color…
+            guard reference.hasSuffix("Color") else { return nil }
+            return Color(_headlessSystem: String(reference.dropLast("Color".count)))?.resolve(in: environment)
         }
         let alpha = Float(components["alpha"] ?? 1)
         if let white = components["white"] {
@@ -134,7 +138,9 @@ enum AssetCatalogs {
     /// The color set the app's Info.plist names as its accent color (`NSAccentColorName`, which Xcode writes there
     /// from the project's settings), nil when it names none or the set holds no color, as a new project's.
     static let accentColor: Color? = {
-        guard let name = Bundle.main.object(forInfoDictionaryKey: "NSAccentColorName") as? String,
+        // (Not `object(forInfoDictionaryKey:)`: with an InfoPlist.strings, Foundation off Apple platforms answers
+        // from that alone.)
+        guard let name = Bundle.main.infoDictionary?["NSAccentColorName"] as? String,
               colorSet(named: name, bundle: nil)?.entry(dark: false) != nil else { return nil }
         return Color(name, bundle: nil)
     }()

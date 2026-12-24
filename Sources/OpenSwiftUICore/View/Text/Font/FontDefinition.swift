@@ -292,7 +292,8 @@ public enum DefaultFontDefinition: FontDefinition {
         return CTFontDescriptor(
             pointSize: metrics.pointSize,
             weight: weight?.value ?? metrics.weight,
-            design: design
+            design: design,
+            emphasizedWeight: weight == nil ? textStyle.emphasizedWeight : nil
         )
         #endif
     }

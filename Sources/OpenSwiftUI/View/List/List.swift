@@ -164,6 +164,8 @@ struct ListBody<Content: View>: View {
     @Environment(\.pixelLength) private var pixelLength
     @Environment(\.listStyleKind) private var style
     @Environment(\.isUnderLargeTitle) private var isUnderLargeTitle
+    @Environment(\.isInNavigationPage) private var isInPage
+    @Environment(\.scrollConfiguration) private var scrollConfiguration
 
     /// Whether the list begins at the bar, not below something else on the page: its safe area says so.
     @State private var isAtBar = true
@@ -172,11 +174,12 @@ struct ListBody<Content: View>: View {
         // Said before the content is split into rows: a subview keeps what its own view was given.
         Group(sections: content.environment(\.isInListRow, true)) { sections in
             if sections.isEmpty {
-                // No rows: nothing drawn and nothing read, 21⅓ tall (the oracle, capture
+                // No rows: nothing drawn and nothing read, 21⅓ tall beside other views (the oracle, capture
                 // 50331892333: List(_:id:rowContent:) over empty data, a 351 × 21⅓ list with no
-                // background and no element).
+                // background and no element). In a navigation page it takes what it is offered (motu's recording of Harbour,
+                // run 51474481705: what the app has behind its empty list is behind the whole page).
                 Color.clear
-                    .frame(height: ListMetrics.emptyHeight)
+                    .frame(minHeight: ListMetrics.emptyHeight, maxHeight: isInPage ? .infinity : ListMetrics.emptyHeight)
                     .frame(maxWidth: .infinity)
             } else {
                 ScrollView(.vertical) {
@@ -198,7 +201,10 @@ struct ListBody<Content: View>: View {
                 // its siblings leave).
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.top > 0 }) { isAtBar = $0 }
-                .background(style.isPlain ? ListMetrics.rowBackground : ListMetrics.groupedBackground)
+                .background(
+                    scrollConfiguration.contentBackground == .hidden ? .clear
+                        : style.isPlain ? ListMetrics.rowBackground : ListMetrics.groupedBackground
+                )
                 // A container: its rows are read together, before or after what is beside the list
                 // (the oracle: a text beside a list reads after every row).
                 .accessibilityElement(children: .contain)

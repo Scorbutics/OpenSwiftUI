@@ -34,6 +34,16 @@ extension Font.TextStyle {
         return (body == 17 ? size : (size * body / 17).rounded(), weight)
     }
 
+    /// The weight of the style emphasized, where it is not semibold: the Human Interface Guidelines' table of iOS
+    /// text styles gives bold to the titles but the third (motu's recording of Harbour, run 51474481705: its
+    /// `.largeTitle.bold()` is as heavy as a navigation bar's large title).
+    package var emphasizedWeight: CGFloat? {
+        switch self {
+        case .largeTitle, .title, .title2: Font.Weight.bold.value
+        default: nil
+        }
+    }
+
     private static func bodySize(_ dynamicTypeSize: DynamicTypeSize) -> CGFloat {
         switch dynamicTypeSize {
         case .xSmall: 14

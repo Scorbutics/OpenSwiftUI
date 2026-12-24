@@ -275,12 +275,11 @@ struct NavigationSearchField: Equatable {
     /// Takes a new text, as typed, and searches for it.
     var edit: ((String) -> Void)?
 
-    /// Whether the field is in the bar's drawer, under the bar (on iPhone, the automatic
-    /// placement's too).
+    /// Whether the field is in the bar's drawer, under the bar: on iPhone, wherever it is asked for (the automatic
+    /// placement's; the toolbar's in motu's recording of OpenScanner, run 51474481705).
     var isInDrawer: Bool {
         switch placement.role {
-        case .automatic, .navigationBarDrawer: true
-        case .toolbar, .sidebar: false
+        case .automatic, .navigationBarDrawer, .toolbar, .sidebar: true
         }
     }
 

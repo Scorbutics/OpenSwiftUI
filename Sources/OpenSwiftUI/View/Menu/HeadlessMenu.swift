@@ -5,8 +5,9 @@
 //  Status: WIP. A menu opened, off Apple platforms, where there is no platform menu to hand it to: a card
 //  of rows over the window, beside the control that opens it. What it does is as documented (a button's row
 //  acts and closes the menu, a picker's marks the selected option, a section is set apart, a menu in a
-//  menu opens in it, a touch outside closes it). ITS LOOK IS NOT MEASURED: no capture shows a menu open,
-//  so its width, rows and margins here are only near an iPhone's.
+//  menu opens in it, a touch outside closes it). Its card, rows, gaps and icons are where motu's recording of
+//  Harbour has them (ios-apps run 51474481705: a menu of a navigation bar, two sections, icons, nothing marked).
+//  Not measured: marks, headers, a menu in a menu, one whose control is not in a bar.
 
 #if !canImport(Darwin)
 import Foundation
@@ -34,6 +35,38 @@ struct HeadlessMenu<Label: View, Content: View>: View {
         } else {
             Button(action: primaryAction ?? { isPresented = true }) { label }
                 .opensMenu(isPresented: $isPresented) { content }
+                .modifier(NavigationBarMenuButton())
+        }
+    }
+}
+
+/// In a navigation bar, the menu's button is a bar item of UIKit's: 44 tall, 8 of room on both sides of its label,
+/// the outer 8 in the bar's margin (Harbour's "more", cronica's "filters" and "display style"). Elsewhere it is as
+/// any button.
+private struct NavigationBarMenuButton: ViewModifier {
+    @Environment(\.navigationBarItemEdge)
+    private var edge
+
+    static let room: CGFloat = 8
+
+    func body(content: Content) -> some View {
+        if let edge {
+            content
+                .buttonStyle(BarStyle())
+                .padding(edge == .leading ? .leading : .trailing, -Self.room)
+        } else {
+            content
+        }
+    }
+
+    private struct BarStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .foregroundStyle(.tint)
+                .opacity(configuration.isPressed ? 0.2 : 1)
+                .padding(.horizontal, NavigationBarMenuButton.room)
+                .frame(height: NavigationBar.barHeight)
+                .contentShape(Rectangle())
         }
     }
 }
@@ -65,12 +98,15 @@ extension EnvironmentValues {
 
 private enum MenuMetrics {
     static let width: CGFloat = 250
-    static let rowHeight: CGFloat = 44
+    static let rowHeight: CGFloat = 43 + 2.0 / 3
     static let cornerRadius: CGFloat = 13
     static let margin: CGFloat = 16
     static let gap: CGFloat = 8
-    /// From the window's edges and from the control.
+    /// From the window's edges, and from the control.
     static let clearance: CGFloat = 8
+    static let controlGap: CGFloat = 1.0 / 3
+    /// The width an icon is in the middle of, at the row's margin.
+    static let iconWidth: CGFloat = 24
 }
 
 private struct MenuLayer<Content: View>: View {
@@ -118,8 +154,8 @@ private struct MenuPlacement: Layout {
         let anchor = anchor.offsetBy(dx: bounds.minX - origin.x, dy: bounds.minY - origin.y)
         let width = min(MenuMetrics.width, bounds.width - 2 * clearance)
         let wanted = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
-        let under = bounds.maxY - clearance - (anchor.maxY + clearance)
-        let over = anchor.minY - clearance - (bounds.minY + clearance)
+        let under = bounds.maxY - clearance - (anchor.maxY + MenuMetrics.controlGap)
+        let over = anchor.minY - MenuMetrics.controlGap - (bounds.minY + clearance)
         let isUnder = wanted <= under || under >= over
         let height = min(wanted, max(isUnder ? under : over, MenuMetrics.rowHeight))
         let isLeading = anchor.midX <= bounds.midX
@@ -127,7 +163,7 @@ private struct MenuPlacement: Layout {
         subviews[1].place(
             at: CGPoint(
                 x: min(max(x, bounds.minX + clearance), max(bounds.maxX - clearance - width, bounds.minX + clearance)),
-                y: isUnder ? anchor.maxY + clearance : anchor.minY - clearance - height
+                y: isUnder ? anchor.maxY + MenuMetrics.controlGap : anchor.minY - MenuMetrics.controlGap - height
             ),
             proposal: ProposedViewSize(width: width, height: height)
         )
@@ -147,6 +183,7 @@ private struct MenuRows<Content: View>: View {
                 .pickerStyle(SectionPickerStyle())
                 .toggleStyle(MenuToggleStyle())
                 .labelStyle(MenuLabelStyle())
+                .dividerStyle(MenuDividerStyle())
             ) { sections in
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                     if index > 0 {
@@ -175,6 +212,21 @@ private struct MenuRows<Content: View>: View {
     }
 }
 
+/// A divider among a menu's rows sets them apart as two sections (Harbour's menu): the gap, with the hairlines
+/// before and after it.
+private struct MenuDividerStyle: DividerStyle {
+    func makeBody(configuration: Configuration) -> some View { Gap() }
+
+    private struct Gap: View {
+        @Environment(\.pixelLength)
+        private var pixelLength
+
+        var body: some View {
+            Color.black.opacity(0.08).frame(height: MenuMetrics.gap - 2 * pixelLength)
+        }
+    }
+}
+
 private struct MenuHairline: View {
     @Environment(\.pixelLength)
     private var pixelLength
@@ -187,7 +239,7 @@ private struct MenuHairline: View {
 /// A row: what it says from its leading margin, and what marks it at its trailing one.
 private struct MenuRow<Label: View, Mark: View>: View {
     var label: Label
-    var mark: Mark
+    var mark: Mark?
 
     @Environment(\.isEnabled)
     private var isEnabled
@@ -196,8 +248,10 @@ private struct MenuRow<Label: View, Mark: View>: View {
         HStack(spacing: MenuMetrics.gap) {
             label
                 .frame(maxWidth: .infinity, alignment: .leading)
-            mark
-                .accessibilityHidden(true)
+            if let mark {
+                mark
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, MenuMetrics.margin)
         .padding(.vertical, 11)
@@ -212,7 +266,7 @@ private struct MenuRow<Label: View, Mark: View>: View {
 private struct MenuRowStyle: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         MenuRowButton(role: configuration.role, trigger: configuration.trigger) {
-            MenuRow(label: configuration.label, mark: EmptyView())
+            MenuRow(label: configuration.label, mark: EmptyView?.none)
         }
     }
 }
@@ -245,7 +299,7 @@ struct MenuToggleStyle: ToggleStyle {
         MenuRowButton(role: nil, trigger: { configuration.isOn.toggle() }) {
             MenuRow(
                 label: configuration.label,
-                mark: Image(systemName: "checkmark").opacity(configuration.isOn ? 1 : 0)
+                mark: configuration.isOn ? Image(systemName: "checkmark") : nil
             )
         }
         .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
@@ -259,6 +313,7 @@ private struct MenuLabelStyle: LabelStyle {
             configuration.title
                 .frame(maxWidth: .infinity, alignment: .leading)
             configuration.icon
+                .frame(width: MenuMetrics.iconWidth)
         }
     }
 }

@@ -115,7 +115,8 @@ public struct Menu<Label, Content>: View where Label: View, Content: View {
         // No platform menu to open (OpenSwiftUI addition, motu oracle: iPhone draws a menu at rest
         // as its label in a button, in the accent colour): the label, as a button that does the
         // primary action, or opens the menu over the window (HeadlessMenu.swift).
-        HeadlessMenu(label: label, content: content, primaryAction: primaryAction)
+        // One view, made where it is placed: a toolbar's item reads there which edge of the bar it is at.
+        _UnaryViewAdaptor(HeadlessMenu(label: label, content: content, primaryAction: primaryAction))
         #endif
     }
 

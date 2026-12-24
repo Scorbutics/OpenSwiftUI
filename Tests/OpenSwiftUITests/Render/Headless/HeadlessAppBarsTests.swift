@@ -185,5 +185,102 @@ struct HeadlessAppBarsTests {
         let r = renderer(ContentUnavailableView { Text("None") } actions: { Button("Retry") {}.buttonStyle(.borderedProminent) })
         #expect(abs(try frame("Retry", in: r).height - 28) < 0.7)
     }
+
+    /// Harbour's menu (run 51474481705): 250 wide under its button's trailing edge, rows of 44, 8 between sections.
+    @Test
+    func aBarsMenuHangsFromItsButtonInRowsOf44() throws {
+        let r = renderer(NavigationStack {
+            Text("Root").navigationTitle("Title").toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Section {
+                            Toggle(isOn: .constant(false)) { Label("Active Endpoint Only", systemImage: "tag") }
+                            Button("Second") {}
+                        }
+                        Section { Button { } label: { Label("Settings", systemImage: "gear") } }
+                    } label: { Text("More") }
+                }
+            }
+        })
+        let more = try frame("More", in: r)
+        #expect(abs(more.maxX - 394) < 0.4 && abs(more.minY - 56.33) < 0.4 && abs(more.height - 44) < 0.4)
+        #expect(abs(more.width - (try text("More", in: r)).width - 16) < 0.4)
+        try press("More", in: r)
+        let toggle = try #require(r.accessibilityNodes().last { $0.label == "Active Endpoint Only" }?.frame)
+        #expect(abs(toggle[0] - 144) < 0.4 && abs(toggle[1] - 100.67) < 0.4 && abs(toggle[2] - 250) < 0.4)
+        #expect(abs(toggle[3] - 43.67) < 0.4)
+        let second = try frame("Second", in: r), settings = try frame("Settings", in: r)
+        #expect(abs(second.minY - 144.67) < 0.4 && abs(settings.minY - 196.33) < 0.4)
+        #expect(abs(try text("Settings", in: r).minX - 160) < 0.7)
+    }
+
+    /// The same menu as Harbour writes it (the same run): a divider among the rows is the gap between two sections.
+    @Test
+    func aDividerInAMenuIsTheGapBetweenSections() throws {
+        let r = renderer(NavigationStack {
+            Text("Root").navigationTitle("Title").toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("First") {}
+                        Button("Second") {}
+                        Divider()
+                        Button("Settings") {}
+                    } label: { Text("More") }
+                }
+            }
+        })
+        try press("More", in: r)
+        #expect(abs(try frame("Settings", in: r).minY - 196.33) < 0.4)
+    }
+
+    /// Harbour's lists (the same run): the list's own background is hidden, the app's is behind the whole page, with
+    /// rows and with none.
+    @Test(arguments: [0, 2])
+    func aListsHiddenBackgroundShowsTheAppsBehindTheWholePage(rows: Int) {
+        let r = renderer(NavigationStack {
+            List { ForEach(0 ..< rows, id: \.self) { Text("Row \($0)") } }
+                .scrollContentBackground(.hidden)
+                .background(.green, ignoresSafeAreaEdges: .all)
+                .navigationTitle("Title")
+        })
+        let whole = r.render().items.filter { $0.text == nil && $0.color != nil && $0.frame == [0, 0, 402, 874] }
+        #expect(whole.count == 1)
+    }
+
+    /// PostDemo's bar (the same run): its leading item is as wide as the screen, its inline title is not there.
+    @Test
+    func aTitleWithNoRoomBesideTheBarsItemsIsNotShown() {
+        func shown(_ width: CGFloat) -> Bool {
+            let r = renderer(NavigationStack {
+                Text("Root").navigationTitle("Title").navigationBarTitleDisplayMode(.inline).toolbar {
+                    ToolbarItem(placement: .topBarLeading) { Color.red.frame(width: width, height: 20) }
+                }
+            })
+            for _ in 0 ..< 5 { _ = r.renderFrame(after: 1.0 / 60) }
+            return r.render().items.contains { $0.text == "Title" }
+        }
+        #expect(shown(60))
+        #expect(!shown(402))
+    }
+
+    /// OpenScanner's field (the same run), asked for in the toolbar: under the bar, as the automatic one.
+    @Test
+    func aSearchFieldPlacedInTheToolbarIsUnderTheBar() throws {
+        let r = renderer(NavigationStack {
+            ZStack { Text("Root") }.searchable(text: .constant(""), placement: .toolbar).navigationTitle("Scans")
+        })
+        let field = try #require(r.accessibilityNodes().first { $0.label == "Search" }?.frame)
+        #expect(abs(field[1] - 153.33) < 1.1 && abs(field[2] - 370) < 0.4)
+    }
+
+    /// Harbour's `.largeTitle.bold()` is as heavy as a bar's large title; text smaller than a title stays semibold.
+    @Test
+    func aTitlesBoldIsBold() {
+        func weight(_ font: Font) -> CGFloat? {
+            renderer(Text("a").font(font)).render().items.first { $0.text == "a" }?.glyphs?.first?.weight
+        }
+        #expect(weight(.largeTitle.bold()) == 0.4 && weight(.title2.bold()) == 0.4)
+        #expect(weight(.title3.bold()) == 0.3 && weight(.body.bold()) == 0.3 && weight(.system(size: 34).bold()) == 0.3)
+    }
 }
 #endif
