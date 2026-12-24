@@ -131,6 +131,14 @@ enum AssetCatalogs {
         "tertiaryLabelColor": .tertiary, "quaternaryLabelColor": .quaternary,
     ]
 
+    /// The color set the app's Info.plist names as its accent color (`NSAccentColorName`, which Xcode writes there
+    /// from the project's settings), nil when it names none or the set holds no color, as a new project's.
+    static let accentColor: Color? = {
+        guard let name = Bundle.main.object(forInfoDictionaryKey: "NSAccentColorName") as? String,
+              colorSet(named: name, bundle: nil)?.entry(dark: false) != nil else { return nil }
+        return Color(name, bundle: nil)
+    }()
+
     private static let cache = AtomicBox<[String: AssetColorSet?]>(wrappedValue: [:])
 
     /// The `.xcassets` directories where `bundle`'s colors are: among its resources, and those the

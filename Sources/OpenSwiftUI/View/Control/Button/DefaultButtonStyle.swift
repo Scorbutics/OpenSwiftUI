@@ -90,8 +90,10 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle {
             .buttonStyle(PlatformFallbackButtonStyle())
         #else
         // Off Darwin there is no platform control: the iPhone default, which is borderless.
-        Button(configuration)
-            .buttonStyle(PlatformFallbackButtonStyle())
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label.modifier(NavigationBarButtonRoom())
+        }
+        .buttonStyle(PlatformFallbackButtonStyle())
         #endif
     }
 }

@@ -70,6 +70,9 @@ public struct ContentUnavailableView<Label, Description, Actions>: View where La
                     actions
                 }
                 .font(.subheadline)
+                // motu's recordings of cronica and github-contributions, run 51463261083: a bordered button is
+                // 10 and 5 around its label, a capsule.
+                .controlSize(.small)
             }
         }
         .multilineTextAlignment(.center)

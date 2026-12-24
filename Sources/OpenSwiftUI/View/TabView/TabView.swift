@@ -284,8 +284,12 @@ private struct PageIndex: View {
     private var background
 
     private static let dot: CGFloat = 8
-    private static let gap: CGFloat = 9
+    private static let gap: CGFloat = 9 + 2.0 / 3
+    private static let margin: CGFloat = 15
     private static let height: CGFloat = 26
+
+    /// motu's recording of github-contributions, run 51463261083: dots at 184 on 246, over white.
+    private var hasBackground: Bool { background == .always }
 
     private var isShown: Bool {
         switch displayMode.role {
@@ -297,17 +301,17 @@ private struct PageIndex: View {
 
     var body: some View {
         if isShown {
-            let width = CGFloat(count) * (Self.dot + Self.gap) + Self.gap
+            let width = CGFloat(count) * (Self.dot + Self.gap) - Self.gap + 2 * Self.margin
             HStack(spacing: Self.gap) {
                 ForEach(0 ..< count, id: \.self) { index in
                     Circle()
-                        .fill(Color.white.opacity(index == selected ? 1 : 0.3))
+                        .fill(index == selected ? .white : hasBackground ? Color.black.opacity(0.25) : Color.white.opacity(0.3))
                         .frame(width: Self.dot, height: Self.dot)
                 }
             }
             .frame(width: width, height: Self.height)
             .background {
-                if background == .always { Capsule().fill(Color.gray.opacity(0.5)) }
+                if hasBackground { Capsule().fill(Color.black.opacity(0.035)) }
             }
             .contentShape(Rectangle())
             .onTapGesture { location in turn(location.x < width / 2 ? selected - 1 : selected + 1) }
@@ -330,7 +334,8 @@ private struct TabBar: View {
     static let height: CGFloat = 49
 
     var body: some View {
-        HStack(spacing: 0) {
+        // 4 apart (motu's recordings of three apps, run 51463261083: four at 2, 103, 203 and 304, 96.5 wide).
+        HStack(spacing: 4) {
             ForEach(items.indices, id: \.self) { index in
                 TabBarItem(content: items[index], isSelected: index == selected, select: { select(index) })
             }

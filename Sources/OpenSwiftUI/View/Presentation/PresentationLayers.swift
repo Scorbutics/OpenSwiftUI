@@ -118,6 +118,9 @@ private struct PresentedLayerSource: View {
         environment.navigationPush = nil
         environment.editMode = nil
         environment.afterButtonAction = nil
+        environment.navigationBarItemEdge = nil
+        environment.imageScale = .medium
+        environment.isInPageSheet = false
         return environment
     }
 }
@@ -222,6 +225,7 @@ struct SheetLayer<Content: View>: View {
                     .ignoresSafeArea(edges: .bottom)
                 content
                     .presented(dismiss)
+                    .environment(\.isInPageSheet, true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .clipShape(SheetTopCorners(radius: Self.cornerRadius))
@@ -586,6 +590,7 @@ struct AlertLayer: View {
                 AlertButtons(actions: AnyView(
                     actions
                         .buttonStyle(AlertButtonStyle(dismiss: dismiss))
+                        .textFieldStyle(AlertFieldStyle())
                         .environment(\.afterButtonAction, dismiss)
                 ))
             }
@@ -600,12 +605,53 @@ struct AlertLayer: View {
     }
 }
 
-/// An alert's buttons: two side by side, any other number stacked, each under a hairline.
+/// An alert's text field, which is not one of its buttons: between them and the message, 34.33 points tall and
+/// 15 from the card's edges, white in a hairline, its text 8 in (motu's recording of github-contributions, run
+/// 51463261083: the card at 66, the field from 81 to 321 and from 294.67 to 329, the buttons from 341.33).
+private struct AlertFieldStyle: TextFieldStyle {
+    @MainActor
+    @preconcurrency
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration
+            .padding(.horizontal, 8)
+            .frame(height: 34 + 1.0 / 3)
+            .background {
+                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white)
+                RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(white: 0, opacity: 0.25), lineWidth: 1.0 / 3)
+            }
+            .padding(.horizontal, 15)
+            .containerValue(\.alertAction, .field)
+    }
+}
+
+/// What an alert's action is, as its style says.
+enum AlertAction { case button, cancel, field }
+
+private struct AlertActionKey: ContainerValueKey {
+    static var defaultValue: AlertAction { .button }
+}
+
+extension ContainerValues {
+    fileprivate var alertAction: AlertAction {
+        get { self[AlertActionKey.self] }
+        set { self[AlertActionKey.self] = newValue }
+    }
+}
+
+/// An alert's text fields, then its buttons: two side by side, any other number stacked, each under a hairline.
+/// The one that cancels is first of two (the same recording: "Cancel" at 66, "Add" at 201.33, though "Add"
+/// comes first in the app).
 private struct AlertButtons: View {
     var actions: AnyView
 
     var body: some View {
-        Group(subviews: actions) { buttons in
+        Group(subviews: actions) { actions in
+            let fields = actions.filter { $0.containerValues.alertAction == .field }
+            let buttons = Self.ordered(actions.filter { $0.containerValues.alertAction != .field })
+            if !fields.isEmpty {
+                VStack(spacing: 0) { ForEach(fields) { $0 } }
+                    .padding(.bottom, 12)
+            }
             if buttons.isEmpty {
                 Button("OK") {}
             } else if buttons.count == 2 {
@@ -628,6 +674,13 @@ private struct AlertButtons: View {
                 }
             }
         }
+    }
+}
+
+extension AlertButtons {
+    private static func ordered(_ buttons: [Subview]) -> [Subview] {
+        guard buttons.count == 2, buttons[1].containerValues.alertAction == .cancel else { return buttons }
+        return buttons.reversed()
     }
 }
 
@@ -663,6 +716,7 @@ private struct AlertButtonStyle: PrimitiveButtonStyle {
                 .contentShape(Rectangle())
         }
         .buttonStyle(AlertButtonLook())
+        .containerValue(\.alertAction, role == .cancel ? .cancel : .button)
     }
 }
 

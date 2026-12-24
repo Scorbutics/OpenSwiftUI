@@ -43,7 +43,7 @@ extension Color {
                     .resolve(in: environment)
                 #endif
             } else {
-                return Color.blue.resolve(in: environment)
+                return environment.systemAccentColor.resolve(in: environment)
             }
         }
     }
@@ -157,8 +157,11 @@ extension EnvironmentValues {
             return .blue
         }
         return Color(color)
-        #else
+        #elseif canImport(Darwin)
         return .blue
+        #else
+        // The app's, from its asset catalog.
+        return AssetCatalogs.accentColor ?? .blue
         #endif
     }
 

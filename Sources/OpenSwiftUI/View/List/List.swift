@@ -226,6 +226,10 @@ enum ListMetrics {
     /// The same under another section's footer (the oracle: the footer's cell ends at 249, the card
     /// begins at 266.67).
     static let gapUnderFooter: CGFloat = 17 + 2.0 / 3
+    /// Between a section that has no footer and the next one's header (motu's recordings of Weather, NYTimes,
+    /// cronica and github-contributions, run 51463261083: a card ends at 323, the next header's cell begins at
+    /// 340.67).
+    static let gapUnderCard: CGFloat = 17 + 2.0 / 3
     /// Above a plain list's header (the oracle: its cell begins at 22).
     static let plainHeaderGap: CGFloat = 22
     /// A list with no rows.
@@ -299,10 +303,12 @@ private struct ListCellLayout: Layout {
     var minHeight: CGFloat = 0
     /// What is kept above and below content that `minHeight` does not hold; nil, `top` and `bottom` as ever.
     var tallInset: CGFloat?
+    /// What of the cell's width is given to the controls beside its content, while the list is edited.
+    var besides: CGFloat = 0
 
     private func resolved(_ width: CGFloat?) -> EdgeInsets {
         if let insets { return insets }
-        let margin = ListMetrics.margin(cellWidth: width ?? 0, hasCards: hasCards)
+        let margin = ListMetrics.margin(cellWidth: (width ?? 0) + besides, hasCards: hasCards)
         return EdgeInsets(top: top, leading: margin, bottom: bottom, trailing: margin)
     }
 
@@ -412,6 +418,8 @@ struct ListSectionView: View {
         VStack(alignment: .leading, spacing: 0) {
             if !section.header.isEmpty {
                 ListSectionHeader(header: section.header, style: style)
+                    // The section before keeps a footer's room, though it has none.
+                    .padding(.top, isFirst || followsFooter || style.isPlain ? 0 : ListMetrics.gapUnderCard)
             } else if !style.isPlain, !isUnderLargeTitle {
                 Color.clear.frame(height: followsFooter ? ListMetrics.gapUnderFooter : ListMetrics.sectionGap)
             }
@@ -468,6 +476,8 @@ struct ListSectionFooter: View {
         ListCardLayout(hasCards: style.hasCards) {
             ListCellLayout(
                 hasCards: style.hasCards,
+                // Its own, as a row's (github-contributions's footer, run 51463261083: 16 above and below).
+                insets: footer.first?[ListRowInsetsTraitKey.self],
                 top: style.isPlain ? ListSectionHeader.plainInset : Self.top,
                 bottom: style.isPlain ? ListSectionHeader.plainInset : Self.bottom
             ) {
@@ -502,6 +512,7 @@ struct ListSectionHeader: View {
         ListCardLayout(hasCards: style.hasCards) {
             ListCellLayout(
                 hasCards: style.hasCards,
+                insets: header.first?[ListRowInsetsTraitKey.self],
                 top: style.isPlain ? Self.plainInset : Self.top,
                 bottom: style.isPlain ? Self.plainInset : Self.bottom
             ) {
@@ -556,9 +567,11 @@ struct ListRow: View {
         let isEditing = editMode?.wrappedValue.isEditing == true
         let separator = subview[ListRowSeparatorTraitKey.self]
         let tint = separator.tint ?? ListMetrics.separator
+        let isDeletable = isEditing && deletion?.onDelete != nil
+        let isMovable = isEditing && subview[OnMoveTraitKey.self] != nil && !subview[IsMoveDisabledTraitKey.self]
         ListRowLines {
             HStack(spacing: 0) {
-                if isEditing, deletion?.onDelete != nil {
+                if isDeletable {
                     deleteControl
                 }
                 ListCellLayout(
@@ -567,7 +580,8 @@ struct ListRow: View {
                     top: ListMetrics.rowVerticalInset,
                     bottom: ListMetrics.rowVerticalInset,
                     minHeight: ListMetrics.minRowHeight,
-                    tallInset: ListMetrics.tallRowVerticalInset
+                    tallInset: ListMetrics.tallRowVerticalInset,
+                    besides: (isDeletable ? Self.deleteWidth : 0) + (isMovable ? Self.moveWidth : 0)
                 ) {
                     subview
                 }
@@ -585,10 +599,13 @@ struct ListRow: View {
                 .contentShape(.accessibility, Rectangle())
                 .accessibilityElement(children: link.follow == nil ? .listRow : .combine)
                 .accessibilityAddTraits(link.follow == nil ? [] : .isButton)
-                if isEditing, subview[OnMoveTraitKey.self] != nil, !subview[IsMoveDisabledTraitKey.self] {
+                if isMovable {
                     Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 22))
                         .foregroundStyle(.tertiary)
-                        .padding(.trailing, ListMetrics.margin(listWidth: 0))
+                        // Its middle as far from the cell's edge as it moves the content from there.
+                        .frame(width: 2 * Self.moveWidth)
+                        .frame(width: Self.moveWidth, alignment: .trailing)
                         .accessibilityHidden(true)
                 }
                 if isEditing, isDeleting { deleteButton }
@@ -612,8 +629,14 @@ struct ListRow: View {
 
     private var deletion: DeleteInteraction? { subview.base.traits.deleteInteraction }
 
+    /// How far the delete button and the grip move the row's content from the cell's edges (motu's recording of
+    /// Weather, run 51463261083, a cell from 20 to 382: its text at 80, its disclosure ending 32 before where it
+    /// is at rest; the red button's middle at 52, the grip's at 350, 22 wide).
+    private static var deleteWidth: CGFloat { 40 }
+    private static var moveWidth: CGFloat { 32 }
+
     /// The red button before a row that can be deleted, while its list is edited: it shows the row's delete
-    /// button (UITableView's documented editing; how it looks is not measured).
+    /// button (UITableView's documented editing).
     private var deleteControl: some View {
         Button {
             withAnimation { isDeleting.toggle() }
@@ -625,7 +648,8 @@ struct ListRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Remove"))
-        .padding(.leading, ListMetrics.margin(listWidth: 0))
+        .padding(.leading, 21)
+        .frame(width: Self.deleteWidth, alignment: .leading)
     }
 
     private var deleteButton: some View {
