@@ -491,7 +491,7 @@ struct ListSectionFooter: View {
                     ForEach(footer) { $0 }
                 }
             }
-            .font(style.isPlain ? ListSectionHeader.plainFont : .footnote)
+            .font(style.isPlain ? ListSectionHeader.plainFont : .footnote.inLabel)
             .foregroundStyle(.secondary)
             .contentShape(.accessibility, Rectangle())
             .accessibilityElement(children: .combine)
@@ -512,7 +512,7 @@ struct ListSectionHeader: View {
     static let top: CGFloat = 17
     static let bottom: CGFloat = 6
     static let plainInset: CGFloat = 4
-    static var plainFont: Font { .subheadline.weight(.semibold) }
+    static var plainFont: Font { .subheadline.weight(.semibold).inLabel }
 
     var body: some View {
         ListCardLayout(hasCards: style.hasCards) {
@@ -526,7 +526,7 @@ struct ListSectionHeader: View {
                     ForEach(header) { $0 }
                 }
             }
-            .font(style.isPlain ? Self.plainFont : .footnote)
+            .font(style.isPlain ? Self.plainFont : .footnote.inLabel)
             .textCase(style.isPlain ? nil : .uppercase)
             // The label's default only: a button in a header keeps its tint.
             .defaultForegroundStyle(HierarchicalShapeStyle.secondary)

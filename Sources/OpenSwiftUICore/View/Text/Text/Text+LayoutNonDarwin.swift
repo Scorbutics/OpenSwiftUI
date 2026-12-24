@@ -42,6 +42,9 @@ package struct NonDarwinTextLayout {
         /// The whitespace the line was wrapped at, after its last word: not drawn, but part of the line's
         /// typographic width, which sizes the text (as CoreText's line bounds count trailing whitespace).
         package var trailingSpace: CGFloat = 0
+        /// What is between this line and the next: its fonts' leading and the paragraph's line spacing. Counted in
+        /// `leading` where a line follows.
+        package var gap: CGFloat = 0
         package var height: CGFloat { ascent + descent + leading }
     }
 
@@ -120,8 +123,8 @@ package struct NonDarwinTextLayout {
         if maxHeight.isFinite {
             var bottom: CGFloat = 0
             var fitting = 0
-            for line in lines.prefix(kept) {
-                bottom += line.height
+            for (index, line) in lines.prefix(kept).enumerated() {
+                bottom += line.height + (index > 0 ? lines[index - 1].gap : 0)
                 guard bottom <= maxHeight + 0.001 else { break }
                 fitting += 1
             }
@@ -132,6 +135,9 @@ package struct NonDarwinTextLayout {
             let last = lines[kept - 1]
             lines.removeLast(lines.count - kept + 1)
             lines.append(Self.truncatedTail(last, in: string, width: maxWidth, measure: measure))
+        }
+        for index in lines.indices.dropLast() {
+            lines[index].leading += lines[index].gap
         }
         self.lines = lines
         self.isTruncated = isTruncated
@@ -204,8 +210,10 @@ package struct NonDarwinTextLayout {
         /// A run raised by `shift` (its baseline offset) reaches that much higher; lowered, lower
         /// (as CoreText sets it: the oracle's `baselineOffset(8)` text is 8 points taller, its glyphs
         /// where they were from its top).
-        func include(_ font: CTFont, shift: CGFloat = 0) {
+        func include(_ font: CTFont, shift: CGFloat = 0, spacing: CGFloat = 0) {
             let metrics = measure.line(font)
+            let gap = font.descriptor.styleLeading + spacing
+            line.gap = line.ascent == 0 ? gap : max(line.gap, gap)
             line.ascent = max(line.ascent, metrics.ascent + max(0, shift))
             line.descent = max(line.descent, metrics.descent + max(0, -shift))
             line.leading = max(line.leading, metrics.leading)
@@ -218,7 +226,9 @@ package struct NonDarwinTextLayout {
             let font = (attributes[.kitFont] as? CTFont) ?? Self.defaultFont
             let tracking = (attributes[.kitTracking] as? CGFloat) ?? 0
             let shift = (attributes[.kitBaselineOffset] as? CGFloat) ?? 0
-            let charWrapping = (attributes[.kitParagraphStyle] as? NSParagraphStyle)?.lineBreakMode == .byCharWrapping
+            let paragraph = attributes[.kitParagraphStyle] as? NSParagraphStyle
+            let charWrapping = paragraph?.lineBreakMode == .byCharWrapping
+            let spacing = paragraph?.lineSpacing ?? 0
             /// The advance of `text` with its tracking.
             func advance(_ text: Substring) -> CGFloat {
                 measure.advance(font, text) + tracking * CGFloat(text.count)
@@ -228,13 +238,13 @@ package struct NonDarwinTextLayout {
             func location(_ index: String.Index) -> Int {
                 range.location + run.utf16.distance(from: run.startIndex, to: index)
             }
-            include(font, shift: shift)
+            include(font, shift: shift, spacing: spacing)
             // Words with the whitespace that follows them; a newline ends the line.
             var rest = Substring(run)
             while !rest.isEmpty {
                 if rest.first == "\n" {
                     close()
-                    include(font, shift: shift)
+                    include(font, shift: shift, spacing: spacing)
                     rest = rest.dropFirst()
                     continue
                 }
@@ -250,7 +260,7 @@ package struct NonDarwinTextLayout {
                 if tooWide, lineHasContent {
                     line.trailingSpace = max(0, min(pendingSpace, maxWidth - line.width))
                     close()
-                    include(font, shift: shift)
+                    include(font, shift: shift, spacing: spacing)
                 }
                 // Wrapping by character (redacted text), or a word wider than a line: a word that does
                 // not fit is cut where the line ends, and the rest goes on the next lines.
@@ -266,7 +276,7 @@ package struct NonDarwinTextLayout {
                     if fitted == word.startIndex {
                         if lineHasContent {
                             close()
-                            include(font, shift: shift)
+                            include(font, shift: shift, spacing: spacing)
                             continue
                         }
                         fitted = word.index(after: word.startIndex)
@@ -279,14 +289,14 @@ package struct NonDarwinTextLayout {
                     pendingSpace = 0
                     word = word[fitted...]
                     close()
-                    include(font, shift: shift)
+                    include(font, shift: shift, spacing: spacing)
                 }
                 let wordWidth = advance(word)
                 if lineHasContent && line.width + pendingSpace + wordWidth > maxWidth {
                     // Up to the width offered: a wrapped line asks for no more than it was given.
                     line.trailingSpace = max(0, min(pendingSpace, maxWidth - line.width))
                     close()
-                    include(font, shift: shift)
+                    include(font, shift: shift, spacing: spacing)
                 }
                 let x = line.width + pendingSpace
                 if !word.isEmpty {

@@ -198,13 +198,13 @@ struct HeadlessAppBarsTests {
                             Button("Second") {}
                         }
                         Section { Button { } label: { Label("Settings", systemImage: "gear") } }
-                    } label: { Text("More") }
+                    } label: { HStack { Text("More") } }
                 }
             }
         })
         let more = try frame("More", in: r)
         #expect(abs(more.maxX - 394) < 0.4 && abs(more.minY - 56.33) < 0.4 && abs(more.height - 44) < 0.4)
-        #expect(abs(more.width - (try text("More", in: r)).width - 16) < 0.4)
+        #expect(abs(more.width - (try text("More", in: r)).width - 19) < 0.4)
         try press("More", in: r)
         let toggle = try #require(r.accessibilityNodes().last { $0.label == "Active Endpoint Only" }?.frame)
         #expect(abs(toggle[0] - 144) < 0.4 && abs(toggle[1] - 100.67) < 0.4 && abs(toggle[2] - 250) < 0.4)
@@ -225,7 +225,7 @@ struct HeadlessAppBarsTests {
                         Button("Second") {}
                         Divider()
                         Button("Settings") {}
-                    } label: { Text("More") }
+                    } label: { HStack { Text("More") } }
                 }
             }
         })

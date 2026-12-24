@@ -25,7 +25,7 @@ struct TextStyleNonDarwinTests {
     @Test
     func otherSizesScaleWithBody() {
         #expect(Font.TextStyle.body.nonDarwinMetrics(.xxxLarge).pointSize == 23)
-        #expect(Font.TextStyle.caption.nonDarwinMetrics(.accessibility5).pointSize == 37)
+        #expect(Font.TextStyle.caption.nonDarwinMetrics(.accessibility5).pointSize == 43)
     }
 
     @Test(arguments: [

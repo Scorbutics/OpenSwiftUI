@@ -18,6 +18,10 @@ public class CTFontDescriptor: CFCompatObject {
     package var familyName: String?
     /// The weight the bold trait gives this font, where its text style says (``Font/TextStyle/emphasizedWeight``).
     package var emphasizedWeight: CGFloat?
+    /// Digits all as wide as one another (`monospacedDigit()`).
+    package var monospacedDigit: Bool
+    /// What the font's text style, or `leading(_:)`, puts between two lines of it, in points.
+    package var styleLeading: CGFloat
 
     package init(
         pointSize: CGFloat,
@@ -25,7 +29,9 @@ public class CTFontDescriptor: CFCompatObject {
         design: Font.Design? = nil,
         italic: Bool = false,
         familyName: String? = nil,
-        emphasizedWeight: CGFloat? = nil
+        emphasizedWeight: CGFloat? = nil,
+        monospacedDigit: Bool = false,
+        styleLeading: CGFloat = 0
     ) {
         self.pointSize = pointSize
         self.weight = weight
@@ -33,21 +39,28 @@ public class CTFontDescriptor: CFCompatObject {
         self.italic = italic
         self.familyName = familyName
         self.emphasizedWeight = emphasizedWeight
+        self.monospacedDigit = monospacedDigit
+        self.styleLeading = styleLeading
         super.init()
     }
 
     package func copy(
         pointSize: CGFloat? = nil,
         weight: CGFloat? = nil,
-        italic: Bool? = nil
+        italic: Bool? = nil,
+        design: Font.Design? = nil,
+        monospacedDigit: Bool? = nil,
+        styleLeading: CGFloat? = nil
     ) -> CTFontDescriptor {
         CTFontDescriptor(
             pointSize: pointSize ?? self.pointSize,
             weight: weight ?? self.weight,
-            design: design,
+            design: design ?? self.design,
             italic: italic ?? self.italic,
             familyName: familyName,
-            emphasizedWeight: emphasizedWeight
+            emphasizedWeight: emphasizedWeight,
+            monospacedDigit: monospacedDigit ?? self.monospacedDigit,
+            styleLeading: styleLeading ?? (pointSize.map { self.styleLeading * $0 / max(self.pointSize, 0.001) } ?? self.styleLeading)
         )
     }
 }
@@ -72,20 +85,26 @@ public class CTFont: CFCompatObject {
     package var pointSize: CGFloat { descriptor.pointSize }
 
     package var face: PlatformFontFace? {
-        PlatformFontFace.face(weight: descriptor.weight, italic: descriptor.italic, familyName: descriptor.familyName)
+        PlatformFontFace.face(
+            weight: descriptor.weight, italic: descriptor.italic, familyName: descriptor.familyName,
+            monospaced: descriptor.design == .monospaced
+        )
     }
 
+    /// The platform's system font's own metrics, where a table gives them (``SystemFontMetrics``).
+    private var system: SystemFontMetrics? { descriptor.familyName == nil ? SystemFontMetrics.current : nil }
+
     /// Distance from the baseline to the top of the line, in points.
-    package var ascent: CGFloat { (face?.ascender ?? 0.8) * pointSize }
+    package var ascent: CGFloat { (system?.ascent ?? face?.ascender ?? 0.8) * pointSize }
 
     /// Distance from the baseline to the bottom of the line, in points (positive).
-    package var descent: CGFloat { (face?.descender ?? 0.2) * pointSize }
+    package var descent: CGFloat { (system?.descent ?? face?.descender ?? 0.2) * pointSize }
 
     /// The line gap the font declares, in points: no line has it.
-    package var leading: CGFloat { (face?.lineGap ?? 0) * pointSize }
+    package var leading: CGFloat { system != nil ? 0 : (face?.lineGap ?? 0) * pointSize }
 
     /// The height of a capital letter above the baseline, in points.
-    package var capHeight: CGFloat { (face?.capHeight ?? 0.7) * pointSize }
+    package var capHeight: CGFloat { (system?.capHeight ?? face?.capHeight ?? 0.7) * pointSize }
 
     /// The height of one line: ascent and descent.
     package var lineHeight: CGFloat { ascent + descent }
@@ -99,17 +118,44 @@ public class CTFont: CFCompatObject {
             return CGFloat(redacted) * RedactionGlyph.advance(pointSize: pointSize)
                 + (rest.isEmpty ? 0 : advance(of: Substring(rest)))
         }
+        if let sized = SystemFontMetrics.sized(descriptor) {
+            var total: CGFloat = 0
+            place(string, sized) { _, _, width in total += width }
+            return total
+        }
         guard let face else { return CGFloat(string.count) * pointSize * 0.5 }
         return face.advance(of: string) * pointSize
     }
 
+    /// Each character of `string` and the room it takes, kerned with the one before it.
+    private func place(_ string: Substring, _ sized: SystemFontMetrics.Sized, _ body: (Character, _ kern: CGFloat, _ width: CGFloat) -> Void) {
+        var previous: Character?
+        for character in string {
+            let kern = previous.map { sized.kern($0, character) } ?? 0
+            let own = sized.advance(of: character) ?? (face?.advance(of: Substring(String(character))) ?? 0.5) * pointSize
+            body(character, kern, own + kern)
+            previous = character
+        }
+    }
+
     /// `text` as it is drawn: cut where the font it is drawn from changes. `file` is that font's file,
     /// nil for the system font (which the renderer finds by the run's traits).
-    package func pieces(of text: String) -> [(text: String, file: String?, width: CGFloat)] {
-        guard let face else { return [(text, nil, 0)] }
-        let own = descriptor.familyName == nil ? nil : face.path
+    /// A character with a measured advance is a piece of its own, in the middle of its room: `inset` is what is left
+    /// before it (negative where the open font's is the wider).
+    package func pieces(of text: String) -> [(text: String, file: String?, width: CGFloat, inset: CGFloat)] {
+        guard let face else { return [(text, nil, 0, 0)] }
+        let own = descriptor.familyName == nil && descriptor.design != .monospaced ? nil : face.path
+        if let sized = SystemFontMetrics.sized(descriptor), !text.unicodeScalars.contains(RedactionGlyph.scalar) {
+            var pieces: [(text: String, file: String?, width: CGFloat, inset: CGFloat)] = []
+            place(Substring(text), sized) { character, kern, width in
+                guard let piece = face.pieces(of: Substring(String(character))).first else { return }
+                let drawn = piece.face.shapedAdvance(of: piece.text) * pointSize
+                pieces.append((String(piece.text), piece.face === face ? own : piece.face.path, width, kern + (width - kern - drawn) / 2))
+            }
+            return pieces
+        }
         return face.pieces(of: Substring(text)).map { piece in
-            (String(piece.text), piece.face === face ? own : piece.face.path, piece.face.shapedAdvance(of: piece.text) * pointSize)
+            (String(piece.text), piece.face === face ? own : piece.face.path, piece.face.shapedAdvance(of: piece.text) * pointSize, 0)
         }
     }
 }

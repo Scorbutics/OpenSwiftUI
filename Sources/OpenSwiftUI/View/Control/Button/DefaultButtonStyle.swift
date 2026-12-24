@@ -94,6 +94,7 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle {
             configuration.label.modifier(NavigationBarButtonRoom())
         }
         .buttonStyle(PlatformFallbackButtonStyle())
+        .modifier(NavigationBarButtonMargin())
         #endif
     }
 }

@@ -129,5 +129,29 @@ struct HeadlessSymbolTests {
         let snapshot = renderer(Image(systemName: "not.in.the.table").imageScale(.large)).render()
         #expect(snapshot.items.allSatisfy { $0.symbol == nil })
     }
+
+    /// A variant's names, the closest first (Harbour's `.symbolVariant(.slash)`, a tab's filled icon).
+    @Test
+    func aVariantIsLookedForByNameTheSlashFirst() {
+        func names(_ name: String, _ variants: SymbolVariants) -> [String] {
+            var environment = EnvironmentValues()
+            environment.symbolVariants = variants
+            return HeadlessSymbols.candidates(for: name, environment: environment)
+        }
+        #expect(names("network", .none) == ["network"])
+        #expect(names("network", .slash).first == "network.slash")
+        #expect(names("person", .circle.fill).prefix(3) == ["person.circle.fill", "person.circle", "person.fill"])
+        #expect(names("bell.fill", .slash).first == "bell.slash.fill")
+        #expect(names("bell.slash", .slash).first == "bell.slash")
+    }
+
+    /// A size reads alike by name and as a row, which the measured table has.
+    @Test
+    func aSizeMayBeARow() throws {
+        let named = #"{"pointSize": 17, "weight": 0.4, "scale": "small", "width": 10, "height": 11, "baseline": 8, "capHeight": 6, "drawn": [1, 2, 7, 5]}"#
+        let row = #"[17, 0.4, "small", 10, 11, 8, 6, 1, 2, 7, 5, "estimated"]"#
+        let sizes = try [named, row].map { try JSONDecoder().decode(HeadlessSymbols.Size.self, from: Data($0.utf8)) }
+        #expect(sizes[0] == sizes[1])
+    }
 }
 #endif

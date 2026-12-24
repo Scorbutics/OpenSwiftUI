@@ -293,7 +293,8 @@ public enum DefaultFontDefinition: FontDefinition {
             pointSize: metrics.pointSize,
             weight: weight?.value ?? metrics.weight,
             design: design,
-            emphasizedWeight: weight == nil ? textStyle.emphasizedWeight : nil
+            emphasizedWeight: weight == nil ? textStyle.emphasizedWeight : nil,
+            styleLeading: SystemFontMetrics.current?.leading(of: textStyle, .init(context.sizeCategory)) ?? 0
         )
         #endif
     }

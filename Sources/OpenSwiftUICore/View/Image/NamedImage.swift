@@ -861,7 +861,8 @@ extension Image {
                let resolved = AssetCatalogImages.resolve(name: name, bundle: bundle, label: label, decorative: decorative, in: context) {
                 return resolved
             }
-            if let bundle = location.bundle, let symbol = CustomSymbols.symbol(named: name, bundle: bundle),
+            if let bundle = location.bundle, let symbol = HeadlessSymbols.candidates(for: name, environment: context.environment).lazy
+                   .compactMap({ CustomSymbols.symbol(named: $0, bundle: bundle) }).first,
                let resolved = HeadlessSymbols.resolve(symbol, name: name, location: location, label: label, decorative: decorative, in: context) {
                 return resolved
             }

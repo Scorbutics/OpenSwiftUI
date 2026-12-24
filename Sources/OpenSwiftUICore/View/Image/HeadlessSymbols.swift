@@ -36,7 +36,7 @@ package import OpenCoreGraphicsShims
 ///
 /// `path` is absolute SVG path data using only `M`, `L`, `Q`, `C` and `Z`, in `viewBox` coordinates;
 /// it is drawn scaled to fill `drawn`, the rectangle the symbol's glyph covers in its box (the whole
-/// box when it is left out). `baseline` is measured down from the box's top.
+/// box when it is left out). A size may also be a row of those values in that order. `baseline` is measured down from the box's top.
 /// `weight` is a ``Font/Weight`` value (regular is 0, bold 0.4). A size not in the table is taken from
 /// the entry of the same scale nearest in weight, then in point size, its metrics scaled by the ratio
 /// of the point sizes, as symbols scale with the font they are set in.
@@ -50,6 +50,49 @@ package enum HeadlessSymbols {
         package var baseline: CGFloat
         package var capHeight: CGFloat
         package var drawn: [CGFloat]?
+
+        package init(
+            pointSize: CGFloat, weight: CGFloat, scale: String,
+            width: CGFloat, height: CGFloat, baseline: CGFloat, capHeight: CGFloat, drawn: [CGFloat]?
+        ) {
+            self.pointSize = pointSize
+            self.weight = weight
+            self.scale = scale
+            self.width = width
+            self.height = height
+            self.baseline = baseline
+            self.capHeight = capHeight
+            self.drawn = drawn
+        }
+
+        private enum CodingKeys: CodingKey {
+            case pointSize, weight, scale, width, height, baseline, capHeight, drawn
+        }
+
+        /// By name, or as a row in the order of the names, `drawn`'s four numbers last.
+        package init(from decoder: any Decoder) throws {
+            if var row = try? decoder.unkeyedContainer() {
+                func next() throws -> CGFloat { try row.decode(CGFloat.self) }
+                pointSize = try next()
+                weight = try next()
+                scale = try row.decode(String.self)
+                width = try next()
+                height = try next()
+                baseline = try next()
+                capHeight = try next()
+                drawn = [try next(), try next(), try next(), try next()]
+                return
+            }
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            pointSize = try values.decode(CGFloat.self, forKey: .pointSize)
+            weight = try values.decode(CGFloat.self, forKey: .weight)
+            scale = try values.decode(String.self, forKey: .scale)
+            width = try values.decode(CGFloat.self, forKey: .width)
+            height = try values.decode(CGFloat.self, forKey: .height)
+            baseline = try values.decode(CGFloat.self, forKey: .baseline)
+            capHeight = try values.decode(CGFloat.self, forKey: .capHeight)
+            drawn = try values.decodeIfPresent([CGFloat].self, forKey: .drawn)
+        }
     }
 
     package struct Symbol: Decodable {
@@ -87,13 +130,21 @@ package enum HeadlessSymbols {
     /// The symbol drawn for `name` in an environment that asks for a variant (`symbolVariant(_:)`, a tab
     /// bar's filled icons): the variant when the table has one, else the symbol itself.
     package static func variant(of name: String, environment: EnvironmentValues) -> String {
+        candidates(for: name, environment: environment).first { table[$0] != nil } ?? name
+    }
+
+    /// The names a symbol in an environment that asks for a variant may go by, the one asked for first and its own
+    /// last: `name.slash.circle.fill`, then with less of it. The slash matters most (an app's `network` is struck
+    /// through in Harbour's recording, run 51474481705), then the shape: a circled symbol without a filled drawing
+    /// stays circled.
+    package static func candidates(for name: String, environment: EnvironmentValues) -> [String] {
         let variants = environment.symbolVariants
-        guard variants != .none else { return name }
-        let shapes = [variants.shapeVariantName(name: name), name].compactMap { $0 }
-        let filled = variants.contains(.fill) ? shapes.map { $0.hasSuffix(".fill") ? $0 : $0 + ".fill" } : []
-        // The shape matters more than the fill: a circled symbol without a filled drawing stays circled.
-        let candidates = shapes.indices.flatMap { index in (filled.isEmpty ? [] : [filled[index]]) + [shapes[index]] }
-        return candidates.first { table[$0] != nil } ?? name
+        guard variants != .none else { return [name] }
+        let isFilled = name.hasSuffix(".fill")
+        let base = isFilled ? String(name.dropLast(5)) : name
+        let slashed = variants.contains(.slash) && !base.hasSuffix(".slash") ? [base + ".slash", base] : [base]
+        let shaped = slashed.flatMap { name in [variants.shapeVariantName(name: name), name].compactMap { $0 } }
+        return shaped.flatMap { isFilled || variants.contains(.fill) ? [$0 + ".fill", $0] : [$0] } + [name]
     }
 
     /// A symbol's box, laid out at `pointSize`, `weight` and `scale`: the table's nearest entry,

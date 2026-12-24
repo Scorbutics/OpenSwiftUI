@@ -73,8 +73,15 @@ package final class PlatformFontFace: @unchecked Sendable {
     /// Text measurement asks for a face for every run it measures: the font variables are read with
     /// `getenv` (not `ProcessInfo.environment`, which copies the whole environment into a dictionary
     /// at every call: most of a long list's first layout), and the search paths are looked through once.
-    package static func face(weight: CGFloat, italic: Bool, familyName: String?) -> PlatformFontFace? {
+    package static func face(weight: CGFloat, italic: Bool, familyName: String?, monospaced: Bool = false) -> PlatformFontFace? {
         let path: String?
+        // An open font of one width for the monospaced design, its regular file and its bold one (a colon between).
+        if monospaced, familyName == nil, let listed = getenv("OPENSWIFTUI_FONT_MONOSPACED") {
+            let files = String(cString: listed).split(separator: ":").map(String.init)
+            if let file = weight >= Font.Weight.semibold.value ? files.last : files.first {
+                return face(path: file, weight: weight)
+            }
+        }
         if let familyName, let appPath = appFont(named: familyName, weight: weight) {
             path = appPath
         } else if italic, let italicPath = getenv("OPENSWIFTUI_FONT_ITALIC") {

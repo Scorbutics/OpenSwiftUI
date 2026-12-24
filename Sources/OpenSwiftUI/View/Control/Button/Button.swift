@@ -198,6 +198,10 @@ public struct Button<Label>: View where Label: View {
             #if os(macOS)
             .dynamicToolbarStyleContext()
             #endif
+            #if !canImport(Darwin)
+            // A style may make the button of another one, whose label says nothing.
+            .transformEnvironment(\.isNavigationBarItem) { $0 = $0 || Label.self is any NavigationBarItemLabel.Type }
+            #endif
     }
 }
 

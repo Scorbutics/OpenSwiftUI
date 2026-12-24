@@ -233,6 +233,13 @@ extension Font {
         Font(provider: ModifierProvider(base: self, modifier: modifier))
     }
 
+    /// The font as UIKit's labels set it, where iOS draws a text with one: a list section's header and footer, an
+    /// alert's message. GoCycling's have lines 16 points apart, where the face is 15.5 tall and SwiftUI's footnote
+    /// style sets them 18 apart (ios-metrics run 51493306308).
+    package var inLabel: Font {
+        modifier(type: LabelLeadingModifier.self)
+    }
+
     package func modifier<M>(type: M.Type) -> Font where M: StaticFontModifier {
         Font(provider: StaticModifierProvider<M>(base: self))
     }
@@ -366,7 +373,9 @@ extension Font {
             #if (canImport(CoreText) && canImport(Darwin))
             traits.weight = Font.Weight.bold.value
             #else
-            traits.weight = boldTraitWeight(from: traits.weight, system: true)
+            // A symbol's: iOS draws `.bold()`'s at the bold weight (a star 23 by 21.33 at body in the oracle, as
+            // UIKit measures bold's; semibold's is 22.67 by 21), not at the text's semibold.
+            traits.weight = Font.Weight.bold.value
             #endif
         }
 
@@ -427,7 +436,7 @@ extension Font {
                 }
             }
             #else
-            _openSwiftUIPlatformUnimplementedWarning()
+            descriptor = descriptor.copy(design: .monospaced)
             #endif
         }
     }
@@ -444,7 +453,7 @@ extension Font {
                 0 as CFNumber
             )
             #else
-            _openSwiftUIPlatformUnimplementedWarning()
+            descriptor = descriptor.copy(monospacedDigit: true)
             #endif
         }
     }
@@ -464,7 +473,7 @@ extension Font {
                 [kCTFontTraitsAttribute: traits] as CFDictionary
             )
             #else
-            _openSwiftUIPlatformUnimplementedWarning()
+            descriptor = descriptor.copy(design: design)
             #endif
         }
     }
@@ -493,7 +502,24 @@ extension Font {
                 mask
             ) ?? descriptor
             #else
-            _openSwiftUIPlatformUnimplementedWarning()
+            // Two points closer or further than the style's, as the documentation of `Leading` says.
+            let change: CGFloat = switch leading {
+            case .standard: 0
+            case .tight: -2
+            case .loose: 2
+            }
+            descriptor = descriptor.copy(styleLeading: descriptor.styleLeading + change)
+            #endif
+        }
+    }
+
+    /// Sets lines a whole number of points apart, the face's own height rounded up, not a text style's distance.
+    package struct LabelLeadingModifier: StaticFontModifier {
+        package static func modify(descriptor: inout CTFontDescriptor, in context: Font.Context) {
+            #if !(canImport(CoreText) && canImport(Darwin))
+            guard SystemFontMetrics.current != nil else { return }
+            let height = CTFont(descriptor: descriptor).lineHeight
+            descriptor = descriptor.copy(styleLeading: height.rounded(.up) - height)
             #endif
         }
     }

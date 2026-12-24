@@ -379,7 +379,7 @@ struct DialogPopoverLayer: View {
             if title != nil || message != nil {
                 VStack(spacing: 6) {
                     if let title { title.font(.footnote.weight(.semibold)) }
-                    if let message { message.font(.footnote) }
+                    if let message { message.font(.footnote.inLabel) }
                 }
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -465,7 +465,7 @@ struct ActionSheetLayer: View {
                 if hasHeader {
                     VStack(spacing: 6) {
                         if let title { title.font(.footnote.weight(message == nil ? .regular : .semibold)) }
-                        if let message { message.font(.footnote) }
+                        if let message { message.font(.footnote.inLabel) }
                     }
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -578,7 +578,7 @@ struct AlertLayer: View {
                         .font(.headline)
                     if let message {
                         message
-                            .font(.footnote)
+                            .font(.footnote.inLabel)
                     }
                 }
                 .multilineTextAlignment(.center)

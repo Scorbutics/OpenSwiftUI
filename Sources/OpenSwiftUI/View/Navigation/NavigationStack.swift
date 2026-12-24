@@ -1025,7 +1025,22 @@ struct NavigationBarButtonRoom: ViewModifier {
     @Environment(\.navigationBarItemEdge)
     private var edge
 
+    @Environment(\.isNavigationBarItem)
+    private var isItem
+
     func body(content: Content) -> some View {
+        #if !canImport(Darwin)
+        if let edge, isItem {
+            content.modifier(NavigationBarItemRoom(edge: edge))
+        } else {
+            room(content)
+        }
+        #else
+        room(content)
+        #endif
+    }
+
+    private func room(_ content: Content) -> some View {
         content.padding(EdgeInsets(
             top: edge == nil ? 0 : 4,
             leading: edge == .trailing ? 8 : 0,

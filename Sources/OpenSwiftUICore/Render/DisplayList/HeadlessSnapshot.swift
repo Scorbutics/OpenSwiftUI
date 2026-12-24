@@ -665,7 +665,7 @@ private extension StyledTextContentView {
                 var x = offset + fragment.x
                 for piece in fragment.font.pieces(of: fragment.text) {
                     glyphs.append(.init(
-                        x: x,
+                        x: x + piece.inset,
                         // A run with a baseline offset is set that much above the line's baseline.
                         baseline: top + line.ascent - ((fragment.attributes[.kitBaselineOffset] as? CGFloat) ?? 0),
                         text: piece.text,
