@@ -594,6 +594,12 @@ private struct NavigationLevel<Content: View>: View {
     @State
     private var search: NavigationSearchField?
 
+    @Environment(\.navigationSearchAround)
+    private var searchAround
+
+    @Environment(\.isInNavigationLevel)
+    private var isInAnotherLevel
+
     @State
     private var isBackHidden = false
 
@@ -645,6 +651,9 @@ private struct NavigationLevel<Content: View>: View {
                     set: { mode in if !mode.isPresented { MainActor.assumeIsolated { pop() } } }
                 )
             }
+            // Written as a value, which stays equal: an environment made anew at each pass has the content ask for
+            // another pass.
+            .environment(\.isInNavigationLevel, true)
             NavigationScrolled { scrolled, barScroll in
                 NavigationStackLayout(
                     root: root,
@@ -653,7 +662,7 @@ private struct NavigationLevel<Content: View>: View {
                     items: NavigationBarItems(toolbar),
                     back: isBackHidden ? nil : back,
                     isBarHidden: barAppearance[.navigationBar]?.visibility == .hidden,
-                    search: search.flatMap { $0.isInDrawer ? $0 : nil },
+                    search: (search ?? (back == nil && !isInAnotherLevel ? searchAround : nil)).flatMap { $0.isInDrawer ? $0 : nil },
                     isBarLeaving: isBarLeaving,
                     frame: proxy.frame(in: .global),
                     safeArea: proxy.safeAreaInsets,

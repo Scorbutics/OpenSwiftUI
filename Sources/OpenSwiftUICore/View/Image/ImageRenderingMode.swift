@@ -104,6 +104,11 @@ extension Image {
             switch resolved.image.contents {
             case .vectorGlyph:
                 break
+            #if !OPENSWIFTUI_LINK_COREUI
+            // A symbol's drawing takes the foreground style unless it has a colour of its own.
+            case let .vectorLayer(layer) where layer.contents is HeadlessSymbolContents:
+                break
+            #endif
             default:
                 resolved.image.maskColor = context.environment.imageIsTemplate(renderingMode: renderingMode) ? .white : nil
             }

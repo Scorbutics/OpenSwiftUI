@@ -280,7 +280,8 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
 
     private var option: some View {
         HStack(spacing: 4) {
-            if let selected { selected }
+            // Read anew for another option: what a reader has read stays its own.
+            if let selected { OptionWords(option: selected).id(selected.id) }
             Image(systemName: "chevron.up.chevron.down")
                 .imageScale(.small)
                 .accessibilityHidden(true)
@@ -306,6 +307,26 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
 }
 
 #if !os(macOS) && !canImport(Darwin)
+/// What a menu's button says of an option: its words alone, in the button's own font and colour, whatever the app
+/// gave them (iOS, Counder's hours: a frame, a fill and a colour of their own, none of which its button shows). An
+/// option that is more than a text is shown as it is.
+private struct OptionWords: View {
+    var option: Subview
+
+    var body: some View {
+        PlatformItemListReader(flags: AllPlatformItemListFlags.self) { list in
+            if list.items.count == 1, let words = list.items[0].text?.string, !words.isEmpty,
+               list.items[0].resolvedImage == nil, list.items[0].namedResolvedImage == nil {
+                Text(verbatim: words)
+            } else {
+                option
+            }
+        } source: {
+            option
+        }
+    }
+}
+
 /// One button element that opens the menu of a picker's options.
 private struct OpensOptions<Options: View>: ViewModifier {
     @Binding

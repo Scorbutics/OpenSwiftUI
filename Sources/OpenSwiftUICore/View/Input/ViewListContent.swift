@@ -326,18 +326,15 @@ private struct PlaceholderInfo: StatefulRule, ObservedAttribute, AsyncAttribute 
             value = makeItem(placeholder: placeholder, seed: 0)
             return
         }
-        if value.index != placeholder.index || value.id == placeholder.id {
-            let newValue: Value
-            if reuseItem(info: &value, placeholder: placeholder) {
-                newValue = value
-            } else {
-                let seed = value.seed &+ 1
-                if lastSubgraph != nil {
-                    eraseItem()
-                }
-                newValue = makeItem(placeholder: placeholder, seed: seed)
+        // Another view in the same place (its identity changed) is made anew: a bar's item given again by another branch
+        // of the content went on drawing the one taken down (ember-hackernews, run 51686305829).
+        let isAnother = value.index == placeholder.index && value.id != placeholder.id
+        if isAnother || !reuseItem(info: &value, placeholder: placeholder) {
+            let seed = value.seed &+ 1
+            if lastSubgraph != nil {
+                eraseItem()
             }
-            value = newValue
+            value = makeItem(placeholder: placeholder, seed: seed)
         }
     }
 

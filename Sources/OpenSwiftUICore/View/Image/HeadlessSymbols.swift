@@ -37,6 +37,8 @@ package import OpenCoreGraphicsShims
 /// `path` is absolute SVG path data using only `M`, `L`, `Q`, `C` and `Z`, in `viewBox` coordinates;
 /// it is drawn scaled to fill `drawn`, the rectangle the symbol's glyph covers in its box (the whole
 /// box when it is left out). A size may also be a row of those values in that order. `baseline` is measured down from the box's top.
+/// `color` names the system colour a symbol that has colours of its own (`renderingMode(.original)`, multicolor) is
+/// mostly drawn in; it is drawn whole in that one.
 /// `weight` is a ``Font/Weight`` value (regular is 0, bold 0.4). A size not in the table is taken from
 /// the entry of the same scale nearest in weight, then in point size, its metrics scaled by the ratio
 /// of the point sizes, as symbols scale with the font they are set in.
@@ -100,6 +102,8 @@ package enum HeadlessSymbols {
         package var viewBox: [CGFloat]
         package var path: String
         package var evenOdd: Bool?
+        /// The system colour it is mostly drawn in where it shows its own colours, if it has any: `red`, `primary`…
+        package var color: String? = nil
         package var sizes: [Size]
     }
 
@@ -198,6 +202,27 @@ package enum HeadlessSymbols {
         return size
     }
 
+    private static func ownColor(_ name: String) -> Color? {
+        switch name {
+        case "red": .red
+        case "orange": .orange
+        case "yellow": .yellow
+        case "green": .green
+        case "mint": .mint
+        case "teal": .teal
+        case "cyan": .cyan
+        case "blue": .blue
+        case "indigo": .indigo
+        case "purple": .purple
+        case "pink": .pink
+        case "brown": .brown
+        case "gray": .gray
+        case "primary": .primary
+        case "secondary": .secondary
+        default: nil
+        }
+    }
+
     /// The image a system symbol resolves to: a template whose contents draw the stand-in, laid out
     /// with the measured metrics. Nil when the table has no such symbol or no size for its scale.
     package static func resolve(
@@ -234,6 +259,9 @@ package enum HeadlessSymbols {
         let drawn = size.drawn.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
             ?? CGRect(origin: .zero, size: box)
         let contents = HeadlessSymbolContents(name: name, symbol: symbol, size: box, drawn: drawn)
+        if let mode = context.symbolRenderingMode ?? context.environment.symbolRenderingMode, mode.storage == .multicolor {
+            contents.color = symbol.color.flatMap(ownColor)?.resolve(in: context.environment)
+        }
         let scale = context.environment.displayScale
         var resolved = Image.Resolved(
             image: GraphicsImage(
@@ -265,6 +293,8 @@ package final class HeadlessSymbolContents: VectorImageContents {
     package let evenOdd: Bool
     /// Where the glyph is drawn in the symbol's box: the path's bounds.
     package let drawn: CGRect
+    /// The colour of its own it is drawn in, whatever the foreground style.
+    package fileprivate(set) var color: Color.Resolved?
     private let box: CGSize
 
     init(name: String, symbol: HeadlessSymbols.Symbol, size: CGSize, drawn: CGRect) {

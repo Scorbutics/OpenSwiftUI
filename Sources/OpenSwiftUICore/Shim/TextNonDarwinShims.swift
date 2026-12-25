@@ -281,6 +281,9 @@ extension NSAttributedString.Key {
     public static let languageIdentifier: NSAttributedString.Key = .init("NSLanguage")
 }
 
+/// Foundation's own on Apple platforms: named here for an app, which does not import where it is declared.
+public typealias InlinePresentationIntent = UIFoundation_Private.InlinePresentationIntent
+
 extension InlinePresentationIntent: @retroactive Hashable {
     public func hash(into hasher: inout Hasher) {
         rawValue.hash(into: &hasher)

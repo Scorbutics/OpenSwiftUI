@@ -7,8 +7,8 @@
 //  then trailing a button for the date ("Jan 1, 1970": medium date) and one for the time
 //  ("12:00 AM": short time), 4 apart, each its text (body, primary) 12 in from the sides and 7 from
 //  top and bottom on a rounded fill, each a button element read by its text. Dates are set in the
-//  environment's locale, calendar and time zone. Tapping (the calendar and wheels it opens), the
-//  graphical and wheel styles' own looks are not implemented: they draw the compact one.
+//  environment's locale, calendar and time zone. Tapping (the calendar and wheels it opens) and the
+//  graphical style's own look are not implemented: it draws the compact one. The wheel style: DateWheels.swift.
 
 public import Foundation
 public import OpenSwiftUICore
@@ -256,7 +256,7 @@ extension DatePickerStyle where Self == GraphicalDatePickerStyle {
 }
 
 /// A date picker style that displays each component as columns in a
-/// scrollable wheel (not drawn yet: the compact look).
+/// scrollable wheel.
 @available(OpenSwiftUI_v1_0, *)
 @available(macOS, unavailable)
 @available(tvOS, unavailable)
@@ -264,7 +264,15 @@ public struct WheelDatePickerStyle: DatePickerStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
+        #if canImport(Darwin)
         CompactDatePickerStyle().makeBody(configuration: configuration)
+        #else
+        // The wheels are as wide as they are, 320 points, their label before them.
+        HStack {
+            configuration.label
+            DateWheels(configuration: configuration)
+        }
+        #endif
     }
 }
 

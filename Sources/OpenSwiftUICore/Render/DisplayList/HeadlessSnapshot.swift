@@ -83,6 +83,11 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         /// The file these glyphs are drawn from when it is not the system font's: a font asked for by
         /// name, or the font that has the characters the text's own font has not.
         public var font: String?
+        /// Set where the glyphs are underlined or struck through: how wide they are, and the lines' colours. The lines
+        /// themselves are fills that follow the text.
+        public var width: CGFloat? = nil
+        public var underline: RGBA? = nil
+        public var strikethrough: RGBA? = nil
     }
 
     /// A drop shadow: its caster's shape, offset, blurred and filled with `color`.
@@ -164,8 +169,31 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         /// Set on a text or an image that is turned, scaled (a text) or mirrored: how it is placed, its
         /// ``frame`` being only the rectangle around it.
         public var placement: Placement?
+        /// Set on an image under colour filters (`brightness(_:)`, `saturation(_:)`…): what they make of its colours, the
+        /// four rows of a 4 × 5 matrix on red, green, blue, alpha and one. Every other item's own colours have it in them.
+        public var tone: [Float]?
+        /// Set on an image drawn larger or smaller without smoothing (`interpolation(.none)`).
+        public var isUnsmoothed: Bool?
+        /// Set on what is seen in perspective (`rotation3DEffect`, `projectionEffect`): its ``frame``, ``path``,
+        /// ``placement`` and inner clips are where it was before.
+        public var projection: Projection?
         /// The outermost blur the item is under.
         public var blur: Blur?
+    }
+
+    /// A projection of the snapshot's plane, which an item is drawn through.
+    public struct Projection: Codable, Equatable, Sendable {
+        /// Its rows, for a point as a row (`x, y, 1`): the first two and the last of what they give.
+        public var matrix: [CGFloat]
+        /// How many of the item's clips, the first ones, are around the projection.
+        public var around: Int
+
+        /// Where it takes a point.
+        public func callAsFunction(_ p: CGPoint) -> CGPoint {
+            let m = matrix, w = p.x * m[2] + p.y * m[5] + m[8]
+            guard w > 0.001 else { return p }
+            return CGPoint(x: (p.x * m[0] + p.y * m[3] + m[6]) / w, y: (p.x * m[1] + p.y * m[4] + m[7]) / w)
+        }
     }
 
     /// A text or an image drawn in a box of `size` at the origin, taken to the snapshot by `matrix`
@@ -283,6 +311,30 @@ private struct HeadlessSnapshotVisitor {
                 for index in items.indices[start...] {
                     items[index].multiply(by: color)
                 }
+            case let .filter(filter) where _ColorMatrix(filter) != nil:
+                let start = items.count
+                append(list: list, transform: inner, opacity: opacity)
+                let tone = _ColorMatrix(filter)!
+                for index in items.indices[start...] { items[index].apply(tone) }
+            case let .transform(placement) where placement.projectionTransform != nil:
+                // Drawn as it is without it, on a plane that is then seen in perspective.
+                let start = items.count, around = clips.count
+                let saved = visible
+                visible = nil
+                append(list: list, transform: inner, opacity: opacity)
+                visible = saved
+                let there = ProjectionTransform(inner)
+                let seen = there.inverted().concatenating(placement.projectionTransform!).concatenating(there)
+                for index in items.indices[start...] {
+                    var whole = seen
+                    if let m = items[index].projection?.matrix {
+                        whole = ProjectionTransform(m11: m[0], m12: m[1], m13: m[2], m21: m[3], m22: m[4], m23: m[5], m31: m[6], m32: m[7], m33: m[8]).concatenating(seen)
+                    }
+                    items[index].projection = .init(
+                        matrix: [whole.m11, whole.m12, whole.m13, whole.m21, whole.m22, whole.m23, whole.m31, whole.m32, whole.m33],
+                        around: around
+                    )
+                }
             case let .platformGroup(factory):
                 // Off UIKit the only platform group is a scroll view's (ScrollView.swift): what it
                 // shows is clipped to its bounds, as its UIScrollView clips on iOS.
@@ -343,11 +395,20 @@ private struct HeadlessSnapshotVisitor {
             opacity: opacity
         )
         var bars: [_HeadlessSnapshot.Item] = []
+        // Turned or slanted (not by a quarter): a rectangle is its four corners then, not the box around them.
+        let turned = max(abs(transform.b), abs(transform.c)) > 1e-6 && max(abs(transform.a), abs(transform.d)) > 1e-6
         switch content.value {
         case let .color(color):
             entry.kind = .fill
-            entry.outline = .rect
             entry.color = .init(color)
+            if turned {
+                entry.outline = .path
+                entry.path = Path(CGRect(origin: .zero, size: item.frame.size)).headlessSVG(
+                    transform: CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY).concatenating(transform)
+                )
+            } else {
+                entry.outline = .rect
+            }
         case let .shape(path, paint, fillStyle):
             entry.kind = .fill
             var paintVisitor = HeadlessPaintVisitor()
@@ -357,13 +418,13 @@ private struct HeadlessSnapshotVisitor {
             let local = CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY).concatenating(transform)
             entry.gradient = paintVisitor.gradient(bounds: paintVisitor.bounds ?? path.boundingRect, transform: local)
             switch path.storage {
-            case let .rect(rect):
+            case let .rect(rect) where !turned:
                 entry.outline = .rect
                 entry.frame = Self.frame(of: rect, in: item, transform: transform)
-            case let .ellipse(rect):
+            case let .ellipse(rect) where !turned:
                 entry.outline = .ellipse
                 entry.frame = Self.frame(of: rect, in: item, transform: transform)
-            case let .roundedRect(rounded) where rounded.style == .circular:
+            case let .roundedRect(rounded) where rounded.style == .circular && !turned:
                 entry.outline = .roundedRect
                 entry.cornerRadius = min(rounded.cornerSize.width, rounded.cornerSize.height)
                 entry.frame = Self.frame(of: rounded.rect, in: item, transform: transform)
@@ -404,6 +465,7 @@ private struct HeadlessSnapshotVisitor {
             } else {
                 entry.glyphs = glyphs
             }
+            bars += lineBars(entry.glyphs ?? [], transform: CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY).concatenating(transform), entry: entry)
             #endif
         case let .image(image):
             entry.kind = .image
@@ -413,7 +475,7 @@ private struct HeadlessSnapshotVisitor {
                 entry.kind = .fill
                 entry.outline = .path
                 entry.symbol = symbol.name
-                entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
+                entry.color = (symbol.color ?? image.maskColor).map(_HeadlessSnapshot.RGBA.init)
                 // The symbol's box is the item's frame; its path is already placed in the box. A
                 // resizable symbol's glyph is the frame itself (iOS stretches the glyph, not its box).
                 let source = image.resizingInfo == nil ? CGRect(origin: .zero, size: symbol.size) : symbol.drawn
@@ -432,6 +494,7 @@ private struct HeadlessSnapshotVisitor {
                 entry.image = bitmap.file.path
                 entry.placement = .init(of: item.frame, transform: transform, stretched: true)
                 entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
+                entry.isUnsmoothed = image.interpolation == .none ? true : nil
             }
             #endif
         case let .flattened(list, offset, _):
@@ -471,7 +534,47 @@ extension _HeadlessSnapshot.RGBA {
     }
 }
 
+extension _HeadlessSnapshot.RGBA {
+    /// This colour as a colour filter's matrix makes it.
+    func toned(by m: _ColorMatrix) -> Self {
+        func row(_ a: Float, _ b: Float, _ c: Float, _ d: Float, _ e: Float) -> Float {
+            min(max(a * red + b * green + c * blue + d * alpha + e, 0), 1)
+        }
+        return Self(
+            red: row(m.m11, m.m12, m.m13, m.m14, m.m15), green: row(m.m21, m.m22, m.m23, m.m24, m.m25),
+            blue: row(m.m31, m.m32, m.m33, m.m34, m.m35), alpha: row(m.m41, m.m42, m.m43, m.m44, m.m45)
+        )
+    }
+}
+
 extension _HeadlessSnapshot.Item {
+    /// Gives every colour the item draws with what a colour filter makes of it; an image's pixels, as it is drawn.
+    mutating func apply(_ m: _ColorMatrix) {
+        if kind == .image, color == nil {
+            let rows = [m.m11, m.m12, m.m13, m.m14, m.m15, m.m21, m.m22, m.m23, m.m24, m.m25,
+                        m.m31, m.m32, m.m33, m.m34, m.m35, m.m41, m.m42, m.m43, m.m44, m.m45]
+            if let inner = tone {
+                tone = (0 ..< 20).map { i in
+                    let row = i / 5 * 5, column = i % 5
+                    return (0 ..< 4).reduce(column == 4 ? rows[row + 4] : 0) { $0 + rows[row + $1] * inner[$1 * 5 + column] }
+                }
+            } else {
+                tone = rows
+            }
+        }
+        color = color?.toned(by: m)
+        if var gradient {
+            gradient.stops = gradient.stops.map { .init(location: $0.location, color: $0.color.toned(by: m)) }
+            self.gradient = gradient
+        }
+        glyphs = glyphs.map { $0.map { run in
+            var run = run
+            run.color = run.color?.toned(by: m)
+            return run
+        } }
+        if let cast = shadow { shadow?.color = cast.color.toned(by: m) }
+    }
+
     /// Multiplies every colour the item draws with by `color` (`colorMultiply(_:)`).
     mutating func multiply(by color: Color.Resolved) {
         self.color = self.color?.multiplied(by: color)
@@ -618,6 +721,25 @@ private extension Path {
 
 #if !(canImport(CoreText) && canImport(Darwin))
 extension HeadlessSnapshotVisitor {
+    /// The lines under and through words that have them, where iOS draws them: 1 point thick at 12, an eighth of the
+    /// size below the baseline (ember-hackernews, run 51686305829); through, across the middle of the small letters.
+    func lineBars(_ glyphs: [_HeadlessSnapshot.Glyphs], transform: CGAffineTransform, entry: _HeadlessSnapshot.Item) -> [_HeadlessSnapshot.Item] {
+        func bar(_ run: _HeadlessSnapshot.Glyphs, _ color: _HeadlessSnapshot.RGBA?, at top: CGFloat) -> _HeadlessSnapshot.Item? {
+            guard let color, let width = run.width else { return nil }
+            func pixel(_ value: CGFloat) -> CGFloat { (value * 3).rounded() / 3 }
+            let rect = CGRect(x: run.x, y: pixel(run.baseline + top * run.pointSize), width: width, height: max(1 / 3, pixel(run.pointSize / 12)))
+            let frame = rect.applying(transform)
+            var bar = _HeadlessSnapshot.Item(
+                kind: .fill, frame: [frame.minX, frame.minY, frame.width, frame.height], identity: entry.identity, opacity: entry.opacity
+            )
+            bar.color = color
+            bar.outline = .path
+            bar.path = Path(rect).headlessSVG(transform: transform)
+            return bar
+        }
+        return glyphs.flatMap { [bar($0, $0.underline, at: 0.125), bar($0, $0.strikethrough, at: -0.31)].compactMap { $0 } }
+    }
+
     /// The bars text redacted as a placeholder is drawn as: one per run of the redaction glyph, on
     /// its baseline, as wide as the run; a line that is not the paragraph's last is justified to the
     /// text's width, as redacted text is set (ResolvedText.swift).
@@ -690,6 +812,14 @@ private extension StyledTextContentView {
                 let color = (fragment.attributes[.kitForegroundColor] as? NDColor).map {
                     _HeadlessSnapshot.RGBA(red: Float($0.red), green: Float($0.green), blue: Float($0.blue), alpha: Float($0.alpha))
                 }
+                func drawn(_ style: NSAttributedString.Key, _ own: NSAttributedString.Key) -> _HeadlessSnapshot.RGBA? {
+                    guard let value = fragment.attributes[style] as? NSNumber, value.intValue != 0 else { return nil }
+                    let tint = (fragment.attributes[own] as? NDColor).map {
+                        _HeadlessSnapshot.RGBA(red: Float($0.red), green: Float($0.green), blue: Float($0.blue), alpha: Float($0.alpha))
+                    }
+                    return tint ?? color ?? .init(red: 0, green: 0, blue: 0, alpha: 1)
+                }
+                let under = drawn(.kitUnderlineStyle, .kitUnderlineColor), through = drawn(.kitStrikethroughStyle, .kitStrikethroughColor)
                 var x = offset + fragment.x
                 for piece in fragment.font.pieces(of: fragment.text) {
                     glyphs.append(.init(
@@ -701,7 +831,9 @@ private extension StyledTextContentView {
                         weight: descriptor.weight,
                         italic: descriptor.italic,
                         color: color,
-                        font: piece.file
+                        font: piece.file,
+                        width: under == nil && through == nil ? nil : piece.width,
+                        underline: under, strikethrough: through
                     ))
                     x += piece.width
                 }

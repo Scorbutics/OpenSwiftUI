@@ -64,6 +64,7 @@ public struct _Rotation3DEffect: GeometryEffect, Equatable {
         }
 
         package var transform: ProjectionTransform {
+            #if canImport(Darwin)
             let i = CATransform3DIdentity
             let t1 = CATransform3DTranslate(i, anchor.x, anchor.y, anchor.z)
             var p = i
@@ -71,6 +72,11 @@ public struct _Rotation3DEffect: GeometryEffect, Equatable {
             let r = CATransform3DRotate(CATransform3DConcat(p, t1), angle.radians, axis.x, axis.y, axis.z)
             let t2 = CATransform3DTranslate(r, -anchor.x, -anchor.y, -anchor.z)
             var transform = ProjectionTransform(t2)
+            #else
+            // The same product written out: OpenCoreGraphics' CATransform3DConcat multiplies in the other order,
+            // which loses the perspective.
+            var transform = projected
+            #endif
             if flipWidth.isFinite {
                 let base = ProjectionTransform(
                     m11: -1, m12: 0, m13: 0,
@@ -81,6 +87,32 @@ public struct _Rotation3DEffect: GeometryEffect, Equatable {
             }
             return transform
         }
+
+        #if !canImport(Darwin)
+        /// A point moved so that the anchor is the origin, turned about the axis, seen in perspective and moved back.
+        private var projected: ProjectionTransform {
+            let length = (axis.x * axis.x + axis.y * axis.y + axis.z * axis.z).squareRoot()
+            guard length > 0 else { return ProjectionTransform() }
+            let x = axis.x / length, y = axis.y / length, z = axis.z / length
+            let c = CGFloat(cos(angle.radians)), s = CGFloat(sin(angle.radians)), k = 1 - c
+            // Where each axis of the view goes, as (x, y, w): w is 1 less the depth over the perspective's.
+            func row(_ to: (CGFloat, CGFloat, CGFloat)) -> (CGFloat, CGFloat, CGFloat) {
+                let w = perspective.isFinite && perspective != 0 ? -to.2 / perspective : 0
+                return (to.0 + w * anchor.x, to.1 + w * anchor.y, w)
+            }
+            let right = row((c + x * x * k, x * y * k + z * s, x * z * k - y * s))
+            let down = row((x * y * k - z * s, c + y * y * k, y * z * k + x * s))
+            let near = row((x * z * k + y * s, y * z * k - x * s, c + z * z * k))
+            func from(_ path: KeyPath<(CGFloat, CGFloat, CGFloat), CGFloat>) -> CGFloat {
+                -anchor.x * right[keyPath: path] - anchor.y * down[keyPath: path] - anchor.z * near[keyPath: path]
+            }
+            return ProjectionTransform(
+                m11: right.0, m12: right.1, m13: right.2,
+                m21: down.0, m22: down.1, m23: down.2,
+                m31: from(\.0) + anchor.x, m32: from(\.1) + anchor.y, m33: from(\.2) + 1
+            )
+        }
+        #endif
     }
 
     public func effectValue(size: CGSize) -> ProjectionTransform {

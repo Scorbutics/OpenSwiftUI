@@ -7,7 +7,8 @@
 //  each row as tall as its tallest, cells placed in theirs by the grid's alignment (a row's own
 //  vertical alignment first). The oracle's default spacing between two texts: 8 points between
 //  columns, none between rows. A view in a grid that is not in a row spans the grid's width.
-//  Cells spanning several columns (gridCellColumns) and column alignments are not laid out yet.
+//  A cell across several columns gives what it needs more to them evenly; a column no cell of its own is in is
+//  empty, its gap kept. (motu's oracle/apps/record/Cells, run 51730380581.)
 //
 
 public import OpenSwiftUICore
@@ -40,8 +41,8 @@ public struct Grid<Content>: View where Content: View {
     public var body: some View {
         GridLayoutView(
             alignment: alignment,
-            horizontalSpacing: horizontalSpacing ?? 8,
-            verticalSpacing: verticalSpacing ?? 0
+            horizontalSpacing: horizontalSpacing,
+            verticalSpacing: verticalSpacing
         ) {
             content
         }
@@ -108,32 +109,76 @@ extension View {
     }
 }
 
+/// How many columns a cell takes, set with gridCellColumns(_:).
+private struct GridCellColumnsKey: LayoutValueKey {
+    static let defaultValue: Int = 1
+}
+
+/// The axes a cell asks its grid no room in, set with gridCellUnsizedAxes(_:).
+private struct GridCellUnsizedAxesKey: LayoutValueKey {
+    static let defaultValue: Axis.Set = []
+}
+
+/// The alignment a cell gives its whole column, set with gridColumnAlignment(_:).
+private struct GridColumnAlignmentKey: LayoutValueKey {
+    static let defaultValue: HorizontalAlignment? = nil
+}
+
+@available(OpenSwiftUI_v4_0, *)
+extension View {
+    /// Tells a view that acts as a cell in a grid to span the specified number of columns.
+    nonisolated public func gridCellColumns(_ count: Int) -> some View {
+        layoutValue(key: GridCellColumnsKey.self, value: max(1, count))
+    }
+
+    /// Asks grid layouts not to offer the view extra size in the specified axes.
+    nonisolated public func gridCellUnsizedAxes(_ axes: Axis.Set) -> some View {
+        layoutValue(key: GridCellUnsizedAxesKey.self, value: axes)
+    }
+
+    /// Overrides the default horizontal alignment of the grid column that the view appears in.
+    nonisolated public func gridColumnAlignment(_ guide: HorizontalAlignment) -> some View {
+        layoutValue(key: GridColumnAlignmentKey.self, value: guide)
+    }
+}
+
 /// The grid's layout: its subviews are its rows' cells in order (a cell in column 0 begins a row)
 /// and the views outside rows, each a row of its own across the grid.
 private struct GridLayoutView: Layout {
     var alignment: Alignment
-    var horizontalSpacing: CGFloat
-    var verticalSpacing: CGFloat
+    var horizontalSpacing: CGFloat?
+    var verticalSpacing: CGFloat?
+
+    struct Cell {
+        var index: Int
+        var columns: Range<Int>
+        var unsized: Axis.Set
+    }
 
     struct Row {
-        var cells: [Int]
-        var spans: Bool
+        var cells: [Cell]
+        /// A view in no GridRow, across the grid.
+        var isWhole: Bool
         var alignment: VerticalAlignment?
     }
 
     private func rows(_ subviews: Subviews) -> [Row] {
         var rows: [Row] = []
         for index in subviews.indices {
-            if let cell = subviews[index][GridCellKey.self] {
-                if cell.column == 0 || rows.last?.spans != false {
-                    rows.append(Row(cells: [index], spans: false, alignment: cell.rowAlignment))
-                } else {
-                    rows[rows.count - 1].cells.append(index)
+            let subview = subviews[index], unsized = subview[GridCellUnsizedAxesKey.self]
+            if let cell = subview[GridCellKey.self] {
+                let span = subview[GridCellColumnsKey.self]
+                if cell.column == 0 || rows.last?.isWhole != false {
+                    rows.append(Row(cells: [], isWhole: false, alignment: cell.rowAlignment))
                 }
+                let first = rows[rows.count - 1].cells.last?.columns.upperBound ?? 0
+                rows[rows.count - 1].cells.append(Cell(index: index, columns: first ..< first + span, unsized: unsized))
             } else {
-                rows.append(Row(cells: [index], spans: true, alignment: nil))
+                rows.append(Row(cells: [Cell(index: index, columns: 0 ..< 0, unsized: unsized)], isWhole: true, alignment: nil))
             }
         }
+        let count = rows.compactMap { $0.cells.last?.columns.upperBound }.max() ?? 0
+        for index in rows.indices where rows[index].isWhole { rows[index].cells[0].columns = 0 ..< max(1, count) }
         return rows
     }
 
@@ -141,64 +186,125 @@ private struct GridLayoutView: Layout {
         var rows: [Row]
         var widths: [CGFloat]
         var heights: [CGFloat]
+        /// Where each row's cells meet: their alignment's place, from the row's top.
+        var guides: [CGFloat]
+        var gaps: [CGFloat]
+        var columnGap: CGFloat
         var size: CGSize
+
+        func width(of columns: Range<Int>) -> CGFloat {
+            widths[columns].reduce(0, +) + columnGap * CGFloat(max(0, columns.count - 1))
+        }
     }
 
-    private func measure(_ subviews: Subviews) -> Measures {
+    private func measure(_ proposal: ProposedViewSize, _ subviews: Subviews) -> Measures {
         let rows = rows(subviews)
-        let columns = rows.filter { !$0.spans }.map(\.cells.count).max() ?? 0
-        var widths = [CGFloat](repeating: 0, count: columns)
-        for row in rows where !row.spans {
-            for (column, index) in row.cells.enumerated() {
-                widths[column] = max(widths[column], subviews[index].sizeThatFits(.unspecified).width)
-            }
+        let count = rows.compactMap { $0.cells.last?.columns.upperBound }.max() ?? 0
+        let columnGap = horizontalSpacing ?? 8
+        let columnGaps = columnGap * CGFloat(max(0, count - 1))
+
+        // The columns' widths: what a stack would make of them, the least flexible first.
+        let single = (0 ..< count).map { column in
+            rows.filter { !$0.isWhole }.flatMap(\.cells).filter { $0.columns == column ..< column + 1 && !$0.unsized.contains(.horizontal) }.map(\.index)
         }
-        let columnsWidth = widths.reduce(0, +) + horizontalSpacing * CGFloat(max(0, columns - 1))
-        var width = columnsWidth
-        var heights: [CGFloat] = []
-        for row in rows {
-            if row.spans {
-                let size = subviews[row.cells[0]].sizeThatFits(ProposedViewSize(width: columnsWidth > 0 ? columnsWidth : nil, height: nil))
-                width = max(width, size.width)
-                heights.append(size.height)
-            } else {
-                var height: CGFloat = 0
-                for (column, index) in row.cells.enumerated() {
-                    height = max(height, subviews[index].sizeThatFits(ProposedViewSize(width: widths[column], height: nil)).height)
-                }
-                heights.append(height)
-            }
+        func width(_ column: Int, _ offered: CGFloat?) -> CGFloat {
+            single[column].map { subviews[$0].sizeThatFits(ProposedViewSize(width: offered, height: nil)).width }.max() ?? 0
         }
-        let height = heights.reduce(0, +) + verticalSpacing * CGFloat(max(0, rows.count - 1))
-        return Measures(rows: rows, widths: widths, heights: heights, size: CGSize(width: width, height: height))
+        var widths: [CGFloat]
+        if let offered = proposal.width {
+            widths = share(max(0, offered - columnGaps), among: count, size: width)
+        } else {
+            widths = (0 ..< count).map { width($0, nil) }
+        }
+        // What a cell across several of them needs more is given to them evenly: it is offered what is left, too.
+        for cell in rows.flatMap(\.cells) where cell.columns.count > 1 && !cell.unsized.contains(.horizontal) {
+            let gaps = columnGap * CGFloat(cell.columns.count - 1)
+            let have = widths[cell.columns].reduce(0, +) + gaps
+            let need = subviews[cell.index].sizeThatFits(ProposedViewSize(width: proposal.width.map { have + max(0, $0 - columnGaps - widths.reduce(0, +)) }, height: nil)).width
+            guard need > have else { continue }
+            for column in cell.columns { widths[column] += (need - have) / CGFloat(cell.columns.count) }
+        }
+
+        // The rows' gaps: as far as their views ask to be from each other.
+        let gaps = rows.indices.dropFirst().map { index in
+            verticalSpacing ?? rows[index - 1].cells.flatMap { above in
+                rows[index].cells.filter { $0.columns.overlaps(above.columns) }.map { subviews[above.index].spacing.distance(to: subviews[$0.index].spacing, along: .vertical) }
+            }.max() ?? 0
+        }
+        var measures = Measures(rows: rows, widths: widths, heights: [], guides: [], gaps: gaps, columnGap: columnGap, size: .zero)
+        func height(_ row: Int, _ offered: CGFloat?) -> CGFloat {
+            line(row, offered).height
+        }
+        /// A row's height, its tallest cell's, and where that cell has the row's alignment: the others meet it there,
+        /// and may reach out of the row.
+        func line(_ row: Int, _ offered: CGFloat?) -> (height: CGFloat, guide: CGFloat) {
+            var line: (height: CGFloat, guide: CGFloat) = (0, 0)
+            for cell in rows[row].cells where !cell.unsized.contains(.vertical) {
+                let size = subviews[cell.index].dimensions(in: ProposedViewSize(width: measures.width(of: cell.columns), height: offered))
+                if size.height > line.height { line = (size.height, size[rows[row].alignment ?? alignment.vertical]) }
+            }
+            return line
+        }
+        let heights: [CGFloat]
+        if let offered = proposal.height {
+            heights = share(max(0, offered - gaps.reduce(0, +)), among: rows.count, size: height)
+        } else {
+            heights = rows.indices.map { height($0, nil) }
+        }
+        measures.heights = heights
+        measures.guides = rows.indices.map { line($0, heights[$0]).guide }
+        measures.size = CGSize(width: widths.reduce(0, +) + columnGaps, height: heights.reduce(0, +) + gaps.reduce(0, +))
+        return measures
+    }
+
+    /// The room `total` shared out as a stack does: the least flexible first, each an equal part of what is left.
+    private func share(_ total: CGFloat, among count: Int, size: (Int, CGFloat?) -> CGFloat) -> [CGFloat] {
+        guard total.isFinite else { return (0 ..< count).map { size($0, total) } }
+        let flexibility = (0 ..< count).map { size($0, .infinity) - size($0, 0) }
+        var sizes = [CGFloat](repeating: 0, count: count), left = total, remaining = count
+        for index in (0 ..< count).sorted(by: { (flexibility[$0], $0) < (flexibility[$1], $1) }) {
+            sizes[index] = size(index, max(0, left / CGFloat(remaining)))
+            left -= sizes[index]
+            remaining -= 1
+        }
+        return sizes
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        measure(subviews).size
+        measure(proposal, subviews).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let measures = measure(subviews)
+        let measures = measure(ProposedViewSize(bounds.size), subviews)
         var y = bounds.minY
         for (rowIndex, row) in measures.rows.enumerated() {
             let height = measures.heights[rowIndex]
-            let vertical = row.alignment ?? alignment.vertical
-            if row.spans {
-                place(subviews[row.cells[0]], in: CGRect(x: bounds.minX, y: y, width: bounds.width, height: height), horizontal: alignment.horizontal, vertical: vertical)
-            } else {
-                var x = bounds.minX
-                for (column, index) in row.cells.enumerated() {
-                    let width = measures.widths[column]
-                    place(subviews[index], in: CGRect(x: x, y: y, width: width, height: height), horizontal: alignment.horizontal, vertical: vertical)
-                    x += width + horizontalSpacing
-                }
+            for cell in row.cells {
+                let x = bounds.minX + measures.widths[..<cell.columns.lowerBound].reduce(0) { $0 + $1 + measures.columnGap }
+                let subview = subviews[cell.index]
+                place(
+                    subview,
+                    in: CGRect(x: x, y: y, width: row.isWhole ? bounds.width : measures.width(of: cell.columns), height: height),
+                    horizontal: row.isWhole ? alignment.horizontal : columnAlignment(cell.columns.lowerBound, measures.rows, subviews),
+                    vertical: row.alignment ?? alignment.vertical, guide: measures.guides[rowIndex]
+                )
             }
-            y += height + verticalSpacing
+            y += height + (rowIndex < measures.gaps.count ? measures.gaps[rowIndex] : 0)
         }
     }
 
-    private func place(_ subview: LayoutSubview, in cell: CGRect, horizontal: HorizontalAlignment, vertical: VerticalAlignment) {
-        let size = subview.sizeThatFits(ProposedViewSize(cell.size))
+    private func columnAlignment(_ column: Int, _ rows: [Row], _ subviews: Subviews) -> HorizontalAlignment {
+        for row in rows where !row.isWhole {
+            for cell in row.cells where cell.columns.lowerBound == column {
+                if let alignment = subviews[cell.index][GridColumnAlignmentKey.self] { return alignment }
+            }
+        }
+        return alignment.horizontal
+    }
+
+    private func place(_ subview: LayoutSubview, in cell: CGRect, horizontal: HorizontalAlignment, vertical: VerticalAlignment, guide: CGFloat) {
+        let dimensions = subview.dimensions(in: ProposedViewSize(cell.size))
+        let size = CGSize(width: dimensions.width, height: dimensions.height)
         if let anchor = subview[GridCellAnchorKey.self] {
             let x = cell.minX + (cell.width - size.width) * anchor.x
             let y = cell.minY + (cell.height - size.height) * anchor.y
@@ -215,7 +321,8 @@ private struct GridLayoutView: Layout {
         switch vertical {
         case .top: y = cell.minY
         case .bottom: y = cell.maxY - size.height
-        default: y = cell.midY - size.height / 2
+        case .center: y = cell.midY - size.height / 2
+        default: y = cell.minY + guide - dimensions[vertical]
         }
         subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
     }

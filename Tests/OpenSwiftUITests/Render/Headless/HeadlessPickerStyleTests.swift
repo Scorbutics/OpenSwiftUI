@@ -29,10 +29,17 @@ struct HeadlessPickerStyleTests {
         .pickerStyle(style)
     }
 
+    // Drawn one under the other; announced by the selected one alone (iOS's date wheels in Milestones, motu's
+    // recording 51697257631: "December", "25", "2026").
     @Test
-    func aWheelShowsTheOptionsAroundTheSelectedOne() {
-        #expect(["Apple", "Pear", "Plum"].allSatisfy(texts(picker(.wheel)).contains))
-        #expect(["Apple", "Pear", "Plum"].allSatisfy(texts(picker(.inline)).contains))
+    func aWheelShowsTheOptionsAroundTheSelectedOne() throws {
+        for style in [AnyView(picker(.wheel)), AnyView(picker(.inline))] {
+            let renderer = _HeadlessRenderer(rootView: style, width: 390, height: 844, scale: 1)
+            let rows = renderer.render().items.filter { $0.text != nil }.sorted { $0.frame[1] < $1.frame[1] }
+            #expect(rows.compactMap(\.text) == ["Apple", "Pear", "Plum"])
+            let said = texts(style)
+            #expect(said.contains("Pear") && !said.contains("Apple") && !said.contains("Plum"))
+        }
     }
 
     @Test
@@ -55,6 +62,30 @@ struct HeadlessPickerStyleTests {
             #expect(try #require(at["Pear"]) > 250)
         }
         #expect(drawn(picker(.menu))["Pear"] != nil)
+    }
+
+    /// A screen that loads, then shows what it loaded.
+    private struct Loading: View {
+        @State private var isLoaded = false
+
+        var body: some View {
+            NavigationStack {
+                Group {
+                    if isLoaded { Text("Loaded") } else { Text("Loading") }
+                }
+                .toolbar { ToolbarItem(placement: .principal) { Text("Middle") } }
+            }
+            .onAppear { isLoaded = true }
+        }
+    }
+
+    // The other branch gives the bar its item again: that one is drawn, not the one taken down.
+    @Test
+    func aBarKeepsItsItemWhenTheContentIsAnother() {
+        let renderer = _HeadlessRenderer(rootView: AnyView(Loading()), width: 390, height: 844, scale: 1)
+        var texts: [String] = []
+        for _ in 0 ..< 5 { texts = renderer.render().items.compactMap(\.text) }
+        #expect(texts.contains("Loaded") && texts.contains("Middle"))
     }
 
     // A bar shows a label's icon alone, and a principal item in the place of the title.

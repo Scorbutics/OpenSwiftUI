@@ -10,6 +10,12 @@
 
 #if !canImport(Darwin)
 extension Color {
+    /// A colour that is another in the dark: what a platform's dynamic colour, asked for each, is as a colour.
+    @_spi(Headless)
+    public init(_light light: Color, dark: Color) {
+        self.init(provider: SchemeColor(light: light, dark: dark))
+    }
+
     /// The colour UIKit gives a system name (`systemGray5`, `separator`), following the color scheme; nil
     /// for a name it does not have.
     @_spi(Headless)
@@ -61,3 +67,12 @@ struct PlatformSystemColor: ColorProvider {
     ]
 }
 #endif
+
+private struct SchemeColor: ColorProvider {
+    var light: Color
+    var dark: Color
+
+    func resolve(in environment: EnvironmentValues) -> Color.Resolved {
+        (environment.colorScheme == .dark ? dark : light).resolve(in: environment)
+    }
+}

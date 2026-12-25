@@ -256,15 +256,33 @@ private struct Searchable: ViewModifier {
     @Environment(\.submitActions)
     private var submitActions
 
+    @Environment(\.isInNavigationLevel)
+    private var isInLevel
+
     func body(content: Content) -> some View {
-        content.preference(key: NavigationSearchKey.self, value: NavigationSearchField(
+        let field = NavigationSearchField(
             text: text, prompt: prompt, placement: placement, isPresented: isPresented?.wrappedValue, edit: {
                 text = $0
                 submitActions.submit(.search)
             },
             binding: $text, submit: { submitActions.submit(.search) }, present: { isPresented?.wrappedValue = $0 }
-        ))
+        )
+        if isInLevel {
+            content.preference(key: NavigationSearchKey.self, value: field)
+        } else {
+            // Asked of a stack from around it: its first screen has the field (ember-hackernews on iOS, run 51686305829).
+            content
+                .preference(key: NavigationSearchKey.self, value: field)
+                .environment(\.navigationSearchAround, field)
+        }
     }
+}
+
+extension EnvironmentValues {
+    /// The search field asked for around a navigation stack.
+    @Entry var navigationSearchAround: NavigationSearchField?
+    /// Whether a view is in a stack's screen, whose bar is its own.
+    @Entry var isInNavigationLevel = false
 }
 
 /// What `searchable` asks of the navigation stack around it: a field, with its text and prompt, where

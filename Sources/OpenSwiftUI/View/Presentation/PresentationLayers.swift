@@ -137,6 +137,8 @@ struct PresentedLayerSource: View {
         environment.navigationBarItemEdge = nil
         environment.imageScale = .medium
         environment.isInPageSheet = false
+        environment.isInNavigationLevel = false
+        environment.navigationSearchAround = nil
         environment.isTintDimmed = false
         return environment
     }

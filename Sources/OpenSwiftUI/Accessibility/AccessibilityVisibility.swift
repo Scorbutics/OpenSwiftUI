@@ -201,3 +201,15 @@ private struct DisableAccessibilityNodesModifier: ViewInputsModifier {
         inputs.preferences.remove(AccessibilityNodesKey.self)
     }
 }
+
+// MARK: - Inverted colors
+
+@available(OpenSwiftUI_v2_0, *)
+extension View {
+    /// Sets whether this view should ignore the system Smart Invert setting.
+    ///
+    /// Nothing here inverts what is drawn: the view is as it is.
+    nonisolated public func accessibilityIgnoresInvertColors(_ active: Bool = true) -> some View {
+        self
+    }
+}
