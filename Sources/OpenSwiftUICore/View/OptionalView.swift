@@ -35,7 +35,9 @@ extension Optional: View where Wrapped: View {
 
     @available(OpenSwiftUI_v2_0, *)
     nonisolated public static func _viewListCount(inputs: _ViewListCountInputs) -> Int? {
-        Wrapped._viewListCount(inputs: inputs)
+        // Its view, or none: a number only when both are none. A loop took it for one view each, so the options a loop left
+        // out were counted, and one was drawn twice (KnotClock's settings beside iOS, ios-apps run 51817837496).
+        Wrapped._viewListCount(inputs: inputs) == 0 ? 0 : nil
     }
 }
 

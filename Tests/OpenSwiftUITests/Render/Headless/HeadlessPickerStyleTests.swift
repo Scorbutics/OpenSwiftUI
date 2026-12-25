@@ -42,6 +42,23 @@ struct HeadlessPickerStyleTests {
         }
     }
 
+    // KnotClock's settings on iOS (motu's recording, run 51817837496): what a loop leaves out is no option.
+    @Test
+    func aSegmentedPickerHasTheOptionsItsLoopMakes() throws {
+        enum Size: String, CaseIterable, Identifiable { case hide, tiny, small, full; var id: String { rawValue } }
+        let view = Form {
+            Picker("Size", selection: .constant(Size.full)) {
+                ForEach(Size.allCases) { size in
+                    if size != .hide { Text(size.rawValue).tag(size) }
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+        let renderer = _HeadlessRenderer(rootView: AnyView(view), width: 390, height: 844, scale: 1)
+        let shown = renderer.render().items.filter { $0.text != nil }.sorted { $0.frame[0] < $1.frame[0] }.compactMap(\.text)
+        #expect(shown == ["tiny", "small", "full"])
+    }
+
     @Test
     func aNavigationLinkPickerShowsItsLabelAndTheSelectedOption() {
         let all = texts(NavigationStack { picker(.navigationLink) })
