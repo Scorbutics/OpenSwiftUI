@@ -234,6 +234,7 @@ package struct HeadlessPresentationRoot: View {
             }
             ForEach(layers.filter { $0.kind != .actionSheet && $0.kind != .keyboard }) { layer in
                 avoidingKeyboard(layer.view, isOver: top == layer.id)
+                    .modifier(PreferredColorSchemeFollower())
                     .onPreferenceChange(LowSheetKey.self) { low in withAnimation(PresentedLayer.sheetAnimation) { lowSheets[layer.id] = low } }
                     .transformPreference(LowSheetKey.self) { $0 = nil }
                     .transition(transition(layer))
@@ -264,6 +265,7 @@ package struct HeadlessPresentationRoot: View {
                 .zIndex(4)
             }
         }
+        .modifier(PreferredColorSchemeFollower(isWindow: true))
         .onPreferenceChange(PresenterFrameKey.self) { presenterFrame = $0 }
         .onPreferenceChange(PresentedLayersKey.self) { presented in
             let added = presented.filter { layer in !layers.contains { $0.id == layer.id } }
@@ -332,6 +334,31 @@ package struct HeadlessPresentationRoot: View {
                 .modifier(active: PopoverGrowth(scale: 0.01, tip: tip), identity: PopoverGrowth(scale: 1, tip: tip))
                 .combined(with: .opacity)
         }
+    }
+}
+
+/// What `preferredColorScheme(_:)` asks for, which is of the nearest presentation, a sheet or the window, as its
+/// documentation has it: the window's own background too, black in the dark (motu's recording of LightBulb,
+/// run 51821589681, whose whole page is).
+private struct PreferredColorSchemeFollower: ViewModifier {
+    var isWindow = false
+
+    @State
+    private var preferred: ColorScheme?
+
+    @Environment(\.colorScheme)
+    private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if isWindow, let preferred, preferred != colorScheme {
+                    (preferred == .dark ? Color.black : Color.white).ignoresSafeArea()
+                }
+            }
+            .transformEnvironment(\.colorScheme) { if let preferred { $0 = preferred } }
+            .onPreferenceChange(PreferredColorSchemeKey.self) { preferred = $0 }
+            .transformPreference(PreferredColorSchemeKey.self) { $0 = nil }
     }
 }
 

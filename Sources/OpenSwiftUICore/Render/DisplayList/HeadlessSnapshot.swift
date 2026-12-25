@@ -121,6 +121,18 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var around: Int
     }
 
+    /// A `blendMode` items are drawn under: those with the same one are drawn together, in the clips inside it, then
+    /// blended with what is under them, in the clips around it.
+    public struct Blend: Codable, Equatable, Sendable {
+        /// Which blend of the drawing it is, numbered with its blurs: the outer of two has the smaller number.
+        public var id: Int
+        /// The mode, as Core Graphics numbers it (`CGBlendMode`). 0, the normal one, is a compositing group's: what is
+        /// in it blends with the rest of the group only.
+        public var mode: Int32
+        /// How many of the item's clips, the first ones, are around the blend.
+        public var around: Int
+    }
+
     public struct Item: Codable, Equatable, Sendable {
         public enum Kind: String, Codable, Sendable {
             case fill
@@ -179,6 +191,8 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var projection: Projection?
         /// The outermost blur the item is under.
         public var blur: Blur?
+        /// The blends the item is under, outermost first.
+        public var blends: [Blend]?
     }
 
     /// A projection of the snapshot's plane, which an item is drawn through.
@@ -292,8 +306,21 @@ private struct HeadlessSnapshotVisitor {
                     }
                     return cast
                 }
+                // A material does not show the shadow it is in: that is only around it (Rminsh/Cards' card on iOS, ios-apps
+                // run 51817837496: the material's colour over the bare page).
+                let glass = items[start...].filter { $0.kind == .backdrop && $0.shadow == nil }.map { item -> _HeadlessSnapshot.Clip in
+                    // Its rounded shape, when it is cut to one: a rectangle around that adds nothing.
+                    let f = item.frame, inside = (item.clips ?? []).dropFirst(around)
+                    let shape = inside.last { $0.path.contains("C") || $0.path.contains("Q") } ?? inside.last ?? .init(path: "M\(f[0]),\(f[1]) L\(f[0] + f[2]),\(f[1]) L\(f[0] + f[2]),\(f[1] + f[3]) L\(f[0]),\(f[1] + f[3]) Z")
+                    return .init(path: "M-100000,-100000 L100000,-100000 L100000,100000 L-100000,100000 Z " + shape.path, evenOdd: true)
+                }
+                let cast = glass.isEmpty ? shadows : shadows.map { item in
+                    var item = item
+                    item.clips = (item.clips ?? []) + glass
+                    return item
+                }
                 if style.kind.contains(.only) { items.removeSubrange(start...) }
-                items.insert(contentsOf: shadows, at: start)
+                items.insert(contentsOf: cast, at: start)
             case let .filter(.blur(style)) where style.radius > 0:
                 let start = items.count
                 let around = clips.count
@@ -304,6 +331,17 @@ private struct HeadlessSnapshotVisitor {
                 append(list: list, transform: inner, opacity: opacity)
                 visible = saved
                 for index in items.indices[start...] { items[index].blur = blur }
+            case let .blendMode(.blendMode(mode)) where mode != .normal:
+                blend(mode.rawValue) { $0.append(list: list, transform: inner, opacity: opacity) }
+            case .compositingGroup:
+                // Drawn by itself only where that can show: a blend in it.
+                let start = items.count
+                let count = blurs
+                blend(0) { $0.append(list: list, transform: inner, opacity: opacity) }
+                if !items[start...].contains(where: { ($0.blends?.count ?? 0) > 1 }) {
+                    for index in items.indices[start...] { items[index].blends = nil }
+                    if blurs == count + 1 { blurs = count }
+                }
             case let .filter(.colorMultiply(color)):
                 // What the list draws, each colour multiplied by `color` in linear light.
                 let start = items.count
@@ -368,6 +406,15 @@ private struct HeadlessSnapshotVisitor {
         case .empty:
             break
         }
+    }
+
+    /// What `draw` appends is blended with what is under it as one drawing.
+    private mutating func blend(_ mode: Int32, _ draw: (inout Self) -> Void) {
+        let start = items.count
+        blurs += 1
+        let blend = _HeadlessSnapshot.Blend(id: blurs, mode: mode, around: clips.count)
+        draw(&self)
+        for index in items.indices[start...] { items[index].blends = [blend] + (items[index].blends ?? []) }
     }
 
     /// Where a shape is: its own rectangle, which need not fill its view (`Path(ellipseIn:)` as a view).

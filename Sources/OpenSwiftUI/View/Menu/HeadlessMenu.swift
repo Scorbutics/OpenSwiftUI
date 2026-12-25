@@ -35,76 +35,34 @@ struct HeadlessMenu<Label: View, Content: View>: View {
         } else {
             Button(action: primaryAction ?? { isPresented = true }) { label }
                 .opensMenu(isPresented: $isPresented) { content }
-                .modifier(NavigationBarMenuButton(isText: Label.self == Text.self))
+                .modifier(NavigationBarMenuButton(isIcon: Label.self is any NavigationBarItemLabel.Type))
         }
     }
 }
 
-/// In a navigation bar, the menu's button is a bar item (`NavigationBarItemRoom`), unless it says its title in words
-/// (GoCycling's "Date ↓"), which is as any button.
+/// In a bar, the menu's button has a button's room (GoCycling's "Date ↓", motu's Bars' gear), and is as tall as the bar
+/// where its label is a `Label`. The outer room is taken outside the button, whose whole frame the menu hangs from.
 private struct NavigationBarMenuButton: ViewModifier {
-    var isText: Bool
+    var isIcon: Bool
 
-    @Environment(\.navigationBarItemEdge)
-    private var edge
+    @Environment(\.barItemPlace)
+    private var place
 
     func body(content: Content) -> some View {
-        if let edge, !isText {
-            // The margin is taken outside the button, whose whole frame the menu hangs from.
-            content.buttonStyle(BarStyle(edge: edge)).modifier(NavigationBarItemMargin(edge: edge))
+        if place != nil, isIcon {
+            content.buttonStyle(BarStyle()).modifier(NavigationBarButtonMargin(isIcon: true))
         } else {
             content
         }
     }
 
     private struct BarStyle: ButtonStyle {
-        var edge: HorizontalEdge
-
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
                 .foregroundStyle(.tint)
                 .opacity(configuration.isPressed ? 0.2 : 1)
-                .modifier(NavigationBarItemRoom(edge: edge))
+                .modifier(NavigationBarButtonRoom(isIcon: true))
         }
-    }
-}
-
-/// The room of a bar item that shows an icon: 44 tall, 8 on the outer side, in the bar's margin, and 11 on the inner
-/// (Harbour's "more" and "create stack", cronica's "filters" and "display style": each 19 wider than its symbol).
-struct NavigationBarItemRoom: ViewModifier {
-    var edge: HorizontalEdge
-
-    static let outer: CGFloat = 8
-    static let inner: CGFloat = 11
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.leading, edge == .leading ? Self.outer : Self.inner)
-            .padding(.trailing, edge == .leading ? Self.inner : Self.outer)
-            .frame(height: NavigationBar.barHeight)
-            .contentShape(Rectangle())
-    }
-}
-
-/// The outer room of such an item, in the bar's margin.
-struct NavigationBarItemMargin: ViewModifier {
-    var edge: HorizontalEdge?
-
-    func body(content: Content) -> some View {
-        content.padding(edge == .leading ? .leading : .trailing, edge == nil ? 0 : -NavigationBarItemRoom.outer)
-    }
-}
-
-/// The same of a button that is an item by its label.
-struct NavigationBarButtonMargin: ViewModifier {
-    @Environment(\.navigationBarItemEdge)
-    private var edge
-
-    @Environment(\.isNavigationBarItem)
-    private var isItem
-
-    func body(content: Content) -> some View {
-        content.modifier(NavigationBarItemMargin(edge: isItem ? edge : nil))
     }
 }
 
@@ -112,6 +70,10 @@ struct NavigationBarButtonMargin: ViewModifier {
 protocol NavigationBarItemLabel {}
 
 extension Label: NavigationBarItemLabel {}
+
+extension _ConditionalContent: NavigationBarItemLabel where TrueContent: NavigationBarItemLabel, FalseContent: NavigationBarItemLabel {}
+
+extension ModifiedContent: NavigationBarItemLabel where Content: NavigationBarItemLabel {}
 
 private struct IsNavigationBarItemKey: EnvironmentKey {
     static var defaultValue: Bool { false }

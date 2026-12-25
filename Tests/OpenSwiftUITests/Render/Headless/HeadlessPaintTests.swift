@@ -117,6 +117,51 @@ struct PathStrokerTests {
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag))
 struct HeadlessPaintTests {
+    /// An app that draws a picture in a view's body has it rendered there and then, in a list's rows too.
+    @Test
+    func aViewIsRenderedWhileAnotherUpdates() throws {
+        struct Row: View {
+            let width: CGFloat
+            init(_ index: Int) {
+                let picture = Text("row \(index)").frame(width: 40 + CGFloat(index), height: 20).background(Color.red)
+                width = _HeadlessRenderer(rootView: AnyView(picture), width: 100, height: 100).render().items.first { $0.kind == .fill }?.frame[2] ?? 0
+            }
+            var body: some View { Color.blue.frame(width: width, height: 10) }
+        }
+        struct Page: View {
+            @State private var count = 1
+            var body: some View { VStack { ForEach(0 ..< count, id: \.self) { Row($0) } }.onAppear { count = 3 } }
+        }
+        let items = _HeadlessRenderer(rootView: AnyView(Page()), width: 200, height: 200).render().items
+        #expect(items.map { $0.frame[2] } == [40, 41, 42])
+    }
+
+    /// motu's recording of LightBulb, run 51821589681: a light blended by colour is not seen on black.
+    @Test
+    func aBlendModeIsItsItems() throws {
+        let content = ZStack {
+            Color.red
+            ZStack { Color.green; Color.blue }.blendMode(.color)
+        }
+        let items = _HeadlessRenderer(rootView: AnyView(content), width: 10, height: 10).render().items
+        #expect(items.map { $0.blends?.map(\.mode) } == [nil, [14], [14]])
+        #expect(items[1].blends == items[2].blends)
+        // In a group, with the group's: a group that blends nothing is none.
+        let grouped = _HeadlessRenderer(rootView: AnyView(content.compositingGroup()), width: 10, height: 10).render().items
+        #expect(grouped.map { $0.blends?.map(\.mode) } == [[0], [0, 14], [0, 14]])
+        let plain = _HeadlessRenderer(rootView: AnyView(Color.red.compositingGroup()), width: 10, height: 10).render().items
+        #expect(plain.map(\.blends) == [nil])
+    }
+
+    /// motu's recording of Cards, run 51817837496: a material shows the page under it, not its own shadow.
+    @Test
+    func aMaterialsShadowIsOnlyAroundIt() throws {
+        let card = Color.clear.background(.ultraThinMaterial).clipShape(RoundedRectangle(cornerRadius: 10)).shadow(radius: 5).padding(20)
+        let shadows = _HeadlessRenderer(rootView: AnyView(card), width: 100, height: 100).render().items.filter { $0.shadow != nil }
+        #expect(!shadows.isEmpty)
+        #expect(shadows.allSatisfy { $0.clips?.last?.evenOdd == true && $0.clips?.last?.path.hasPrefix("M-100000") == true })
+    }
+
     private func render<V: View>(_ view: V, width: CGFloat = 100) -> _HeadlessSnapshot {
         _HeadlessRenderer(rootView: AnyView(view), width: width, height: nil, scale: 2, safeArea: EdgeInsets()).render()
     }

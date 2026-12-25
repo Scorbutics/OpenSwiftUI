@@ -96,6 +96,9 @@ struct PageSheet<Content: View>: View {
                     content
                         .presented(dismiss)
                         .environment(\.isInPageSheet, true)
+                        .environment(\.sheetPull, SheetPull(isLarger: detents.last.map { $0 != detent } ?? false) {
+                            moved(by: $0, from: detent, among: detents, full: full)
+                        })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if settings?.dragIndicator == .visible || (detents.count > 1 && settings?.dragIndicator != .hidden) {
                         Capsule()

@@ -134,7 +134,8 @@ struct PresentedLayerSource: View {
         environment.navigationPush = nil
         environment.editMode = nil
         environment.afterButtonAction = nil
-        environment.navigationBarItemEdge = nil
+        environment.barItemPlace = nil
+        environment.sheetPull = nil
         environment.imageScale = .medium
         environment.isInPageSheet = false
         environment.isInNavigationLevel = false
@@ -248,10 +249,34 @@ private struct SwipedAway: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.sheetPull, SheetPull(isLarger: false, ended: pulled))
             .onPreferenceChange(InteractiveDismissDisabledKey.self) { isDisabled = $0 }
-            .gesture(DragGesture().onEnded { drag in
-                if !isDisabled, drag.translation.height > Self.distance { dismiss() }
-            })
+            .gesture(DragGesture().onEnded { pulled(by: $0.translation.height) })
+    }
+
+    private func pulled(by distance: CGFloat) {
+        if !isDisabled, distance > Self.distance { dismiss() }
+    }
+}
+
+/// The sheet around a scroll view, which a finger moves in place of what is in it: pulled down from its top (motu's
+/// recording of KnotClock, run 51817837496: a sheet that holds a form goes), and pushed up while the sheet can be larger
+/// (Apple's documentation of `presentationContentInteraction(_:)`: resizing comes first).
+struct SheetPull {
+    /// Whether the sheet has a larger height to go to.
+    var isLarger: Bool
+    /// The finger lifted, so far down from where it began.
+    var ended: (CGFloat) -> Void
+}
+
+private struct SheetPullKey: EnvironmentKey {
+    static var defaultValue: SheetPull? { nil }
+}
+
+extension EnvironmentValues {
+    var sheetPull: SheetPull? {
+        get { self[SheetPullKey.self] }
+        set { self[SheetPullKey.self] = newValue }
     }
 }
 

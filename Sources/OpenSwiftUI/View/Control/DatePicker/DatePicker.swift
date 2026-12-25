@@ -356,6 +356,8 @@ private struct CompactDateButtons: View {
 
     private func button(_ text: String) -> some View {
         Text(verbatim: text)
+            // Its own colour, not a form's for its values (KnotClock's sheet on iOS, ios-apps run 51817837496).
+            .foregroundStyle(Color.primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background(

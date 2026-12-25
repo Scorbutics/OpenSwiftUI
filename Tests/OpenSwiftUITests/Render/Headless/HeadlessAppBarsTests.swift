@@ -101,6 +101,84 @@ struct HeadlessAppBarsTests {
         #expect(abs(two.maxX - 386) < 0.4 && abs(two.minX - one.maxX - 8) < 0.4)
     }
 
+    /// motu's recording of its app Bars, run 51826904194: only the button at the bar's edge has no room on its outer
+    /// side; a link has a button's; one that shows a label's icon is as tall as the bar and 8 from its edge.
+    @Test
+    func onlyABarsOutermostButtonIsAtItsMargin() throws {
+        func bar(@ViewBuilder _ items: @escaping () -> some View) -> _HeadlessRenderer {
+            renderer(NavigationStack { Text("Page").toolbar { ToolbarItemGroup { items() } } })
+        }
+        func near(_ a: CGRect, _ x: CGFloat, _ width: CGFloat, _ height: CGFloat) -> Bool { abs(a.minX - x) < 0.4 && abs(a.width - width) < 0.4 && abs(a.height - height) < 0.4 }
+        func box(_ name: String, _ width: CGFloat) -> some View { Color.red.frame(width: width, height: 20).accessibilityElement().accessibilityLabel(Text(verbatim: name)) }
+        let buttons = bar { Button {} label: { box("a", 20) }; Button {} label: { box("b", 30) }; Button {} label: { box("c", 40) } }
+        #expect(near(try frame("a", in: buttons), 240, 36, 28))
+        #expect(near(try frame("b", in: buttons), 284, 46, 28))
+        #expect(near(try frame("c", in: buttons), 338, 48, 28))
+        let links = bar { NavigationLink { Text("There") } label: { box("a", 20) }; NavigationLink { Text("There") } label: { box("b", 30) } }
+        #expect(near(try frame("a", in: links), 304, 36, 28))
+        #expect(near(try frame("b", in: links), 348, 38, 28))
+        func icon(_ name: String, _ width: CGFloat) -> some View { Button {} label: { Label { Text(verbatim: name) } icon: { Color.red.frame(width: width, height: 20) } } }
+        let icons = bar { icon("a", 20); icon("b", 30) }
+        #expect(near(try frame("a", in: icons), 295, 42, 44))
+        #expect(near(try frame("b", in: icons), 345, 49, 44))
+    }
+
+    /// `preferredColorScheme(_:)` is the window's, its background too, or the sheet's it is in.
+    @Test
+    func aPreferredColorSchemeIsItsPresentations() throws {
+        struct Scheme: View {
+            @Environment(\.colorScheme) private var colorScheme
+            var name: String
+            var body: some View { Text(verbatim: "\(name) \(colorScheme == .dark ? "dark" : "light")") }
+        }
+        struct Page: View {
+            @State private var isShown = true
+            var body: some View { Scheme(name: "page").sheet(isPresented: $isShown) { Scheme(name: "sheet").preferredColorScheme(.dark) } }
+        }
+        let window = renderer(Scheme(name: "page").preferredColorScheme(.dark))
+        _ = try text("page dark", in: window)
+        let first = try #require(window.render().items.first)
+        #expect(first.frame == [0, 0, 402, 874])
+        #expect(first.color?.red == 0 && first.color?.alpha == 1)
+        let sheet = renderer(Page())
+        _ = try text("page light", in: sheet)
+        _ = try text("sheet dark", in: sheet)
+    }
+
+    /// motu's recording of Cards, run 51817837496: a field's prompt and its text are where the text's alignment says.
+    @Test
+    func aFieldsPromptIsAlignedAsItsText() throws {
+        let field = TextField("Front", text: .constant("")).multilineTextAlignment(.center)
+        #expect(abs(try text("Front", in: renderer(field)).midX - 201) < 0.5)
+    }
+
+    /// motu's recording of KnotClock, run 51817837496: a sheet whose content is a scroll view closes by a swipe down on
+    /// it, when that is at its top; a time in a form is a button, in the colour of text.
+    @Test
+    func aSwipeOnASheetsScrollViewClosesIt() throws {
+        struct Page: View {
+            @State private var isShown = true
+            var body: some View {
+                Text("page").sheet(isPresented: $isShown) {
+                    Form { DatePicker("Time", selection: .constant(Date(timeIntervalSince1970: 0)), displayedComponents: .hourAndMinute) }
+                }
+            }
+        }
+        let r = _HeadlessRenderer(rootView: AnyView(Page()), width: 402, height: 874, scale: 3, safeArea: EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0), touches: true)
+        for _ in 0 ..< 60 { _ = r.renderFrame(after: 1.0 / 60) }
+        let time = try #require(r.renderFrame(after: 0).items.first { $0.text?.contains(":") == true })
+        #expect(time.glyphs?.first?.color?.alpha == 1)
+        r.touch(.began, id: 1, at: CGPoint(x: 200, y: 300))
+        for step in 1 ... 20 {
+            _ = r.renderFrame(after: 0.016)
+            r.touch(.moved, id: 1, at: CGPoint(x: 200, y: 300 + 25 * CGFloat(step)))
+        }
+        _ = r.renderFrame(after: 0.016)
+        r.touch(.ended, id: 1, at: CGPoint(x: 200, y: 800))
+        for _ in 0 ..< 90 { _ = r.renderFrame(after: 1.0 / 60) }
+        #expect(!r.renderFrame(after: 0).items.contains { $0.text == "Time" })
+    }
+
     @Test
     func aPageSheetsBarIsTallerThanAScreens() throws {
         let r = renderer(Sheeted {
@@ -198,7 +276,7 @@ struct HeadlessAppBarsTests {
                             Button("Second") {}
                         }
                         Section { Button { } label: { Label("Settings", systemImage: "gear") } }
-                    } label: { HStack { Text("More") } }
+                    } label: { Label { Text("More") } icon: { Text("More") } }
                 }
             }
         })
@@ -225,7 +303,7 @@ struct HeadlessAppBarsTests {
                         Button("Second") {}
                         Divider()
                         Button("Settings") {}
-                    } label: { HStack { Text("More") } }
+                    } label: { Label { Text("More") } icon: { Text("More") } }
                 }
             }
         })

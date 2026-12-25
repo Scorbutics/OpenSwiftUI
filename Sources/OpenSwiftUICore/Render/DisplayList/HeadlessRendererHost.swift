@@ -6,6 +6,7 @@
 //  at a size and a scale, and hands back what it drew as data (`_HeadlessSnapshot`).
 
 #if !OPENSWIFTUI_SWIFTUI_RENDERER
+import OpenAttributeGraphShims
 public import Foundation
 
 // MARK: - _HeadlessRenderer
@@ -36,15 +37,19 @@ public final class _HeadlessRenderer {
         environment: EnvironmentValues = EnvironmentValues(),
         touches: Bool = false
     ) {
-        host = HeadlessRendererHost(
-            rootView: rootView,
-            width: width,
-            height: height,
-            scale: scale,
-            safeArea: safeArea,
-            environment: environment,
-            touches: touches
-        )
+        // One may be made and rendered while another updates: a view's body that has a picture drawn (motu's run of
+        // GoCycling, whose rows draw their medals so).
+        host = Graph.withoutUpdate {
+            HeadlessRendererHost(
+                rootView: rootView,
+                width: width,
+                height: height,
+                scale: scale,
+                safeArea: safeArea,
+                environment: environment,
+                touches: touches
+            )
+        }
     }
 
     /// Replaces the view, keeping its state where its identity is unchanged.
@@ -88,7 +93,7 @@ public final class _HeadlessRenderer {
 
     /// Lays the view out, runs the animations it starts to their end, and returns what it draws.
     public func render() -> _HeadlessSnapshot {
-        host.renderSnapshot()
+        Graph.withoutUpdate { host.renderSnapshot() }
     }
 
     /// Whether what the last ``render()`` set in motion has no end (`repeatForever`): it drew it where it was

@@ -124,7 +124,9 @@ enum AssetCatalogImages {
         let url = name.hasPrefix("/") ? URL(fileURLWithPath: name) : URL(fileURLWithPath: bundle.resourcePath ?? bundle.bundlePath).appendingPathComponent(name)
         let ext = url.pathExtension.isEmpty ? "png" : url.pathExtension
         let stem = url.pathExtension.isEmpty ? url.path : url.deletingPathExtension().path
-        let entries = [(1, ""), (2, "@2x"), (3, "@3x")].compactMap { scale, suffix -> AssetImageSet.Entry? in
+        // A path that names one scale's file is of that scale, as UIKit reads it.
+        let named = name.hasPrefix("/") ? [2, 3].first { stem.hasSuffix("@\($0)x") } : nil
+        let entries = (named.map { [($0, "")] } ?? [(1, ""), (2, "@2x"), (3, "@3x")]).compactMap { scale, suffix -> AssetImageSet.Entry? in
             let file = URL(fileURLWithPath: "\(stem)\(suffix).\(ext)")
             guard FileManager.default.fileExists(atPath: file.path) else { return nil }
             return AssetImageSet.Entry(file: file, idiom: "universal", scale: CGFloat(scale), dark: false, other: false)

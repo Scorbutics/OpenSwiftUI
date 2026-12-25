@@ -90,11 +90,14 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle {
             .buttonStyle(PlatformFallbackButtonStyle())
         #else
         // Off Darwin there is no platform control: the iPhone default, which is borderless.
-        Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label.modifier(NavigationBarButtonRoom())
-        }
-        .buttonStyle(PlatformFallbackButtonStyle())
-        .modifier(NavigationBarButtonMargin())
+        // One view, made where it is placed: a toolbar's item is in the bar's environment there only.
+        _UnaryViewAdaptor(
+            Button(role: configuration.role, action: configuration.trigger) {
+                configuration.label.modifier(NavigationBarButtonRoom())
+            }
+            .buttonStyle(PlatformFallbackButtonStyle())
+            .modifier(NavigationBarButtonMargin())
+        )
         #endif
     }
 }

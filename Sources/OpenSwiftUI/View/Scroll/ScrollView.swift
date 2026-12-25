@@ -132,6 +132,9 @@ private struct ScrollingContent<Content: View>: View {
 
     @State private var offsetX: CGFloat = 0
     @State private var offsetY: CGFloat = 0
+    /// The finger moves the sheet the view is in.
+    @State private var isPullingSheet = false
+    @Environment(\.sheetPull) private var sheetPull
     /// Where a fling or a bounce shows the content now, along each axis, while one runs.
     @State private var shownX = ScrollMotion.Shown()
     @State private var shownY = ScrollMotion.Shown()
@@ -248,7 +251,11 @@ private struct ScrollingContent<Content: View>: View {
                         }
                     }
                     let from = start ?? CGSize(width: offsetX, height: offsetY)
+                    if start == nil, let sheetPull, axes.contains(.vertical), abs(value.translation.height) > abs(value.translation.width) {
+                        isPullingSheet = value.translation.height > 0 ? from.height <= 0 : sheetPull.isLarger
+                    }
                     start = from
+                    if isPullingSheet { return }
                     if axes.contains(.horizontal) {
                         offsetX = ScrollMotion.banded(from.width - value.translation.width, in: bounds(.horizontal))
                     }
@@ -260,6 +267,11 @@ private struct ScrollingContent<Content: View>: View {
                 .onEnded { value in
                     let from = start ?? CGSize(width: offsetX, height: offsetY)
                     start = nil
+                    if isPullingSheet {
+                        isPullingSheet = false
+                        sheetPull?.ended(value.translation.height)
+                        return
+                    }
                     let target = target(from: from, value)
                     if axes.contains(.horizontal) {
                         let raw = from.width - value.translation.width

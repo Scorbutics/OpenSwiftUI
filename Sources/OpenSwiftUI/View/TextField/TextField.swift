@@ -20,6 +20,12 @@ public import OpenSwiftUICore
 public struct TextField<Label>: View where Label: View {
     /// What the field edits; a constant for a field at rest only (a formatted value).
     var text: Binding<String>
+    @Environment(\.multilineTextAlignment)
+    private var textAlignment
+
+    @Environment(\.colorScheme)
+    private var colorScheme
+
     var prompt: Text?
     var title: Text?
     var label: Label
@@ -103,11 +109,21 @@ public struct TextField<Label>: View where Label: View {
         #endif
     }
 
+    /// Where the text and the prompt are in the field (motu's recording of Cards, run 51817837496: both in the middle
+    /// under `multilineTextAlignment(.center)`).
+    private var alignment: Alignment {
+        switch textAlignment {
+        case .leading: .leading
+        case .center: .center
+        case .trailing: .trailing
+        }
+    }
+
     private var field: some View {
-        ZStack(alignment: .leading) {
+        ZStack(alignment: alignment) {
             if shown.isEmpty {
                 if let placeholder = prompt ?? title {
-                    placeholder.foregroundStyle(Self.placeholderColor)
+                    placeholder.foregroundStyle(colorScheme == .dark ? Self.darkPlaceholderColor : Self.placeholderColor)
                 }
             }
             #if canImport(Darwin)
@@ -125,7 +141,7 @@ public struct TextField<Label>: View where Label: View {
         }
         // A field that grows vertically wraps its text; the other keeps it on one line.
         .lineLimit(axis == .vertical ? nil : 1)
-        .frame(maxWidth: .infinity, minHeight: axis == .vertical ? Self.verticalLineHeight : Self.lineHeight, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: axis == .vertical ? Self.verticalLineHeight : Self.lineHeight, alignment: alignment)
         #if !canImport(Darwin)
         .padding(insets)
         #endif
@@ -173,6 +189,11 @@ public struct TextField<Label>: View where Label: View {
     /// The colour of a prompt (the documented placeholder text colour: #3C3C43 at 30%).
     static var placeholderColor: Color {
         Color(.sRGB, red: 60.0 / 255, green: 60.0 / 255, blue: 67.0 / 255, opacity: 0.3)
+    }
+
+    /// The same in the dark (#EBEBF5 at 30%).
+    static var darkPlaceholderColor: Color {
+        Color(.sRGB, red: 235.0 / 255, green: 235.0 / 255, blue: 245.0 / 255, opacity: 0.3)
     }
 }
 

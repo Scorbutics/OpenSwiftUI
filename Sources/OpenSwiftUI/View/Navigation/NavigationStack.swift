@@ -1074,57 +1074,93 @@ struct NavigationBar: View {
     /// gear 25 and 27 wide), or those in its middle.
     @ViewBuilder
     private func row(_ items: [NavigationBarItems.Item], at edge: HorizontalEdge?) -> some View {
+        let outermost = edge == .leading ? 0 : items.count - 1
         let row = HStack(spacing: Self.itemSpacing) {
             ForEach(items.indices, id: \.self) { index in
-                if items[index].isEmphasized {
-                    items[index].view.fontWeight(.semibold)
-                } else {
-                    items[index].view
+                Group {
+                    if items[index].isEmphasized {
+                        items[index].view.fontWeight(.semibold)
+                    } else {
+                        items[index].view
+                    }
+                }
+                .transformEnvironment(\.barItemPlace) {
+                    if let edge { $0 = index == outermost ? .edge(edge) : .inner }
                 }
             }
         }
         if edge != nil {
-            row.imageScale(.large).environment(\.navigationBarItemEdge, edge)
+            row.imageScale(.large)
         } else {
             row
         }
     }
 }
 
-/// The room a bar's button has around its label: 4 above and below, and 8 on the side away from the bar's edge
-/// (motu's recordings of six apps, run 51463261083: "Edit", 20.33 tall, in a button 28.33 tall that begins at the
-/// margin and goes on 8 past it; a bell and a gear 16 apart, their buttons 8).
+/// Where in a bar an item is, which decides the room its buttons have.
+enum BarItemPlace: Equatable {
+    /// The navigation bar's first leading item, or its last trailing one.
+    case edge(HorizontalEdge)
+    /// Any other item at the navigation bar's edges.
+    case inner
+    /// An item of the bottom toolbar.
+    case bottom
+}
+
+/// The room a bar's button has around its label (motu's recording of its app Bars, run 51826904194), whatever makes
+/// it, a button, a link or a menu: 4 above and below and 8 at each side, but none on the outer side of the item at the
+/// bar's edge ("Edit" 45.33 wide between two others, 37.33 at the edge). One whose label is a `Label`, which shows its
+/// icon, is 44 tall, with 11 at each side, and 8 on that outer side, which is in the bar's margin; in the bottom
+/// toolbar it has 5 at each side.
 struct NavigationBarButtonRoom: ViewModifier {
-    @Environment(\.navigationBarItemEdge)
-    private var edge
+    static let height: CGFloat = 4
+    static let side: CGFloat = 8
+    static let iconSide: CGFloat = 11
+    static let iconOuterSide: CGFloat = 8
+    static let bottomIconSide: CGFloat = 5
+
+    /// Whether the label is a `Label`, where its button does not say it (`EnvironmentValues.isNavigationBarItem`).
+    var isIcon: Bool?
+
+    @Environment(\.barItemPlace)
+    private var place
 
     @Environment(\.isNavigationBarItem)
     private var isItem
 
     func body(content: Content) -> some View {
-        #if !canImport(Darwin)
-        if let edge, isItem {
-            content.modifier(NavigationBarItemRoom(edge: edge))
-        } else {
-            room(content)
-        }
-        #else
-        room(content)
-        #endif
+        let isIcon = isIcon ?? isItem
+        content
+            .padding(.leading, room(isIcon, at: .leading))
+            .padding(.trailing, room(isIcon, at: .trailing))
+            .padding(.vertical, place == nil || isIcon ? 0 : Self.height)
+            .frame(height: place != nil && isIcon ? NavigationBar.barHeight : nil)
+            .contentShape(Rectangle())
     }
 
-    private func room(_ content: Content) -> some View {
-        content.padding(EdgeInsets(
-            top: edge == nil ? 0 : 4,
-            leading: edge == .trailing ? 8 : 0,
-            bottom: edge == nil ? 0 : 4,
-            trailing: edge == .leading ? 8 : 0
-        ))
+    private func room(_ isIcon: Bool, at side: HorizontalEdge) -> CGFloat {
+        switch place {
+        case nil: 0
+        case .edge(side): isIcon ? Self.iconOuterSide : 0
+        case .bottom where isIcon: Self.bottomIconSide
+        default: isIcon ? Self.iconSide : Self.side
+        }
     }
 }
 
-private struct NavigationBarItemEdgeKey: EnvironmentKey {
-    static var defaultValue: HorizontalEdge? { nil }
+/// The outer room of a button that shows an icon, in the bar's margin.
+struct NavigationBarButtonMargin: EnvironmentalModifier {
+    var isIcon: Bool?
+
+    func resolve(in environment: EnvironmentValues) -> _PaddingLayout {
+        let outer = -NavigationBarButtonRoom.iconOuterSide
+        guard isIcon ?? environment.isNavigationBarItem, case let .edge(edge)? = environment.barItemPlace else { return _PaddingLayout(insets: EdgeInsets()) }
+        return _PaddingLayout(insets: EdgeInsets(top: 0, leading: edge == .leading ? outer : 0, bottom: 0, trailing: edge == .trailing ? outer : 0))
+    }
+}
+
+private struct BarItemPlaceKey: EnvironmentKey {
+    static var defaultValue: BarItemPlace? { nil }
 }
 
 private struct IsInPageSheetKey: EnvironmentKey {
@@ -1132,10 +1168,10 @@ private struct IsInPageSheetKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The edge of the navigation bar the view is an item at, nil elsewhere.
-    var navigationBarItemEdge: HorizontalEdge? {
-        get { self[NavigationBarItemEdgeKey.self] }
-        set { self[NavigationBarItemEdgeKey.self] = newValue }
+    /// Where in a bar the view is an item, nil elsewhere.
+    var barItemPlace: BarItemPlace? {
+        get { self[BarItemPlaceKey.self] }
+        set { self[BarItemPlaceKey.self] = newValue }
     }
 
     /// Whether the view is in a page sheet, whose navigation bar is taller.
@@ -1235,7 +1271,8 @@ struct NavigationSearching {
 /// The bottom toolbar at rest (the oracle, capture 50331892333: ToolbarItemPlacement.status): 49
 /// points at the stack's bottom, no background, its items in the middle of its lower 44 points, a lone one
 /// in the middle of its width (the same capture: bottomBar); a `Spacer` among them moves them to its
-/// margins (WIP: those and the spacing are the navigation bar's, not measured).
+/// margins (motu's recording of its app Bars, run 51826904194: a first button at 16, a last one's end at 386 of 402,
+/// their symbols at the large scale).
 private struct BottomBar: View {
     var items: [NavigationBarItems.Item]
 
@@ -1246,6 +1283,8 @@ private struct BottomBar: View {
         HStack(spacing: NavigationBar.itemSpacing) {
             ForEach(items.indices, id: \.self) { items[$0].view }
         }
+        .imageScale(.large)
+        .environment(\.barItemPlace, .bottom)
         .padding(.horizontal, NavigationBar.margin)
         .frame(maxWidth: .infinity)
         .frame(height: Self.itemsHeight)
