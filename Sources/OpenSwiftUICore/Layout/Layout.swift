@@ -1700,7 +1700,14 @@ public struct LayoutSubview: Equatable {
     }
 
     package func place(at position: CGPoint, anchor: UnitPoint = .topLeading, dimensions: ViewDimensions) {
-        let origin = CGRect(position: position, size: dimensions.size.value, anchor: anchor).origin
+        var origin = CGRect(position: position, size: dimensions.size.value, anchor: anchor).origin
+        #if !canImport(Darwin)
+        // An unlimited size anchored has no place: said, as on iOS, and put at the edge, not fatal.
+        if origin.isNaN {
+            Log.externalWarning("Invalid view geometry: \(position), \(anchor), \(dimensions.size.value)")
+            origin = CGPoint(x: origin.x.isNaN ? 0 : origin.x, y: origin.y.isNaN ? 0 : origin.y)
+        }
+        #endif
         precondition(
             !origin.isNaN,
             "view origin is invalid: \(position), \(anchor), \(dimensions.size.value)"

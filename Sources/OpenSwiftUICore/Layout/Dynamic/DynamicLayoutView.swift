@@ -25,7 +25,7 @@ extension Layout {
         let scrollTargetRemovePreference = inputs.scrollTargetRemovePreference
         let withinAccessibilityRotor = inputs.withinAccessibilityRotor
         var childComputer: Attribute<LayoutComputer>?
-        let childGeometry: OptionalAttribute<[ViewGeometry]>
+        var childGeometry: OptionalAttribute<[ViewGeometry]>
         let needLayout = inputs.requestsLayoutComputer || inputs.needsGeometry
         if needLayout || requiresScrollable || withinAccessibilityRotor {
             let layoutComputer = Attribute(
@@ -46,6 +46,12 @@ extension Layout {
             ))
         } else {
             childGeometry = .init()
+        }
+        let registry = inputs.scrollIDRegistry.attribute
+        if let registry, let geometries = childGeometry.attribute {
+            childGeometry = .init(Attribute(RegisteredGeometries(
+                geometries: geometries, registry: registry, info: nil, environment: inputs.environment
+            )))
         }
         var childInputs = inputs
         childInputs.requestsLayoutComputer = false
@@ -83,6 +89,9 @@ extension Layout {
                 invalidating: true
             ) { computer in
                 computer.$containerInfo = containerInfo
+            }
+            if registry != nil {
+                childGeometry.attribute?.mutateBody(as: RegisteredGeometries.self, invalidating: true) { $0.info = containerInfo }
             }
         }
         if requiresScrollable || scrollTargetRole.attribute == nil || withinAccessibilityRotor {

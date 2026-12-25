@@ -15,7 +15,7 @@ public import OpenSwiftUICore
 
 @available(OpenSwiftUI_v1_0, *)
 public struct SecureField<Label>: View where Label: View {
-    var text: String
+    var source: Binding<String>
     var prompt: Text?
     var title: Text?
     var label: Label
@@ -25,15 +25,24 @@ public struct SecureField<Label>: View where Label: View {
 
     #if !canImport(Darwin)
     @State private var isEditing = false
+    /// As a text field's: what the binding says is shown after each edit.
+    @State private var edits = 0
     @Environment(\.submitActions) private var submitActions
     @Environment(\.textFieldStyle) private var style
     #endif
 
-    init(text: String, prompt: Text?, title: Text?, label: Label) {
-        self.text = text
+    init(text: Binding<String>, prompt: Text?, title: Text?, label: Label) {
+        source = text
         self.prompt = prompt
         self.title = title
         self.label = label
+    }
+
+    private var text: String {
+        #if !canImport(Darwin)
+        _ = edits
+        #endif
+        return source.wrappedValue
     }
 
     /// What a secure field shows and reads for its text: a bullet a character.
@@ -55,7 +64,7 @@ public struct SecureField<Label>: View where Label: View {
     }
 
     #if !canImport(Darwin)
-    private var typed: Binding<String> { Binding(get: { text }, set: { [edit] in edit?($0) }) }
+    private var typed: Binding<String> { Binding(get: { source.wrappedValue }, set: { [edit, edits = $edits] in edit?($0); edits.wrappedValue &+= 1 }) }
 
     private var styled: TextField<_TextFieldStyleLabel> {
         var field = TextField<_TextFieldStyleLabel>(text: typed, prompt: prompt, title: title, label: _TextFieldStyleLabel())
@@ -102,14 +111,14 @@ extension SecureField: Sendable {}
 extension SecureField where Label == Text {
     /// Creates a secure field with a prompt generated from a `Text`.
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?) {
-        self.init(text: text.wrappedValue, prompt: prompt, title: Text(titleKey), label: Text(titleKey))
+        self.init(text: text, prompt: prompt, title: Text(titleKey), label: Text(titleKey))
         edit = { text.wrappedValue = $0 }
     }
 
     /// Creates a secure field with a prompt generated from a `Text`.
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>, prompt: Text?) where S: StringProtocol {
-        self.init(text: text.wrappedValue, prompt: prompt, title: Text(title), label: Text(title))
+        self.init(text: text, prompt: prompt, title: Text(title), label: Text(title))
         edit = { text.wrappedValue = $0 }
     }
 }
@@ -118,7 +127,7 @@ extension SecureField where Label == Text {
 extension SecureField {
     /// Creates a secure field that binds to a string value.
     nonisolated public init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) {
-        self.init(text: text.wrappedValue, prompt: prompt, title: nil, label: label())
+        self.init(text: text, prompt: prompt, title: nil, label: label())
         edit = { text.wrappedValue = $0 }
     }
 }
@@ -127,14 +136,14 @@ extension SecureField {
 extension SecureField where Label == Text {
     /// Creates a secure field with a text label generated from a localized title string.
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>) {
-        self.init(text: text.wrappedValue, prompt: nil, title: Text(titleKey), label: Text(titleKey))
+        self.init(text: text, prompt: nil, title: Text(titleKey), label: Text(titleKey))
         edit = { text.wrappedValue = $0 }
     }
 
     /// Creates a secure field with a text label generated from a title string.
     @_disfavoredOverload
     nonisolated public init<S>(_ title: S, text: Binding<String>) where S: StringProtocol {
-        self.init(text: text.wrappedValue, prompt: nil, title: Text(title), label: Text(title))
+        self.init(text: text, prompt: nil, title: Text(title), label: Text(title))
         edit = { text.wrappedValue = $0 }
     }
 

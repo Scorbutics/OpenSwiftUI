@@ -145,6 +145,14 @@ public struct ForEach<Data, ID, Content> where Data: RandomAccessCollection, ID:
     }
 }
 
+extension ForEach {
+    /// Creates an instance of content that is no view, for the module whose builder it comes from (MapKit's).
+    @_spi(Headless)
+    public init(_ data: Data, id: KeyPath<Data.Element, ID>, of content: @escaping (Data.Element) -> Content) {
+        self.init(data, idGenerator: .keyPath(id), content: content)
+    }
+}
+
 @available(*, unavailable)
 extension ForEach: Sendable {}
 

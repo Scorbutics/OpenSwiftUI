@@ -814,7 +814,13 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                 .accessibilityElement(children: .contain)
             if hasBar {
                 let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)
-                if scrolled > largeHeight {
+                let isAtEdge = scrolled <= largeHeight
+                if let color = _HeadlessNavigationBar.look(isAtEdge).background {
+                    color
+                        .frame(height: barTop + barHeight)
+                        .opacity(arrival)
+                        .modifier(NavigationLevelTranslation(dx: -shift))
+                } else if !isAtEdge {
                     BarBackground(edge: .bottom)
                         .frame(height: barTop + barHeight)
                         .opacity(arrival)
@@ -914,6 +920,27 @@ private struct NavigationBackRoom: Layout {
 
 // MARK: - NavigationBar
 
+/// What an app that has UIKit says of every navigation bar (`UINavigationBar.appearance()`), told by its host.
+@_spi(Headless)
+@MainActor
+public enum _HeadlessNavigationBar {
+    public struct Look {
+        public var titleColor: Color?
+        public var largeTitleColor: Color?
+        /// The bar's own background, in place of what is drawn while content is under it.
+        public var background: Color?
+
+        public init(titleColor: Color? = nil, largeTitleColor: Color? = nil, background: Color? = nil) {
+            self.titleColor = titleColor
+            self.largeTitleColor = largeTitleColor
+            self.background = background
+        }
+    }
+
+    /// The look at the scroll edge (true), or with content under the bar.
+    public static var look: @MainActor (_ isAtScrollEdge: Bool) -> Look = { _ in Look() }
+}
+
 /// The bar at rest, as the scroll edge draws it: no background; its items in its 44 points, the
 /// leading ones 16 from the leading edge, the trailing ones 16 from the trailing edge, in the middle
 /// of the bar's height (the oracle); the title. Large, the title is below the 44 points, 16 from the
@@ -980,7 +1007,7 @@ struct NavigationBar: View {
                         .padding(.top, barHeight + Self.largeTitleTop)
                 }
             } else if let title, items.principal.isEmpty, !isTitleCrowdedOut {
-                title
+                (_HeadlessNavigationBar.look(false).titleColor.map { title.foregroundColor($0) } ?? title)
                     .font(.headline)
                     .lineLimit(1)
                     .modifier(NavigationInlineTitleArrival(away: titleAway, barWidth: width))
@@ -1024,7 +1051,7 @@ struct NavigationBar: View {
     }
 
     private func largeTitle(_ title: Text) -> some View {
-        title
+        (_HeadlessNavigationBar.look(true).largeTitleColor.map { title.foregroundColor($0) } ?? title)
             .font(.largeTitle.weight(.bold))
             .lineLimit(1)
             .padding(.leading, Self.margin)

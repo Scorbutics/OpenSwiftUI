@@ -686,6 +686,11 @@ package struct ForegroundMaterialStyle: ShapeStyle, PrimitiveShapeStyle {
             return
         }
         #endif
+        #if !canImport(Darwin)
+        // With no CoreMaterial to make its levels of what is under the material, they are the system's colours (the
+        // oracle, motu's recording of CFPanel, run 51589440962: secondary text on ultra thin, #918E89).
+        SystemColorsStyle()._apply(to: &shape)
+        #else
         switch shape.operation {
         case .prepareText:
             shape.result = .preparedText(.foregroundKeyColor)
@@ -698,6 +703,7 @@ package struct ForegroundMaterialStyle: ShapeStyle, PrimitiveShapeStyle {
         default:
             break
         }
+        #endif
     }
 }
 

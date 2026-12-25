@@ -3,10 +3,11 @@
 //  OpenSwiftUI
 //
 //  Written from the public interface and documentation of SwiftUI (MIT).
-//  Status: WIP. The reader lays out its content as it is; the proxy's scrollTo(_:anchor:) does not
-//  scroll yet (the headless renderer draws the scroll views it contains at rest).
+//  Status: WIP. The reader lays out its content as it is; off UIKit the proxy's scrollTo(_:anchor:) moves the scroll
+//  views around the view it finds (ScrollIDRegistry).
 //
 
+@_spi(ForOpenSwiftUIOnly)
 public import OpenSwiftUICore
 
 // MARK: - ScrollViewReader
@@ -26,7 +27,7 @@ public struct ScrollViewReader<Content>: View where Content: View {
     }
 
     public var body: some View {
-        content(ScrollViewProxy())
+        ScrollReaderBody(content: content)
     }
 }
 
@@ -39,14 +40,28 @@ extension ScrollViewReader: Sendable {}
 /// hierarchy.
 @available(OpenSwiftUI_v2_0, *)
 public struct ScrollViewProxy {
-    init() {}
+    let registry: ScrollIDRegistry
+
+    init(registry: ScrollIDRegistry) { self.registry = registry }
 
     /// Scans all scroll views contained by the proxy for the first with a child view with identifier
     /// `id`, and then scrolls to that view.
     public func scrollTo<ID>(_ id: ID, anchor: UnitPoint? = nil) where ID: Hashable {
-        _openSwiftUIUnimplementedWarning()
+        Update.ensure { registry.scrollTo(id, anchor: anchor) }
     }
 }
 
 @available(*, unavailable)
 extension ScrollViewProxy: Sendable {}
+
+/// The reader's content, with one registry for as long as it is there.
+private struct ScrollReaderBody<Content: View>: View {
+    var content: (ScrollViewProxy) -> Content
+
+    @State
+    private var registry = ScrollIDRegistry()
+
+    var body: some View {
+        content(ScrollViewProxy(registry: registry)).modifier(ScrollIDScope(registry: registry))
+    }
+}

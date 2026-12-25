@@ -5,7 +5,7 @@
 //  Status: WIP. Lays out and clips like SwiftUI's scroll view, at rest at its initial position. Off
 //  UIKit a finger drags its content along its axes and a fling decelerates as UIScrollView's normal
 //  rate does and bounces at the content's edges; it goes on under the bars, collapses a large title and
-//  has the bars draw their background. Indicators, content insets, scroll targets and scrollTo are not
+//  has the bars draw their background. Indicators, content insets, scroll targets are not
 //  implemented, nor is a large title left half collapsed settling open or closed.
 
 public import Foundation
@@ -141,6 +141,11 @@ private struct ScrollingContent<Content: View>: View {
     @State private var viewport = ScrollViewport()
     @State private var ownReveal = ScrollReveal()
 
+    @State private var requests = ScrollHost()
+
+    @Environment(\.scrollHost)
+    private var outerScroll
+
     @Environment(\.listReveal)
     private var listReveal
 
@@ -174,7 +179,8 @@ private struct ScrollingContent<Content: View>: View {
         ) {
             content
                 .padding(configuration.contentMargins)
-                .transformEnvironment(\.self) { [isVertical, viewport, collapse, reveal] environment in
+                .transformEnvironment(\.self) { [isVertical, viewport, collapse, reveal, requests] environment in
+                    environment.scrollHost = requests
                     if isVertical { environment.scrollReveal = reveal }
                     environment.listReveal = nil
                     environment.scrollConfiguration.defaultAnchor = nil
@@ -197,6 +203,7 @@ private struct ScrollingContent<Content: View>: View {
                 // background does not reach into it.
                 .modifier(_SafeAreaInsetsModifier(elements: [], nextInsets: .empty))
                 .onGeometryChange(for: CGSize.self, of: { $0.size }) { _ in tellBars() }
+                .modifier(ScrollContentOrigin(host: requests))
                 .offset(x: -offsetX, y: -offsetY)
         }
         .modifier(ScrollViewPlatformGroup(clipOutsets: isVertical
@@ -210,8 +217,12 @@ private struct ScrollingContent<Content: View>: View {
             reveal.viewport = $0
             reveal.show = { showField() }
             showField()
+            requests.parent = outerScroll
+            requests.show = { show($0, at: $1) }
+            requests.showWaiting()
         }
         .transformPreference(ContentUnderBottomBarKey.self) { [isUnderBottomBar] in $0 = $0 || isUnderBottomBar }
+        .transformPreference(ScrollStateKey.self) { [state] in $0 = state }
         // A finger scrolls from anywhere in the viewport, between its rows and below them too.
         // (Behind the content: a shape of the scroll view's own would be its rows' accessibility frame.)
         .background { Color.clear.contentShape(Rectangle()).accessibilityHidden(true) }
@@ -260,6 +271,56 @@ private struct ScrollingContent<Content: View>: View {
                     }
                 }
         )
+    }
+
+    /// What `onScrollGeometryChange` and `onScrollPhaseChange` are told: the offset is where the content begins under
+    /// the bars, as UIScrollView's.
+    private var state: ScrollState {
+        let atStart = configuration.defaultAnchor != nil && !isMoved
+        return ScrollState(
+            geometry: ScrollGeometry(
+                contentOffset: CGPoint(
+                    x: (atStart ? extent.start.width : offsetX) - viewport.insets.leading,
+                    y: (atStart ? extent.start.height : offsetY) - viewport.insets.top
+                ),
+                contentSize: extent.content,
+                contentInsets: viewport.insets,
+                containerSize: CGSize(
+                    width: viewport.size.width + viewport.insets.leading + viewport.insets.trailing,
+                    height: viewport.size.height + viewport.insets.top + viewport.insets.bottom
+                )
+            ),
+            phase: start == nil ? .idle : .interacting
+        )
+    }
+
+    /// Moves the content to show `rect`, in the content's coordinates; false without a size to show it in.
+    private func show(_ rect: CGRect, at anchor: UnitPoint?) -> Bool {
+        let size = extent.viewport
+        guard size.width > 0, size.height > 0 else { return false }
+        guard start == nil else { return true }
+        func rest(_ here: CGFloat, _ low: CGFloat, _ length: CGFloat, _ visible: CGFloat, _ anchor: CGFloat?, _ upper: CGFloat) -> CGFloat {
+            var offset = here
+            if let anchor {
+                offset = low + anchor * (length - visible)
+            } else if low < here {
+                offset = low
+            } else if low + length > here + visible {
+                offset = low + length - visible
+            }
+            return min(max(offset, 0), upper)
+        }
+        let atStart = configuration.defaultAnchor != nil && !isMoved
+        let x = shownX.take() ?? (atStart ? extent.start.width : offsetX), y = shownY.take() ?? (atStart ? extent.start.height : offsetY)
+        let upper = extent.upper
+        let toX = axes.contains(.horizontal) ? rest(x, rect.minX, rect.width, size.width, anchor?.x, upper.width) : x
+        let toY = axes.contains(.vertical) ? rest(y, rect.minY, rect.height, size.height, anchor?.y, upper.height) : y
+        guard toX != x || toY != y else { return true }
+        isMoved = true
+        offsetX = toX
+        offsetY = toY
+        tellBars()
+        return true
     }
 
     /// Moves the content so that the edited field is seen.
@@ -544,6 +605,10 @@ private struct ScrollViewLayout: Layout {
         )
     }
 
+    /// What is next to a scroll view is as far as from any view, whatever it scrolls (motu's recording of EasyCrypto, run
+    /// 51589440962: 8 points under titles of 22 that scroll sideways, where the titles alone ask 13).
+    func spacing(subviews: Subviews, cache: inout ()) -> ViewSpacing { ViewSpacing() }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let content = subviews.reduce(CGSize.zero) { size, subview in
             let fitted = subview.sizeThatFits(contentProposal(proposal))
@@ -565,7 +630,7 @@ private struct ScrollViewLayout: Layout {
         extent?.viewport = bounds.size
         extent?.collapse = collapse
         var origin = CGPoint(x: bounds.minX, y: bounds.minY + collapse)
-        if let anchor {
+        if let anchor, content.width.isFinite, content.height.isFinite, bounds.width.isFinite, bounds.height.isFinite {
             let room = CGSize(width: content.width - bounds.width, height: content.height - (bounds.height - collapse))
             let start = CGSize(
                 width: axes.contains(.horizontal) ? anchor.x * room.width : 0,

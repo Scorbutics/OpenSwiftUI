@@ -130,7 +130,27 @@ package enum HeadlessSymbols {
     /// The symbol drawn for `name` in an environment that asks for a variant (`symbolVariant(_:)`, a tab
     /// bar's filled icons): the variant when the table has one, else the symbol itself.
     package static func variant(of name: String, environment: EnvironmentValues) -> String {
-        candidates(for: name, environment: environment).first { table[$0] != nil } ?? name
+        candidates(for: name, environment: environment).first { table[$0] != nil } ?? nearest(to: name) ?? name
+    }
+
+    /// For a symbol the table does not have: the one it is a variant of (`x.badge.plus`, `x.circle.fill`: `x`). A name
+    /// that is no variant of one it has stays without a drawing, as iOS leaves a name it does not know.
+    package static func nearest(to name: String) -> String? {
+        var parts = name.split(separator: ".").map(String.init)
+        if let badge = parts.lastIndex(of: "badge"), badge > 0 {
+            let filled = parts.last == "fill" || parts[..<badge].contains("fill")
+            parts = parts[..<badge].filter { $0 != "fill" }
+            for known in [parts.joined(separator: ".") + ".fill", parts.joined(separator: ".")]
+            where (filled || !known.hasSuffix(".fill")) && table[known] != nil {
+                return known
+            }
+        }
+        while parts.count > 1, ["fill", "circle", "square", "slash", "rectangle", "inverse"].contains(parts.last!) {
+            parts.removeLast()
+            let known = parts.joined(separator: ".")
+            if table[known] != nil { return known }
+        }
+        return nil
     }
 
     /// The names a symbol in an environment that asks for a variant may go by, the one asked for first and its own

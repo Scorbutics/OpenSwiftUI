@@ -151,7 +151,12 @@ private struct PlacementTintKey: EnvironmentKey {
 extension EnvironmentValues {
     @usableFromInline
     package var tint: AnyShapeStyle? {
-        get { self[TintKey.self] }
+        get {
+            #if !canImport(Darwin)
+            if isTintDimmed { return Self.dimmedTint }
+            #endif
+            return self[TintKey.self]
+        }
         set { self[TintKey.self] = newValue }
     }
 
@@ -175,6 +180,23 @@ extension EnvironmentValues {
         (tintColor ?? .accentColor).resolve(in: self)
     }
 }
+
+#if !canImport(Darwin)
+private struct TintDimmedKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+
+extension EnvironmentValues {
+    /// Whether a sheet, an alert or an action sheet is over this view: UIKit greys the tint under it, whatever it is.
+    package var isTintDimmed: Bool {
+        get { self[TintDimmedKey.self] }
+        set { self[TintDimmedKey.self] = newValue }
+    }
+
+    /// The grey (the oracle, motu's recording of Groups, run 51686305829: a button of #868686 under 12 % black).
+    fileprivate static let dimmedTint = AnyShapeStyle(Color(red: 0.6, green: 0.6, blue: 0.6))
+}
+#endif
 
 extension CachedEnvironment.ID {
     package static let tintColor: CachedEnvironment.ID = .init()

@@ -57,9 +57,17 @@ struct PresentationModifier: ViewModifier {
     @Environment(\.horizontalSizeClass)
     private var sizeClass
 
+    /// Dismissed, though the binding still says true (its setter does something else): it stays away until the
+    /// binding has said false (the oracle, motu's recording of pwnagotchi, run 51589440962: an alert's OK).
+    @State
+    private var isDismissed = false
+
     func body(content: Content) -> some View {
         let binding = isPresented
-        let dismiss = DismissAction { binding.wrappedValue = false }
+        let dismiss = DismissAction {
+            binding.wrappedValue = false
+            if binding.wrappedValue { isDismissed = true }
+        }
         let isRegular = sizeClass == .regular
         let context = PresentationContext(dismiss: dismiss, anchor: anchor, isRegular: isRegular)
         let shown = isRegular ? regularKind ?? kind : kind
@@ -74,14 +82,17 @@ struct PresentationModifier: ViewModifier {
                 }
             }
             .background {
-                if binding.wrappedValue, let view = layer(context) {
+                if binding.wrappedValue, !isDismissed, let view = layer(context) {
                     PresentedLayerSource(
                         id: id, kind: shown, view: view, anchor: anchor,
                         dimming: shown == .actionSheet ? AnyView(ActionSheetDimming(dismiss: dismiss)) : nil
                     )
                 }
             }
-            .onChange(of: isPresented.wrappedValue) { wasPresented, isPresented in
+            .onChange(of: isPresented.wrappedValue) { _, isPresented in
+                if !isPresented { isDismissed = false }
+            }
+            .onChange(of: isPresented.wrappedValue && !isDismissed) { wasPresented, isPresented in
                 if wasPresented, !isPresented { onDismiss?() }
             }
     }
@@ -126,6 +137,7 @@ struct PresentedLayerSource: View {
         environment.navigationBarItemEdge = nil
         environment.imageScale = .medium
         environment.isInPageSheet = false
+        environment.isTintDimmed = false
         return environment
     }
 }
@@ -194,7 +206,7 @@ struct SheetLayer<Content: View>: View {
     /// The sheet's corner radius: a page sheet's two top corners, continuous, which clip its content (its
     /// container on the iPhone: corner=10, masked to the top two, clips), and a form sheet's four (both
     /// SheetMotionProbe, capture 50951040719).
-    static var cornerRadius: CGFloat { 10 }
+    static var cornerRadius: CGFloat { PresentedLayer.sheetCornerRadius }
 
     var body: some View {
         if isForm { formSheet } else { pageSheet }
@@ -219,26 +231,7 @@ struct SheetLayer<Content: View>: View {
     }
 
     private var pageSheet: some View {
-        ZStack(alignment: .top) {
-            // The whole window is the sheet's: a touch over the receded presenter reaches nothing.
-            Color.clear
-                .contentShape(Rectangle())
-                .ignoresSafeArea()
-            ZStack(alignment: .top) {
-                UnevenRoundedRectangle(topLeadingRadius: Self.cornerRadius, topTrailingRadius: Self.cornerRadius)
-                    .fill(.background)
-                    .ignoresSafeArea(edges: .bottom)
-                content
-                    .presented(dismiss)
-                    .environment(\.isInPageSheet, true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .clipShape(SheetTopCorners(radius: Self.cornerRadius))
-            .padding(.top, PresentedLayer.sheetTopGap)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-            .modifier(SwipedAway(dismiss: dismiss))
-        }
+        PageSheet(content: content, dismiss: dismiss)
     }
 }
 
@@ -262,7 +255,7 @@ private struct SwipedAway: ViewModifier {
 
 /// A page sheet's outline: its top corners rounded, and open downward past its frame, whose bottom is
 /// the safe area's (the sheet itself, and what its content draws there, go on to the window's edge).
-private struct SheetTopCorners: Shape {
+struct SheetTopCorners: Shape {
     var radius: CGFloat
 
     nonisolated func path(in rect: CGRect) -> Path {
@@ -600,8 +593,16 @@ struct AlertLayer: View {
                 ))
             }
             .frame(width: 270)
-            // The oracle's alert view: corner 13, continuous.
-            .background(Color(white: 0.95, opacity: 0.94), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            // The oracle's alert view: corner 13, continuous; what is under it blurred and tinted (motu's recordings of
+            // pwnagotchi and TrelloClone, run 51589440962: 240 over 204, and 212 217 214 over a picture of 88 102 100).
+            .background {
+                ZStack {
+                    BackdropView(effect: BackdropEffect(color: .clear, filters: [.blur(BlurStyle(radius: 30, isOpaque: true))]))
+                    Color(red: 251.0 / 255, green: 251.0 / 255, blue: 251.0 / 255, opacity: 0.76)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .accessibilityHidden(true)
+            }
             .accessibilityElement(children: .contain)
         }
         .environment(\.isPresented, true)
@@ -611,14 +612,14 @@ struct AlertLayer: View {
 }
 
 /// An alert's text field, which is not one of its buttons: between them and the message, 34.33 points tall and
-/// 15 from the card's edges, white in a hairline, its text 8 in (motu's recording of github-contributions, run
+/// 15 from the card's edges, white in a hairline, its text 7.33 in (motu's recording of github-contributions, run
 /// 51463261083: the card at 66, the field from 81 to 321 and from 294.67 to 329, the buttons from 341.33).
 private struct AlertFieldStyle: TextFieldStyle {
     @MainActor
     @preconcurrency
     func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 7 + 1.0 / 3)
             .frame(height: 34 + 1.0 / 3)
             .background {
                 RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white)

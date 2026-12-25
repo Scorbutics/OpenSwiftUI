@@ -1,0 +1,55 @@
+//
+//  HeadlessLabelStyle.swift
+//  OpenSwiftUI
+//
+//  Status: Non-Darwin only. A label where no style is set: in a list's row, or anywhere else.
+
+#if !canImport(Darwin)
+import OpenSwiftUICore
+
+struct HeadlessLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PlacedLabel(configuration: configuration)
+    }
+}
+
+private struct PlacedLabel: View {
+    var configuration: LabelStyleConfiguration
+
+    @Environment(\.isInListRow)
+    private var isInListRow
+
+    @Environment(\.openMenu)
+    private var openMenu
+
+    var body: some View {
+        if isInListRow, openMenu == nil {
+            ListRowLabel(configuration: configuration)
+        } else {
+            Label(configuration).labelStyle(FallbackLabelStyle())
+        }
+    }
+}
+
+/// In a list's row the icon is large, in the tint, in the middle of a column 28 wide, and the title begins 16 after it,
+/// where the row's line begins too (the oracle, motu's recording of RLLM, run 51589440962: rows of content at 40, their
+/// icons' middles at 53 and 54.2, their titles at 84.3).
+private struct ListRowLabel: View {
+    var configuration: LabelStyleConfiguration
+
+    private static let iconWidth: CGFloat = 28
+    private static let spacing: CGFloat = 16
+
+    var body: some View {
+        HStack(alignment: ._firstTextLineCenter, spacing: Self.spacing) {
+            configuration.icon
+                .imageScale(.large)
+                .foregroundStyle(.tint)
+                .frame(width: Self.iconWidth)
+            configuration.title
+                .multilineTextAlignment(.leading)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        }
+    }
+}
+#endif

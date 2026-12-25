@@ -132,8 +132,10 @@ package final class PlatformFontFace: @unchecked Sendable {
 
     private static let appFonts: [AppFont] = {
         let listed = ProcessInfo.processInfo.environment["OPENSWIFTUI_FONTS"] ?? ""
-        return listed.split(separator: ":").compactMap { path in
-            guard let blob = hb_blob_create_from_file_or_fail(String(path)) else { return nil }
+        let brought = listed.split(separator: ":").map(String.init)
+        let open = NamedSystemFont.files.filter { FileManager.default.fileExists(atPath: $0) }
+        return (brought + open).compactMap { path in
+            guard let blob = hb_blob_create_from_file_or_fail(path) else { return nil }
             let face = hb_face_create(blob, 0)
             hb_blob_destroy(blob)
             defer { hb_face_destroy(face) }
@@ -147,7 +149,7 @@ package final class PlatformFontFace: @unchecked Sendable {
             defer { hb_font_destroy(font) }
             // Name ids: 1 and 16 the family, 4 the full name, 6 the PostScript name.
             return AppFont(
-                path: String(path),
+                path: path,
                 names: Set([4, 6].compactMap(name)),
                 families: Set([1, 16].compactMap(name)),
                 cssWeight: CGFloat(hb_style_get_value(font, HB_STYLE_TAG_WEIGHT))
@@ -157,7 +159,9 @@ package final class PlatformFontFace: @unchecked Sendable {
 
     /// The file of the app's font of this name: a font's own name, else the family's font nearest in weight.
     package static func appFont(named name: String, weight: CGFloat) -> String? {
-        if let font = appFonts.first(where: { $0.names.contains(name) }) { return font.path }
+        let name = NamedSystemFont.drawn(name).family
+        // A regular font's full name is its family's: that is the family, any weight of it.
+        if let font = appFonts.first(where: { $0.names.contains(name) && !$0.families.contains(name) }) { return font.path }
         let css = cssWeight(weight)
         return appFonts.filter { $0.families.contains(name) }.min { abs($0.cssWeight - css) < abs($1.cssWeight - css) }?.path
     }

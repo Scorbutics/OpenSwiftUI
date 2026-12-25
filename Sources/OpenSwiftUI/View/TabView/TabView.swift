@@ -182,25 +182,7 @@ private struct TabViewLayout: View {
         let barHeight = isPaged || isBarHidden ? home : TabBar.height + home
         ZStack(alignment: .bottom) {
             ForEach(visited.union(shown).filter(subviews.indices.contains).sorted(), id: \.self) { index in
-                subviews[index]
-                    .onPreferenceChange(ContentUnderBottomBarKey.self) { isCovered in
-                        if isCovered { covered.insert(index) } else { covered.remove(index) }
-                    }
-                    .transformPreference(ContentUnderBottomBarKey.self) { $0 = false }
-                    .onPreferenceChange(TabBarAppearanceKey.self) { visibilities[index] = $0[.tabBar]?.visibility }
-                    .transformPreference(TabBarAppearanceKey.self) { $0 = [:] }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // The keyboard goes over the bar, and the content keeps clear of it.
-                    .modifier(KeyboardOverBars(bottom: barHeight, below: window.size.height - frame.maxY))
-                    .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
-                    .accessibilityElement(children: .contain)
-                    .modifier(TabPlace(
-                        isSelected: index == selected,
-                        // Pages are side by side.
-                        page: isPaged ? CGFloat(index - selected) * frame.width + swipe : nil
-                    ))
-                    .allowsHitTesting(index == selected)
-                    .accessibilityHidden(index != selected)
+                tab(index, top: top, barHeight: barHeight, below: window.size.height - frame.maxY)
             }
             if isPaged {
                 PageIndex(count: subviews.count, selected: selected) { turn(to: $0) }
@@ -211,22 +193,48 @@ private struct TabViewLayout: View {
                 if covered.contains(selected) {
                     BarBackground(edge: .top).frame(height: barHeight)
                 }
-                TabBar(
-                    items: subviews.map { TabBarItem.Content(values: $0.containerValues) }.filter { !$0.values.isHidden },
-                    selected: selected,
-                    select: { shown in
-                        visited.insert(selected)
-                        // The bar leaves the hidden tabs out: the index is among those it shows.
-                        select(subviews.indices.filter { !subviews[$0].containerValues.tabItem.isHidden }[shown])
-                    }
-                )
-                .padding(.bottom, home)
-                .accessibilityElement(children: .contain)
+                bar
+                    .padding(.bottom, home)
+                    .accessibilityElement(children: .contain)
             }
         }
         .frame(width: frame.width, height: frame.height)
         .modifier(TabPaging(gesture: isPaged ? paging : nil))
         .onChange(of: selected) { old, _ in if isPaged { visited.insert(old) } }
+    }
+
+    private func tab(_ index: Int, top: CGFloat, barHeight: CGFloat, below: CGFloat) -> some View {
+        subviews[index]
+            .onPreferenceChange(ContentUnderBottomBarKey.self) { isCovered in
+                if isCovered { covered.insert(index) } else { covered.remove(index) }
+            }
+            .transformPreference(ContentUnderBottomBarKey.self) { $0 = false }
+            .onPreferenceChange(TabBarAppearanceKey.self) { visibilities[index] = $0[.tabBar]?.visibility }
+            .transformPreference(TabBarAppearanceKey.self) { $0 = [:] }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The keyboard goes over the bar, and the content keeps clear of it.
+            .modifier(KeyboardOverBars(bottom: barHeight, below: below))
+            .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
+            .accessibilityElement(children: .contain)
+            .modifier(TabPlace(
+                isSelected: index == selected,
+                // Pages are side by side.
+                page: isPaged ? CGFloat(index - selected) * frame.width + swipe : nil
+            ))
+            .allowsHitTesting(index == selected)
+            .accessibilityHidden(index != selected)
+    }
+
+    private var bar: some View {
+        TabBar(
+            items: subviews.map { TabBarItem.Content(values: $0.containerValues) }.filter { !$0.values.isHidden },
+            selected: selected,
+            select: { shown in
+                visited.insert(selected)
+                // The bar leaves the hidden tabs out: the index is among those it shows.
+                select(subviews.indices.filter { !subviews[$0].containerValues.tabItem.isHidden }[shown])
+            }
+        )
     }
 
     /// The tab selected, and the page a finger is bringing in beside it.
@@ -384,6 +392,9 @@ private struct TabBarItem: View {
     var isSelected: Bool
     var select: @MainActor () -> Void
 
+    @Environment(\.tintColor)
+    private var tint
+
     static let cellHeight: CGFloat = 48
     static let iconTop: CGFloat = 2 + 2 / 3
     static let iconHeight: CGFloat = 28 + 1 / 3
@@ -399,7 +410,7 @@ private struct TabBarItem: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.cellHeight)
-        .foregroundStyle(isSelected ? Color.accentColor : Color(red: 0.6, green: 0.6, blue: 0.6))
+        .foregroundStyle(isSelected ? tint ?? .accentColor : Color(red: 0.6, green: 0.6, blue: 0.6))
         .contentShape(Rectangle())
         .onTapGesture { select() }
         .disabled(values.isDisabled)

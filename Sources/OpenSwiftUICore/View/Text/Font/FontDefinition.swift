@@ -162,6 +162,9 @@ extension FontDefinition {
         if PlatformFontFace.appFont(named: name, weight: 0) != nil {
             return CTFontDescriptor(pointSize: newSize, familyName: name)
         }
+        if let own = NamedSystemFont(name) {
+            return CTFontDescriptor(pointSize: newSize, weight: own.weight, design: own.design, italic: own.isItalic, familyName: own.family)
+        }
         return DefaultFontDefinition.resolveSystemFont(size: newSize, design: nil, weight: nil, in: context)
         #endif
     }

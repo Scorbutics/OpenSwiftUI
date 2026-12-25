@@ -36,7 +36,9 @@ public struct LazyVStack<Content>: View where Content: View {
     }
 
     public var body: some View {
-        VStack(alignment: alignment, spacing: spacing ?? 0) {
+        // With no spacing given, what its views prefer, as in a VStack (the oracle, motu's recording of EasyCrypto, run
+        // 51589440962: padded cells 8 apart; two texts, none).
+        VStack(alignment: alignment, spacing: spacing) {
             content
         }
         // The oracle's lazy stack is a point taller than its rows: they begin a third of a point
@@ -81,6 +83,9 @@ public struct LazyHStack<Content>: View where Content: View {
         HStack(alignment: alignment, spacing: spacing) {
             content
         }
+        // As tall as it is offered, as LazyVStack is as wide (the oracle, motu's recording of TrelloClone, run
+        // 51589440962: a board of three lists fills its screen, the lists at its top).
+        .frame(maxHeight: .infinity, alignment: Alignment(horizontal: .center, vertical: alignment))
     }
 }
 

@@ -108,6 +108,10 @@ extension Group {
     public static func _make(content: Content) -> Group<Content> {
         self.init(_content: content)
     }
+
+    /// The content, for a module whose builder it comes from (MapKit's).
+    @_spi(Headless)
+    public var groupedContent: Content { content }
 }
 
 @available(OpenSwiftUI_v1_0, *)

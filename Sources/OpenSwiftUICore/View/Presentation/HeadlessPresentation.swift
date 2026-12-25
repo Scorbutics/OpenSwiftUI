@@ -76,6 +76,7 @@ package struct PresentedLayer: Identifiable, Equatable {
     /// How far under the window's top safe area a page sheet's top rests (SheetMotionProbe, capture
     /// 50736231446: at 72 under a 62-point safe area).
     package static let sheetTopGap: CGFloat = 10
+    package static let sheetCornerRadius: CGFloat = 10
 
     package static let alertAnimation = Animation.spring(response: 2 * .pi / (522.35).squareRoot(), dampingFraction: 1)
 
@@ -109,6 +110,23 @@ package struct PresentedLayer: Identifiable, Equatable {
 }
 
 /// What the views under the root present, in the order they are in the hierarchy.
+/// A sheet that is not full height: what is under it stays where it is, dimmed or not.
+package struct LowSheet: Equatable {
+    package var height: CGFloat
+    package var isDimming: Bool
+
+    package init(height: CGFloat, isDimming: Bool) {
+        self.height = height
+        self.isDimming = isDimming
+    }
+}
+
+package struct LowSheetKey: PreferenceKey {
+    package static var defaultValue: LowSheet? { nil }
+
+    package static func reduce(value: inout LowSheet?, nextValue: () -> LowSheet?) { value = value ?? nextValue() }
+}
+
 package struct PresentedLayersKey: PreferenceKey {
     package static var defaultValue: [PresentedLayer] { [] }
 
@@ -149,6 +167,9 @@ package struct HeadlessPresentationRoot: View {
     @State
     private var presenterFrame: CGRect = .zero
 
+    @State
+    private var lowSheets: [Int: LowSheet] = [:]
+
     package init(content: AnyView, window: CGSize, topInset: CGFloat, bottomInset: CGFloat = 0) {
         self.content = content
         self.window = window
@@ -157,7 +178,9 @@ package struct HeadlessPresentationRoot: View {
     }
 
     package var body: some View {
-        let isReceded = layers.contains { $0.kind == .sheet }
+        let isReceded = layers.contains { $0.kind == .sheet && lowSheets[$0.id] == nil }
+        let isDimmed = isReceded || layers.contains { $0.kind == .sheet && lowSheets[$0.id]?.isDimming == true }
+        let isTintDimmed = isDimmed || layers.contains { [.alert, .actionSheet, .formSheet].contains($0.kind) }
         let keyboard = layers.last { $0.kind == .keyboard }
         // What is over the app, where the field is: only that moves for the keyboard (the oracle, motu's
         // recording of github-contributions, run 51463261083: an alert's field; the page under it stays).
@@ -181,6 +204,7 @@ package struct HeadlessPresentationRoot: View {
             // Receded, its corners are rounded to 10 points (the oracle's presenter layer: corner 10),
             // and it is dimmed by black at 12 % (the dimming view over it: rgba(0, 0, 0, 0.12)).
             avoidingKeyboard(content, isOver: top == nil)
+                .environment(\.isTintDimmed, isTintDimmed)
                 .overlay {
                     if isReceded {
                         PresenterPage(window: window, origin: presenterFrame.origin, isAround: true)
@@ -197,7 +221,7 @@ package struct HeadlessPresentationRoot: View {
                 .background(GeometryReader { proxy in
                     Color.clear.preference(key: PresenterFrameKey.self, value: proxy.frame(in: .global))
                 })
-            if isReceded {
+            if isDimmed {
                 Color.black.opacity(0.12)
                     .ignoresSafeArea()
                     .transition(.opacity)
@@ -210,6 +234,8 @@ package struct HeadlessPresentationRoot: View {
             }
             ForEach(layers.filter { $0.kind != .actionSheet && $0.kind != .keyboard }) { layer in
                 avoidingKeyboard(layer.view, isOver: top == layer.id)
+                    .onPreferenceChange(LowSheetKey.self) { low in withAnimation(PresentedLayer.sheetAnimation) { lowSheets[layer.id] = low } }
+                    .transformPreference(LowSheetKey.self) { $0 = nil }
                     .transition(transition(layer))
                     .zIndex(1)
             }
@@ -279,7 +305,7 @@ package struct HeadlessPresentationRoot: View {
         switch layer.kind {
         case .sheet:
             // Down by the sheet's own height: its top from the window's bottom edge.
-            let height = window.height - (topInset + PresentedLayer.sheetTopGap)
+            let height = lowSheets[layer.id].map { $0.height + bottomInset } ?? window.height - (topInset + PresentedLayer.sheetTopGap)
             return .modifier(active: SheetSlide(offset: height), identity: SheetSlide(offset: 0))
         case .formSheet:
             // Its top from the window's bottom edge (the oracle: from 925 below where it rests, at 285

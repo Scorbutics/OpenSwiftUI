@@ -1,0 +1,153 @@
+//
+//  SheetSettings.swift
+//  OpenSwiftUI
+//
+//  What a sheet's content says of its sheet, and an iPhone's sheet that is not full height. The numbers are the oracle's
+//  (motu's recordings of its own apps on an iPhone 16 Pro, 874 points tall with 62 and 34 of safe area: Questions, run
+//  51548095438, a half sheet; Groups, run 51686305829, `height(220)` and `fraction(0.3)`).
+
+import Foundation
+import OpenSwiftUICore
+
+struct SheetSettings: Equatable {
+    var detents: Set<PresentationDetent> = []
+    var selection: Binding<PresentationDetent>?
+    var dragIndicator: Visibility?
+    var interaction: PresentationBackgroundInteraction?
+    var background: AnyView?
+    var cornerRadius: CGFloat?
+
+    /// What it is set to: a background's own changes and another binding are not told apart.
+    static func == (a: SheetSettings, b: SheetSettings) -> Bool {
+        a.detents == b.detents && a.dragIndicator == b.dragIndicator && a.interaction?.kind == b.interaction?.kind
+            && a.cornerRadius == b.cornerRadius && (a.background == nil) == (b.background == nil) && (a.selection == nil) == (b.selection == nil)
+    }
+}
+
+struct SheetSettingsKey: PreferenceKey {
+    static var defaultValue: SheetSettings? { nil }
+
+    static func reduce(value: inout SheetSettings?, nextValue: () -> SheetSettings?) { value = value ?? nextValue() }
+}
+
+/// One thing the content says; what is around it says it again over it.
+struct SheetSetting: ViewModifier {
+    var set: (inout SheetSettings) -> Void
+
+    func body(content: Content) -> some View {
+        content.transformPreference(SheetSettingsKey.self) { [set] in
+            var settings = $0 ?? SheetSettings()
+            set(&settings)
+            $0 = settings
+        }
+    }
+}
+
+extension PresentationDetent {
+    /// How much of the window a sheet takes above the bottom safe area, `full` being the most it can: a half sheet 430 of
+    /// 768 points, a fraction that part of the 768 (`fraction(0.3)`: 230.33), a height itself.
+    func height(of full: CGFloat) -> CGFloat {
+        switch storage {
+        case .large: full
+        case .medium: (full * 0.56).rounded()
+        case let .fraction(part): min(full * part, full)
+        case let .height(height): min(height, full)
+        }
+    }
+}
+
+/// An iPhone's sheet.
+struct PageSheet<Content: View>: View {
+    var content: Content
+    var dismiss: DismissAction
+
+    @State private var settings: SheetSettings?
+    /// The detent a finger left the sheet at, without a selection to keep it.
+    @State private var chosen: PresentationDetent?
+    @State private var isDismissDisabled = false
+    @State private var room = Room()
+
+    /// The window without a keyboard over it.
+    private final class Room { var height: CGFloat = 0 }
+
+    var body: some View {
+        GeometryReader { window in
+            let _ = room.height = max(room.height, window.size.height)
+            let full = room.height - PresentedLayer.sheetTopGap
+            let detents = (settings?.detents ?? []).sorted { $0.height(of: full) < $1.height(of: full) }
+            let wanted = settings?.selection?.wrappedValue ?? chosen
+            let detent = detents.first { $0 == wanted } ?? detents.first ?? .large
+            let isLow = detent != .large, height = min(detent.height(of: full), window.size.height - PresentedLayer.sheetTopGap)
+            let isUsable = isLow && isUsable(at: detent, full: full)
+            let radius = settings?.cornerRadius ?? PresentedLayer.sheetCornerRadius
+            ZStack(alignment: .bottom) {
+                if !isUsable {
+                    // The whole window is the sheet's: a touch over the receded presenter reaches nothing, and one over
+                    // the page a low sheet dims takes the sheet away.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { if isLow, !isDismissDisabled { dismiss() } }
+                        .accessibilityHidden(true)
+                        .ignoresSafeArea()
+                }
+                ZStack(alignment: .top) {
+                    background(radius)
+                        .ignoresSafeArea(edges: .bottom)
+                    content
+                        .presented(dismiss)
+                        .environment(\.isInPageSheet, true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if settings?.dragIndicator == .visible || (detents.count > 1 && settings?.dragIndicator != .hidden) {
+                        Capsule()
+                            .fill(Color(red: 196.0 / 255, green: 196.0 / 255, blue: 198.0 / 255))
+                            .frame(width: 36, height: 5)
+                            .padding(.top, 5)
+                            .accessibilityLabel(Text(verbatim: "Sheet Grabber"))
+                            .accessibilityAddTraits(.isButton)
+                    }
+                }
+                .clipShape(SheetTopCorners(radius: radius))
+                .frame(height: height)
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(isUsable ? [] : .isModal)
+                .gesture(DragGesture().onEnded { drag in
+                    moved(by: drag.translation.height, from: detent, among: detents, full: full)
+                })
+                .preference(key: LowSheetKey.self, value: isLow ? LowSheet(height: height, isDimming: !isUsable) : nil)
+            }
+            .frame(width: window.size.width, height: window.size.height, alignment: .bottom)
+        }
+        .onPreferenceChange(SheetSettingsKey.self) { settings = $0 }
+        .onPreferenceChange(InteractiveDismissDisabledKey.self) { isDismissDisabled = $0 }
+    }
+
+    /// Whether what is behind the sheet can be used, and is not dimmed.
+    private func isUsable(at detent: PresentationDetent, full: CGFloat) -> Bool {
+        guard case let .enabled(limit)? = settings?.interaction?.kind else { return false }
+        return limit.map { detent.height(of: full) <= $0.height(of: full) } ?? true
+    }
+
+    /// A finger lifted after dragging the sheet: to the next height that way, or away, further than half of the way.
+    private func moved(by distance: CGFloat, from detent: PresentationDetent, among detents: [PresentationDetent], full: CGFloat) {
+        let here = detents.firstIndex(of: detent) ?? 0
+        let next = distance > 0 ? here - 1 : here + 1
+        guard detents.indices.contains(next) else {
+            if distance > min(300, detent.height(of: full) / 2), !isDismissDisabled { dismiss() }
+            return
+        }
+        guard abs(distance) > abs(detents[next].height(of: full) - detent.height(of: full)) / 2 else { return }
+        withAnimation(PresentedLayer.sheetAnimation) {
+            chosen = detents[next]
+            settings?.selection?.wrappedValue = detents[next]
+        }
+    }
+
+    @ViewBuilder
+    private func background(_ radius: CGFloat) -> some View {
+        if let background = settings?.background {
+            background.clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius))
+        } else {
+            UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius).fill(.background)
+        }
+    }
+}

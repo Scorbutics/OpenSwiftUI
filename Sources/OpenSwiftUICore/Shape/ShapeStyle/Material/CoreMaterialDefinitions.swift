@@ -182,6 +182,38 @@ private struct CoreMaterialCache {
         }
     }
 
+    #if !canImport(Darwin)
+    /// How a material shows what is under it: what black, middle grey and white become under it (of 255), and how much
+    /// of a colour is left. Measured on iOS 18.5 (motu's recording of its Glass app, run 51697257631: every material in
+    /// both schemes over six flat colours, within 5 levels, the dark bar 9; over stripes, bars' own blur of 24 points
+    /// that sees only what is under the view).
+    private static func look(_ id: Material.ID, isDark: Bool) -> (black: Float, grey: Float, white: Float, color: Double)? {
+        switch id {
+        case .ultraThin: isDark ? (31, 100, 177, 0.55) : (88, 170, 245, 0.55)
+        case .thin: isDark ? (31, 76, 125, 0.54) : (141, 201, 244, 0.55)
+        case .regular: isDark ? (31, 64, 83, 0.38) : (197, 224, 244, 0.36)
+        case .thick: isDark ? (31, 42, 37, 0.18) : (232, 241, 244, 0.13)
+        case .ultraThick: isDark ? (32, 42, 37, 0.18) : (233, 242, 246, 0.16)
+        case .systemBars: isDark ? (18, 74, 87, 0.5) : (178, 239, 247, 0.27)
+        default: nil
+        }
+    }
+
+    func load(material: Material.ResolvedMaterial) -> [AnyMaterialLayer] {
+        guard let look = Self.look(material.id, isDark: material.colorScheme == .dark) else { return [] }
+        // The parabola through the three, as a cubic Bézier's values.
+        let bend = 2 * (look.black + look.white - 2 * look.grey), slope = look.white - look.black - bend
+        let curve = GraphicsFilter.Curve((
+            look.black / 255, (look.black + slope / 3) / 255,
+            (look.black + 2 * slope / 3 + bend / 3) / 255, look.white / 255
+        ))
+        return [AnyMaterialLayer(content: .backdrop(BackdropEffect(color: .clear, filters: [
+            .luminanceCurve(.init(curve: curve, amount: 1)),
+            .saturation(look.color),
+            .blur(BlurStyle(radius: 24, isOpaque: true)),
+        ])))]
+    }
+    #else
     func load(material: Material.ResolvedMaterial) -> [AnyMaterialLayer] {
         let description = material.coreMaterialDescription
         guard let definitions = description["filters"] as? [[String: Any]] else {
@@ -300,6 +332,7 @@ private struct CoreMaterialCache {
         #endif
         return [layer]
     }
+    #endif
 
     private static func parseCurve(_ value: Any?) -> GraphicsFilter.Curve {
         guard let values = value as? [Double] else {

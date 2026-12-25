@@ -530,6 +530,8 @@ struct ListSectionHeader: View {
             }
             .font(style.isPlain ? Self.plainFont : .footnote.inLabel)
             .textCase(style.isPlain ? nil : .uppercase)
+            // A label in it is as anywhere, not as in a row.
+            .environment(\.isInListRow, false)
             // The label's default only: a button in a header keeps its tint.
             .defaultForegroundStyle(HierarchicalShapeStyle.secondary)
             // One element, the whole cell (the oracle: the heading's frame is the header's cell).
@@ -618,6 +620,7 @@ struct ListRow: View {
                 }
                 if isEditing, isDeleting { deleteButton }
             }
+            .modifier(RowInsertion(action: subview[OnInsertTraitKey.self], offset: subview.base.traits[DynamicViewContentOffsetTraitKey.self]))
             .contentShape(Rectangle())
             .gesture(TapGesture().onEnded { link.follow?() }, including: link.follow == nil || isEditing ? .subviews : .all)
             .onPreferenceChange(ListRowLinkKey.self) { link = $0 }

@@ -4,7 +4,7 @@
 //
 //  Status: WIP. A presented sheet is drawn over the window as an iPhone's page sheet, or in a regular
 //  width as an iPad's form sheet, and slides in and out as the oracle's does (PresentationLayers.swift);
-//  detents are not applied.
+//  the content's detents say how tall it is (`SheetSettings`).
 
 public import Foundation
 public import OpenSwiftUICore
@@ -73,7 +73,7 @@ public struct PresentationDetent: Hashable, Sendable {
 extension View {
     /// Sets the available detents for the enclosing sheet.
     nonisolated public func presentationDetents(_ detents: Set<PresentationDetent>) -> some View {
-        self
+        modifier(SheetSetting { $0.detents = detents })
     }
 
     /// Sets the available detents for the enclosing sheet, giving you programmatic control of the
@@ -82,6 +82,6 @@ extension View {
         _ detents: Set<PresentationDetent>,
         selection: Binding<PresentationDetent>
     ) -> some View {
-        self
+        modifier(SheetSetting { $0.detents = detents; $0.selection = selection })
     }
 }

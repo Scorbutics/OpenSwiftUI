@@ -48,6 +48,9 @@ public struct TextField<Label>: View where Label: View {
     @Environment(\.submitActions) private var submitActions
     /// What is typed of a formatted value, which is the value's once the editing ends.
     @State private var draft: String?
+    /// How often it was typed into: it shows what its binding says after that, though nothing else tells of the change (a
+    /// text kept in the user defaults, or in an object nobody observes).
+    @State private var edits = 0
     #endif
 
     init(text: String, prompt: Text?, title: Text?, label: Label) {
@@ -130,9 +133,18 @@ public struct TextField<Label>: View where Label: View {
         .accessibilityElement(children: .ignore)
         // As the oracle reads one: its text; empty, its prompt, else its title.
         .accessibilityLabel(shown.isEmpty ? prompt ?? title ?? Text(verbatim: "") : Text(verbatim: shown))
-        .headlessTextInput(submits: axis == .vertical ? nil : .text) { [text, typed] in
+        .headlessTextInput(submits: axis == .vertical ? nil : .text, takeTyped)
+    }
+
+    private var takeTyped: (String) -> Void {
+        #if canImport(Darwin)
+        { [text, typed] in if let typed { typed($0) } else { text.wrappedValue = $0 } }
+        #else
+        { [text, typed, edits = $edits] in
             if let typed { typed($0) } else { text.wrappedValue = $0 }
+            edits.wrappedValue &+= 1
         }
+        #endif
     }
 
     #if !canImport(Darwin)
@@ -140,8 +152,10 @@ public struct TextField<Label>: View where Label: View {
 
     /// The text the keyboard changes: the binding's, or a formatted value's until it is parsed.
     private var edited: Binding<String> {
-        guard typed != nil, editingChanged == nil else { return text }
-        let text = text, draft = $draft
+        let text = text, draft = $draft, edits = $edits
+        guard typed != nil, editingChanged == nil else {
+            return Binding(get: { text.wrappedValue }, set: { text.wrappedValue = $0; edits.wrappedValue &+= 1 })
+        }
         return Binding(get: { draft.wrappedValue ?? text.wrappedValue }, set: { draft.wrappedValue = $0 })
     }
     #endif
@@ -150,6 +164,7 @@ public struct TextField<Label>: View where Label: View {
         #if canImport(Darwin)
         let said = text.wrappedValue
         #else
+        _ = edits
         let said = draft ?? text.wrappedValue
         #endif
         return isSecure ? String(repeating: "\u{2022}", count: said.count) : said

@@ -48,7 +48,11 @@ public struct DefaultLabelStyle: LabelStyle {
             .labelStyle(MultimodalListGridLabelStyle(), in: .multimodalListGrid)
             .labelStyle(MultimodalListStackLabelStyle(), in: .multimodalListStack)
             .labelStyle(WrappingLabelStyle(), idiom: .clarityUI)
+            #if canImport(Darwin)
             .labelStyle(FallbackLabelStyle())
+            #else
+            .labelStyle(HeadlessLabelStyle())
+            #endif
     }
 }
 

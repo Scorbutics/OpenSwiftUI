@@ -575,12 +575,12 @@ extension View {
 
     /// Sets the visibility of the drag indicator on top of a sheet.
     nonisolated public func presentationDragIndicator(_ visibility: Visibility) -> some View {
-        self
+        modifier(SheetSetting { $0.dragIndicator = visibility })
     }
 
     /// Sets the presentation background of the enclosing sheet using a shape style.
     nonisolated public func presentationBackground<S>(_ style: S) -> some View where S: ShapeStyle {
-        self
+        modifier(SheetSetting { $0.background = AnyView(Rectangle().fill(style)) })
     }
 
     /// Sets the presentation background of the enclosing sheet to a custom view.
@@ -588,12 +588,12 @@ extension View {
         alignment: Alignment = .center,
         @ViewBuilder content: () -> V
     ) -> some View where V: View {
-        self
+        modifier(SheetSetting { [content = content()] in $0.background = AnyView(Color.clear.background(alignment: alignment) { content }) })
     }
 
     /// Requests a specific presentation corner radius, when supported.
     nonisolated public func presentationCornerRadius(_ cornerRadius: CGFloat?) -> some View {
-        self
+        modifier(SheetSetting { $0.cornerRadius = cornerRadius })
     }
 
     /// Specifies how to adapt a presentation to compact size classes.

@@ -102,6 +102,18 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
     public struct Backdrop: Codable, Equatable, Sendable {
         public var blur: CGFloat
         public var saturation: CGFloat
+        /// What each brightness becomes before that (0 to 1): a cubic Bézier's four values, evenly apart. As it is without.
+        public var curve: [CGFloat]?
+    }
+
+    /// A `blur` an item is drawn under: the items with the same one are drawn together, in the clips inside the
+    /// blur, then blurred, in the clips around it.
+    public struct Blur: Codable, Equatable, Sendable {
+        /// Which blur of the drawing it is.
+        public var id: Int
+        public var radius: CGFloat
+        /// How many of the item's clips, the first ones, are around the blur.
+        public var around: Int
     }
 
     public struct Item: Codable, Equatable, Sendable {
@@ -152,6 +164,8 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         /// Set on a text or an image that is turned, scaled (a text) or mirrored: how it is placed, its
         /// ``frame`` being only the rectangle around it.
         public var placement: Placement?
+        /// The outermost blur the item is under.
+        public var blur: Blur?
     }
 
     /// A text or an image drawn in a box of `size` at the origin, taken to the snapshot by `matrix`
@@ -190,6 +204,7 @@ private struct HeadlessSnapshotVisitor {
     var items: [_HeadlessSnapshot.Item] = []
     /// The clips around what is being visited.
     var clips: [_HeadlessSnapshot.Clip] = []
+    var blurs = 0
     /// When culling, the part of the root that can show (root coordinates): the view's bounds, within
     /// the scroll views around what is being visited, grown by the reach of the shadows around it. What
     /// lies wholly outside is left out. Nil: nothing is culled.
@@ -251,6 +266,16 @@ private struct HeadlessSnapshotVisitor {
                 }
                 if style.kind.contains(.only) { items.removeSubrange(start...) }
                 items.insert(contentsOf: shadows, at: start)
+            case let .filter(.blur(style)) where style.radius > 0:
+                let start = items.count
+                let around = clips.count
+                blurs += 1
+                let blur = _HeadlessSnapshot.Blur(id: blurs, radius: style.radius, around: around)
+                let saved = visible
+                if let shown = visible { visible = shown.insetBy(dx: -3 * style.radius, dy: -3 * style.radius) }
+                append(list: list, transform: inner, opacity: opacity)
+                visible = saved
+                for index in items.indices[start...] { items[index].blur = blur }
             case let .filter(.colorMultiply(color)):
                 // What the list draws, each colour multiplied by `color` in linear light.
                 let start = items.count
@@ -355,6 +380,9 @@ private struct HeadlessSnapshotVisitor {
                 switch filter {
                 case let .blur(style): backdrop.blur = style.radius
                 case let .saturation(amount): backdrop.saturation = CGFloat(amount)
+                case let .luminanceCurve(luminance):
+                    let v = luminance.curve.values
+                    backdrop.curve = [v.0, v.1, v.2, v.3].map(CGFloat.init)
                 default: break
                 }
             }

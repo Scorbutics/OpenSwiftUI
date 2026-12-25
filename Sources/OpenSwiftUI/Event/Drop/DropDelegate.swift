@@ -3,8 +3,7 @@
 //  OpenSwiftUI
 //
 //  Audited for 6.5.4
-//  Status: API only. No platform here starts a drop session, so a drop
-//  destination changes nothing that is drawn or laid out.
+//  Status: drags inside the app (DragSession.swift).
 
 public import Foundation
 #if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
@@ -23,14 +22,27 @@ public struct DropInfo {
 
     private var _location: CGPoint
 
+    private var items: [DragItem]
+
     package init(location: CGPoint) {
+        self.init(location: location, items: [])
+    }
+
+    init(location: CGPoint, items: [DragItem]) {
         _location = location
+        self.items = items
+    }
+
+    /// What is dragged of these types.
+    @_spi(Headless)
+    public func items(of types: [String]) -> [DragItem] {
+        items.filter { !Set($0.types).isDisjoint(with: types) }
     }
 
     /// Indicates whether at least one item conforms to at least one of the
     /// specified uniform type identifiers.
     @available(*, deprecated, message: "Provide `UTType`s as the `types` instead.")
-    public func hasItemsConforming(to types: [String]) -> Bool { false }
+    public func hasItemsConforming(to types: [String]) -> Bool { !items(of: types).isEmpty }
 
     #if (canImport(UniformTypeIdentifiers) && canImport(Darwin))
     public func hasItemsConforming(to contentTypes: [UTType]) -> Bool { false }
@@ -111,7 +123,7 @@ extension View {
     /// behavior controlled by the delegate you provide.
     @available(*, deprecated, message: "Provide `UTType`s as the `supportedContentTypes` instead.")
     nonisolated public func onDrop(of supportedTypes: [String], delegate: any DropDelegate) -> some View {
-        self
+        dropDestination(types: supportedTypes, delegate: delegate)
     }
 
     #if (canImport(UniformTypeIdentifiers) && canImport(Darwin))

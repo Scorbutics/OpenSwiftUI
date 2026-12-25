@@ -94,11 +94,14 @@ public class CTFont: CFCompatObject {
     /// The platform's system font's own metrics, where a table gives them (``SystemFontMetrics``).
     private var system: SystemFontMetrics? { descriptor.familyName == nil ? SystemFontMetrics.current : nil }
 
+    /// The lines of a font another stands in for.
+    private var lines: (ascent: CGFloat, descent: CGFloat)? { descriptor.familyName.flatMap { NamedSystemFont.drawn($0).lines } }
+
     /// Distance from the baseline to the top of the line, in points.
-    package var ascent: CGFloat { (system?.ascent ?? face?.ascender ?? 0.8) * pointSize }
+    package var ascent: CGFloat { (system?.ascent ?? lines?.ascent ?? face?.ascender ?? 0.8) * pointSize }
 
     /// Distance from the baseline to the bottom of the line, in points (positive).
-    package var descent: CGFloat { (system?.descent ?? face?.descender ?? 0.2) * pointSize }
+    package var descent: CGFloat { (system?.descent ?? lines?.descent ?? face?.descender ?? 0.2) * pointSize }
 
     /// The line gap the font declares, in points: no line has it.
     package var leading: CGFloat { system != nil ? 0 : (face?.lineGap ?? 0) * pointSize }
