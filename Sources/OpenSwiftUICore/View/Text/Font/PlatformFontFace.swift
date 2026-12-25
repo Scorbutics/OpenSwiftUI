@@ -17,7 +17,8 @@ import CHarfBuzz
 /// `wght` axis; a static font is used at the weight it has.
 ///
 /// The fonts an app brings (iOS: `UIAppFonts` in its Info.plist) are the files `OPENSWIFTUI_FONTS`
-/// lists, separated by colons, found by the names inside them. A character a font has no glyph for is
+/// lists, separated by colons, found by the names inside them; a file added to the list as the app runs
+/// (Core Text's `CTFontManagerRegisterFontsForURL`) is found from then on. A character a font has no glyph for is
 /// taken from the first of ``PlatformFontFace/fallbackPaths`` that has one, as CoreText cascades to
 /// Apple's emoji and CJK fonts; those are not open, so the fallbacks are the open ones Linux installs.
 package final class PlatformFontFace: @unchecked Sendable {
@@ -130,8 +131,21 @@ package final class PlatformFontFace: @unchecked Sendable {
         var cssWeight: CGFloat
     }
 
-    private static let appFonts: [AppFont] = {
-        let listed = ProcessInfo.processInfo.environment["OPENSWIFTUI_FONTS"] ?? ""
+    /// The app's fonts as last listed: read again when the list changes, as an app may register one as it runs.
+    nonisolated(unsafe) private static var listedFonts: (list: String, fonts: [AppFont])?
+    private static let listLock = NSLock()
+
+    private static var appFonts: [AppFont] {
+        let listed = getenv("OPENSWIFTUI_FONTS").map { String(cString: $0) } ?? ""
+        return listLock.withLock {
+            if let listedFonts, listedFonts.list == listed { return listedFonts.fonts }
+            let fonts = fonts(listed: listed)
+            listedFonts = (listed, fonts)
+            return fonts
+        }
+    }
+
+    private static func fonts(listed: String) -> [AppFont] {
         let brought = listed.split(separator: ":").map(String.init)
         let open = NamedSystemFont.files.filter { FileManager.default.fileExists(atPath: $0) }
         return (brought + open).compactMap { path in
@@ -155,7 +169,7 @@ package final class PlatformFontFace: @unchecked Sendable {
                 cssWeight: CGFloat(hb_style_get_value(font, HB_STYLE_TAG_WEIGHT))
             )
         }
-    }()
+    }
 
     /// The file of the app's font of this name: a font's own name, else the family's font nearest in weight.
     package static func appFont(named name: String, weight: CGFloat) -> String? {

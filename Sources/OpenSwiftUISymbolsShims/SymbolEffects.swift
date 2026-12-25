@@ -178,6 +178,8 @@ public struct RotateSymbolEffect: DiscreteSymbolEffect, IndefiniteSymbolEffect, 
     var variant = _SymbolEffectVariant()
     public var byLayer: RotateSymbolEffect { var e = self; e.variant.byLayer = true; return e }
     public var wholeSymbol: RotateSymbolEffect { var e = self; e.variant.byLayer = false; return e }
+    public var clockwise: RotateSymbolEffect { var e = self; e.variant.direction = 1; return e }
+    public var counterClockwise: RotateSymbolEffect { var e = self; e.variant.direction = -1; return e }
 }
 
 extension SymbolEffect where Self == RotateSymbolEffect {

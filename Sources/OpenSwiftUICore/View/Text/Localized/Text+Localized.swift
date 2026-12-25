@@ -819,6 +819,15 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation {
             appendInterpolation(subject as! NSObject, formatter: formatter)
         }
 
+        #if !canImport(Darwin)
+        // Linux's Foundation does not declare its Date a ReferenceConvertible.
+        @_semantics("openswiftui.localized.appendInterpolation_@_specifier")
+        @_semantics("swiftui.localized.appendInterpolation_@_specifier")
+        public mutating func appendInterpolation(_ subject: Date, formatter: Formatter? = nil) {
+            appendInterpolation(subject as NSDate, formatter: formatter)
+        }
+        #endif
+
         /// Appends an optionally-formatted instance of an Objective-C subclass
         /// to a string interpolation.
         ///

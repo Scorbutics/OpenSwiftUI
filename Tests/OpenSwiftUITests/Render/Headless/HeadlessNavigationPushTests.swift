@@ -69,6 +69,25 @@ private struct FromTheBar: View {
     }
 }
 
+/// Links told apart by their tags, one selection for all of them, each spelled another way.
+private struct Tagged: View {
+    @State private var chosen: Int?
+    @State private var shows = false
+
+    var body: some View {
+        NavigationView {
+            VStack {
+                Text(chosen.map { "Chosen \($0)" } ?? "None")
+                NavigationLink("One", tag: 1, selection: $chosen) { Text("First") }
+                NavigationLink("Two", destination: Text("Second"), tag: 2, selection: $chosen)
+                NavigationLink(tag: 3, selection: $chosen, destination: { Text("Third") }, label: { Text("Three") })
+                NavigationLink("Four", isActive: $shows) { Text("Fourth") }
+            }
+            .navigationBarHidden(true)
+        }
+    }
+}
+
 /// Tabs chosen from code: only the tab view reads the selection, through an optional binding.
 private struct Tabs: View {
     @State private var tab = 0
@@ -119,6 +138,17 @@ struct HeadlessNavigationPushTests {
         let shown = labels(r)
         #expect(shown.contains("Details"))
         #expect(!shown.contains("Open"))
+    }
+
+    @Test(arguments: [("One", "First"), ("Two", "Second"), ("Three", "Third"), ("Four", "Fourth")])
+    func aLinkWithATagPushesItsOwnDestinationAndIsUnchosenWhenPopped(link: String, pushed: String) {
+        let r = renderer(Tagged())
+        press(link, in: r)
+        #expect(labels(r).contains(pushed))
+        #expect(_HeadlessNavigation.back())
+        _ = r.renderFrame(after: 0.5)
+        #expect(labels(r).contains("None"))
+        #expect(!labels(r).contains(pushed))
     }
 
     @Test

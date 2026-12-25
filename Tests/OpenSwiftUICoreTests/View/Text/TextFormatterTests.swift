@@ -7,7 +7,6 @@ import Foundation
 import Testing
 
 struct TextFormatterTests {
-    #if canImport(ObjectiveC)
     @Test
     func referenceConvertibleFormatterResolves() {
         let date = Date(timeIntervalSinceReferenceDate: 0)
@@ -15,8 +14,8 @@ struct TextFormatterTests {
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
 
         expectDateFormatterText(Text(date, formatter: formatter), formatter: formatter)
+        expectDateFormatterText(Text("\(date, formatter: formatter)"), formatter: formatter)
     }
-    #endif
 
     @Test
     func dateObjectFormatterResolves() {

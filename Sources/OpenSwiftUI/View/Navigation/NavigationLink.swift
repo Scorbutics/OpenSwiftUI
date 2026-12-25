@@ -180,6 +180,73 @@ extension NavigationLink where Label == Text {
     }
 }
 
+// MARK: - NavigationLink, active by a binding
+
+@available(OpenSwiftUI_v1_0, *)
+extension NavigationLink {
+    /// Creates a navigation link that presents the destination view when a bound selection
+    /// variable equals a given tag value.
+    @available(*, deprecated, message: "use NavigationLink(value:label:)")
+    public init<V>(tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) where V: Hashable {
+        self.init(destination: destination(), tag: tag, selection: selection, label: label)
+    }
+}
+
+@available(OpenSwiftUI_v1_0, *)
+extension NavigationLink where Label == Text {
+    /// Creates a navigation link that presents a destination view when active, with a text label.
+    @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
+    public init(_ titleKey: LocalizedStringKey, destination: Destination, isActive: Binding<Bool>) {
+        self.init(label: Text(titleKey), destination: destination, isActive: isActive)
+    }
+
+    /// Creates a navigation link that presents a destination view when active, with a text label.
+    @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
+    public init(_ titleKey: LocalizedStringKey, isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination) {
+        self.init(label: Text(titleKey), destination: destination(), isActive: isActive)
+    }
+
+    /// Creates a navigation link that presents a destination view when a bound selection equals its tag, with a text label.
+    @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
+    public init<V>(_ titleKey: LocalizedStringKey, destination: Destination, tag: V, selection: Binding<V?>) where V: Hashable {
+        self.init(destination: destination, tag: tag, selection: selection) { Text(titleKey) }
+    }
+
+    /// Creates a navigation link that presents a destination view when a bound selection equals its tag, with a text label.
+    @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
+    public init<V>(_ titleKey: LocalizedStringKey, tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination) where V: Hashable {
+        self.init(destination: destination(), tag: tag, selection: selection) { Text(titleKey) }
+    }
+
+    /// Creates a navigation link that presents a destination view when active, with a text label.
+    @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
+    @_disfavoredOverload
+    public init<S>(_ title: S, destination: Destination, isActive: Binding<Bool>) where S: StringProtocol {
+        self.init(label: Text(title), destination: destination, isActive: isActive)
+    }
+
+    /// Creates a navigation link that presents a destination view when active, with a text label.
+    @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
+    @_disfavoredOverload
+    public init<S>(_ title: S, isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination) where S: StringProtocol {
+        self.init(label: Text(title), destination: destination(), isActive: isActive)
+    }
+
+    /// Creates a navigation link that presents a destination view when a bound selection equals its tag, with a text label.
+    @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
+    @_disfavoredOverload
+    public init<S, V>(_ title: S, destination: Destination, tag: V, selection: Binding<V?>) where S: StringProtocol, V: Hashable {
+        self.init(destination: destination, tag: tag, selection: selection) { Text(title) }
+    }
+
+    /// Creates a navigation link that presents a destination view when a bound selection equals its tag, with a text label.
+    @available(*, deprecated, message: "use NavigationLink(value:label:), or navigationDestination(isPresented:destination:)")
+    @_disfavoredOverload
+    public init<S, V>(_ title: S, tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination) where S: StringProtocol, V: Hashable {
+        self.init(destination: destination(), tag: tag, selection: selection) { Text(title) }
+    }
+}
+
 @available(OpenSwiftUI_v4_0, *)
 extension NavigationLink where Destination == Never {
     /// Creates a navigation link that presents the view corresponding to a value.
@@ -212,3 +279,14 @@ extension NavigationLink where Label == Text, Destination == Never {
 // MARK: - NavigationButtonInput
 
 struct NavigationButtonInput: ViewInputBoolFlag {}
+
+// MARK: - NavigationLink + isDetailLink
+
+@available(OpenSwiftUI_v1_0, *)
+extension NavigationLink {
+    /// Sets the navigation link to present its destination as the detail component of the containing
+    /// navigation view (WIP: a stack, the only container of an iPhone, does not tell them apart).
+    nonisolated public func isDetailLink(_ isDetailLink: Bool) -> some View {
+        self
+    }
+}

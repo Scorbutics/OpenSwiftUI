@@ -36,6 +36,13 @@ extension Text {
         )
     }
 
+    #if !canImport(Darwin)
+    // Linux's Foundation does not declare its Date a ReferenceConvertible.
+    public init(_ subject: Date, formatter: Formatter) {
+        self.init(subject as NSDate, formatter: formatter)
+    }
+    #endif
+
     /// Creates a text view that displays the formatted representation
     /// of a Foundation object.
     ///
