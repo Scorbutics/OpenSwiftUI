@@ -36,6 +36,21 @@ struct HeadlessSymbolTests {
     }
 
     @Test
+    func aSymbolInATextIsDrawnWhereItsLetterIs() throws {
+        let page = renderer(HStack(spacing: 0) {
+            Text(Image(systemName: "probe.square")).imageScale(.large)
+            Text("a \(Image(systemName: "probe.square"))").imageScale(.large)
+        }.font(.system(size: 17)).foregroundStyle(Color(red: 1, green: 0, blue: 0)))
+        let items = page.render().items, symbols = items.filter { $0.symbol == "probe.square" }
+        #expect(symbols.count == 2 && symbols.allSatisfy { $0.color?.red == 1 && $0.frame[2] == 16 })
+        let texts = items.filter { $0.kind == .text }
+        #expect(texts.map { $0.frame[2] }.first == 20)
+        // After the letter and the space, and never as a missing letter.
+        #expect(symbols[1].frame[0] > texts[1].frame[0] + 10)
+        #expect(!texts.contains { ($0.glyphs ?? []).contains { $0.text.contains("\u{FFFC}") } })
+    }
+
+    @Test
     func aSymbolIsLaidOutInItsMeasuredBoxAndDrawnInItsForeground() throws {
         let snapshot = renderer(
             Image(systemName: "probe.square")

@@ -167,7 +167,8 @@ extension _HeadlessRenderer {
         let frame = (node.globalContentPathBounds ?? node.globalFrame).map { [$0.minX, $0.minY, $0.width, $0.height] }
         return _HeadlessAccessibilityNode(
             id: id,
-            label: node.resolvedPlainTextLabel,
+            // An image in a text is not read (the oracle, Wordle-Like's three buttons).
+            label: node.resolvedPlainTextLabel?.replacingOccurrences(of: "\u{FFFC}", with: ""),
             value: node.resolvedPlainTextValue,
             traits: names,
             frame: frame,

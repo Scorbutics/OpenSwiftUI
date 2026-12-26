@@ -238,7 +238,7 @@ extension View {
     }
 }
 
-private struct ScrollStateReader<T: Equatable>: ViewModifier {
+struct ScrollStateReader<T: Equatable>: ViewModifier {
     let of: (ScrollState) -> T
     let action: (T, T, ScrollState) -> Void
 

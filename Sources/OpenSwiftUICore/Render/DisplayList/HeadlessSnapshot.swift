@@ -512,38 +512,19 @@ private struct HeadlessSnapshotVisitor {
             } else {
                 entry.glyphs = glyphs
             }
+            for (image, box) in text.headlessAttachments(size: item.frame.size) {
+                var picture = entry
+                (picture.text, picture.glyphs, picture.placement) = (nil, nil, nil)
+                let frame = box.offsetBy(dx: item.frame.minX, dy: item.frame.minY)
+                let placed = frame.applying(transform)
+                picture.frame = [placed.minX, placed.minY, placed.width, placed.height]
+                draw(image, in: frame, transform: transform, into: &picture)
+                bars.append(picture)
+            }
             bars += lineBars(entry.glyphs ?? [], transform: CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY).concatenating(transform), entry: entry)
             #endif
         case let .image(image):
-            entry.kind = .image
-            #if !OPENSWIFTUI_LINK_COREUI
-            if case let .vectorLayer(layer) = image.contents,
-               let symbol = layer.contents as? HeadlessSymbolContents {
-                entry.kind = .fill
-                entry.outline = .path
-                entry.symbol = symbol.name
-                entry.color = (symbol.color ?? image.maskColor).map(_HeadlessSnapshot.RGBA.init)
-                // The symbol's box is the item's frame; its path is already placed in the box. A
-                // resizable symbol's glyph is the frame itself (iOS stretches the glyph, not its box).
-                let source = image.resizingInfo == nil ? CGRect(origin: .zero, size: symbol.size) : symbol.drawn
-                let local = CGAffineTransform(translationX: -source.minX, y: -source.minY)
-                    .concatenating(CGAffineTransform(scaleX: source.width > 0 ? item.frame.width / source.width : 1,
-                                                     y: source.height > 0 ? item.frame.height / source.height : 1))
-                    .concatenating(CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY))
-                    .concatenating(transform)
-                entry.path = symbol.path.headlessSVG(transform: local)
-                entry.evenOdd = symbol.evenOdd ? true : nil
-                // Framed by its glyph, inside the box layout gave the image.
-                let glyph = symbol.drawn.applying(local)
-                entry.frame = [glyph.minX, glyph.minY, glyph.width, glyph.height]
-            } else if case let .vectorLayer(layer) = image.contents,
-                      let bitmap = layer.contents as? HeadlessBitmapContents {
-                entry.image = bitmap.file.path
-                entry.placement = .init(of: item.frame, transform: transform, stretched: true)
-                entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
-                entry.isUnsmoothed = image.interpolation == .none ? true : nil
-            }
-            #endif
+            draw(image, in: item.frame, transform: transform, into: &entry)
         case let .flattened(list, offset, _):
             append(
                 list: list,
@@ -562,6 +543,39 @@ private struct HeadlessSnapshotVisitor {
             bar.clips = entry.clips
             return bar
         })
+    }
+
+    /// An image drawn in `frame`: a symbol is its path, a picture its file.
+    private func draw(_ image: GraphicsImage, in frame: CGRect, transform: CGAffineTransform, into entry: inout _HeadlessSnapshot.Item) {
+        entry.kind = .image
+        #if !OPENSWIFTUI_LINK_COREUI
+        if case let .vectorLayer(layer) = image.contents,
+           let symbol = layer.contents as? HeadlessSymbolContents {
+            entry.kind = .fill
+            entry.outline = .path
+            entry.symbol = symbol.name
+            entry.color = (symbol.color ?? image.maskColor).map(_HeadlessSnapshot.RGBA.init)
+            // The symbol's box is the item's frame; its path is already placed in the box. A
+            // resizable symbol's glyph is the frame itself (iOS stretches the glyph, not its box).
+            let source = image.resizingInfo == nil ? CGRect(origin: .zero, size: symbol.size) : symbol.drawn
+            let local = CGAffineTransform(translationX: -source.minX, y: -source.minY)
+                .concatenating(CGAffineTransform(scaleX: source.width > 0 ? frame.width / source.width : 1,
+                                                 y: source.height > 0 ? frame.height / source.height : 1))
+                .concatenating(CGAffineTransform(translationX: frame.minX, y: frame.minY))
+                .concatenating(transform)
+            entry.path = symbol.path.headlessSVG(transform: local)
+            entry.evenOdd = symbol.evenOdd ? true : nil
+            // Framed by its glyph, inside the box layout gave the image.
+            let glyph = symbol.drawn.applying(local)
+            entry.frame = [glyph.minX, glyph.minY, glyph.width, glyph.height]
+        } else if case let .vectorLayer(layer) = image.contents,
+                  let bitmap = layer.contents as? HeadlessBitmapContents {
+            entry.image = bitmap.file.path
+            entry.placement = .init(of: frame, transform: transform, stretched: true)
+            entry.color = image.maskColor.map(_HeadlessSnapshot.RGBA.init)
+            entry.isUnsmoothed = image.interpolation == .none ? true : nil
+        }
+        #endif
     }
 }
 
@@ -848,6 +862,33 @@ extension HeadlessSnapshotVisitor {
 }
 
 private extension StyledTextContentView {
+    /// The images set in the text, each in its place.
+    func headlessAttachments(size: CGSize) -> [(GraphicsImage, CGRect)] {
+        guard let unscaled = text.storage, unscaled.string.contains(Character.nsAttachment) else { return [] }
+        let scale = text.drawingScale(size: size)
+        let layout = NonDarwinTextLayout(
+            scale == 1 ? unscaled : unscaled.scaled(by: scale), width: size.width + 0.5,
+            lineLimit: text.layoutProperties.lineLimit, height: size.height + 0.5
+        )
+        var images: [(GraphicsImage, CGRect)] = [], top: CGFloat = 0
+        for line in layout.lines {
+            let slack = max(0, size.width - line.width)
+            let offset: CGFloat = switch text.layoutProperties.multilineTextAlignment {
+            case .leading: 0
+            case .center: slack / 2
+            case .trailing: slack
+            }
+            for fragment in line.fragments {
+                guard let attachment = fragment.attachment else { continue }
+                let box = attachment.graphicsImage.size
+                let baseline = top + line.ascent - ((fragment.attributes[.kitBaselineOffset] as? CGFloat) ?? 0)
+                images.append((attachment.graphicsImage, CGRect(x: offset + fragment.x, y: baseline + attachment.descent - box.height, width: box.width, height: box.height)))
+            }
+            top += line.height
+        }
+        return images
+    }
+
     /// The words of the text where ``NonDarwinTextLayout`` sets them in `width`, lines aligned as the
     /// text asks.
     func headlessGlyphs(size: CGSize) -> [_HeadlessSnapshot.Glyphs] {
@@ -879,7 +920,7 @@ private extension StyledTextContentView {
             case .center: slack / 2
             case .trailing: slack
             }
-            for fragment in line.fragments {
+            for fragment in line.fragments where fragment.attachment == nil {
                 let descriptor = fragment.font.descriptor
                 let color = (fragment.attributes[.kitForegroundColor] as? NDColor).map {
                     _HeadlessSnapshot.RGBA(red: Float($0.red), green: Float($0.green), blue: Float($0.blue), alpha: Float($0.alpha))

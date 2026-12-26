@@ -19,6 +19,10 @@ package import Foundation
 /// character, as CoreText truncates a tail (the oracle's CoreDataProbe: a memo offered 365 points and one
 /// line's height is "… 1 in its…", 364.67 wide).
 ///
+/// An image in the text (`Text(Image(…))`) is a letter as wide as it is, on its own baseline; its line is as tall as
+/// it when it is the taller (the oracle, motu's recording of Wordle-Like, run 51877071269: at 28 points bold a
+/// question mark in a circle is a 33⅔-point line, a gear 35).
+///
 /// A word wider than a whole line is cut between characters on lines of its own, as CoreText wraps
 /// it. What it does not do yet: kern across runs, bidirectional reordering, hyphenation, and truncation at the head or in the middle (cut at the
 /// tail).
@@ -31,6 +35,7 @@ package struct NonDarwinTextLayout {
         package var attributes: [NSAttributedString.Key: Any]
         /// Where its text starts in the string, in UTF-16 units.
         package var location: Int = 0
+        var attachment: OpenSwiftUITextAttachment? { attributes[.kitAttachment] as? OpenSwiftUITextAttachment }
     }
 
     package struct Line {
@@ -151,7 +156,7 @@ package struct NonDarwinTextLayout {
         guard let runOn = breakLines(rest, width: .greatestFiniteMagnitude, measure: measure).first,
               let first = runOn.fragments.first else { return line }
         func advance(_ fragment: Fragment, _ text: Substring) -> CGFloat {
-            measure.advance(fragment.font, text) + ((fragment.attributes[.kitTracking] as? CGFloat) ?? 0) * CGFloat(text.count)
+            (fragment.attachment?.graphicsImage.size.width ?? measure.advance(fragment.font, text)) + ((fragment.attributes[.kitTracking] as? CGFloat) ?? 0) * CGFloat(text.count)
         }
         var truncated = line
         truncated.fragments = []
@@ -210,13 +215,17 @@ package struct NonDarwinTextLayout {
         /// A run raised by `shift` (its baseline offset) reaches that much higher; lowered, lower
         /// (as CoreText sets it: the oracle's `baselineOffset(8)` text is 8 points taller, its glyphs
         /// where they were from its top).
-        func include(_ font: CTFont, shift: CGFloat = 0, spacing: CGFloat = 0) {
+        func include(_ font: CTFont, shift: CGFloat = 0, spacing: CGFloat = 0, holding attachment: OpenSwiftUITextAttachment? = nil) {
             let metrics = measure.line(font)
             let gap = font.descriptor.styleLeading + spacing
             line.gap = line.ascent == 0 ? gap : max(line.gap, gap)
             line.ascent = max(line.ascent, metrics.ascent + max(0, shift))
             line.descent = max(line.descent, metrics.descent + max(0, -shift))
             line.leading = max(line.leading, metrics.leading)
+            if let attachment {
+                line.ascent = max(line.ascent, attachment.graphicsImage.size.height - attachment.descent + shift)
+                line.descent = max(line.descent, attachment.descent - shift)
+            }
         }
 
         string.enumerateAttributes(
@@ -230,8 +239,9 @@ package struct NonDarwinTextLayout {
             let charWrapping = paragraph?.lineBreakMode == .byCharWrapping
             let spacing = paragraph?.lineSpacing ?? 0
             /// The advance of `text` with its tracking.
+            let attachment = attributes[.kitAttachment] as? OpenSwiftUITextAttachment
             func advance(_ text: Substring) -> CGFloat {
-                measure.advance(font, text) + tracking * CGFloat(text.count)
+                (text.isEmpty ? 0 : attachment?.graphicsImage.size.width ?? measure.advance(font, text)) + tracking * CGFloat(text.count)
             }
             let run = text.substring(with: range)
             /// Where `index` of the run is in the string, in UTF-16 units.
@@ -303,8 +313,9 @@ package struct NonDarwinTextLayout {
                 }
                 let x = line.width + pendingSpace
                 if !word.isEmpty {
+                    if let attachment { include(font, shift: shift, spacing: spacing, holding: attachment) }
                     // One fragment per word, where it was measured: spaces are the gaps between them.
-                    if tracking == 0 {
+                    if tracking == 0 || attachment != nil {
                         line.fragments.append(Fragment(x: x, text: String(word), font: font, attributes: attributes, location: location(word.startIndex)))
                     } else {
                         // Each cluster where the word, shaped whole, puts it, moved by the tracking before it.

@@ -3,12 +3,13 @@
 //  OpenSwiftUI
 //
 //  Written from the public interface and documentation of SwiftUI (MIT).
-//  Status: a behavior moves where a released scroll view comes to rest. `viewAligned` leaves it where it
-//  would have come to rest: scroll views do not know the places of their target layout's views yet.
+//  Status: a behavior moves where a released scroll view comes to rest. `viewAligned` has the views of the layout marked
+//  as its target begin where the content does (from its documentation; which of two views iOS stops at is unverified).
 //
 
 public import Foundation
 public import OpenCoreGraphicsShims
+@_spi(ForOpenSwiftUIOnly)
 public import OpenSwiftUICore
 
 /// A type that defines the scroll behavior of a scrollable view.
@@ -41,6 +42,10 @@ public struct ScrollTargetBehaviorContext {
     public let axes: Axis.Set
 
     let environment: EnvironmentValues
+
+    /// Where the target layout's views are, and how far into the scroll view they begin.
+    var targets: [CGRect] = []
+    var margins = EdgeInsets()
 
     public subscript<T>(dynamicMember keyPath: KeyPath<EnvironmentValues, T>) -> T {
         environment[keyPath: keyPath]
@@ -84,9 +89,48 @@ public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
         public static var never: LimitBehavior { .init(role: .never) }
     }
 
-    public init(limitBehavior: LimitBehavior = .automatic) {}
+    let limitBehavior: LimitBehavior
 
-    public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {}
+    public init(limitBehavior: LimitBehavior = .automatic) { self.limitBehavior = limitBehavior }
+
+    /// How many views a finger goes past at most: a few where the screen is narrow, unless it is told otherwise.
+    private func limit(_ context: TargetContext) -> Int? {
+        switch limitBehavior.role {
+        case .never: nil
+        case .alwaysByOne: 1
+        case .always, .alwaysByFew: 1
+        case .automatic: context.axes.contains(.horizontal) && context.environment.horizontalSizeClass != .regular ? 1 : nil
+        }
+    }
+
+    public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard !context.targets.isEmpty else { return }
+        func aligned(_ proposed: CGFloat, from start: CGFloat, places: [CGFloat], upper: CGFloat, length: CGFloat) -> CGFloat {
+            let rests = Set(places.map { min(max($0, 0), upper) }).sorted()
+            func nearest(_ offset: CGFloat) -> Int { rests.indices.min { abs(rests[$0] - offset) < abs(rests[$1] - offset) }! }
+            var index = nearest(proposed)
+            if let limit = limit(context) {
+                // Views narrower than the scroll view go by as many as it shows.
+                let first = nearest(start), step = rests.count > 1 ? (rests.last! - rests[0]) / CGFloat(rests.count - 1) : length
+                let most = limitBehavior.role == .alwaysByOne ? limit : max(limit, Int(length / max(step, 1)))
+                index = min(max(index, first - most), first + most)
+            }
+            return rests[min(max(index, 0), rests.count - 1)]
+        }
+        let from = context.originalTarget.rect.origin
+        if context.axes.contains(.horizontal) {
+            target.rect.origin.x = aligned(
+                target.rect.origin.x, from: from.x, places: context.targets.map { $0.minX - context.margins.leading },
+                upper: max(0, context.contentSize.width - context.containerSize.width), length: context.containerSize.width
+            )
+        }
+        if context.axes.contains(.vertical) {
+            target.rect.origin.y = aligned(
+                target.rect.origin.y, from: from.y, places: context.targets.map { $0.minY - context.margins.top },
+                upper: max(0, context.contentSize.height - context.containerSize.height), length: context.containerSize.height
+            )
+        }
+    }
 }
 
 /// A type-erased scroll target behavior.
@@ -126,7 +170,7 @@ extension View {
 
     /// Configures the outermost layout as a scroll target layout.
     nonisolated public func scrollTargetLayout(isEnabled: Bool = true) -> some View {
-        self
+        environment(\.isScrollTargetLayout, isEnabled)
     }
 
     /// Configures whether this view is a scroll target.

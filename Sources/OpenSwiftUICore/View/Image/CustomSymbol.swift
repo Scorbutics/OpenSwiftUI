@@ -9,6 +9,7 @@
 
 #if !OPENSWIFTUI_LINK_COREUI
 import Foundation
+import OpenCoreGraphicsShims
 
 enum CustomSymbols {
     private static let cache = AtomicBox<[String: HeadlessSymbols.Symbol?]>(wrappedValue: [:])
@@ -39,15 +40,22 @@ enum CustomSymbols {
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
         let ink = HeadlessSymbolContents.parse(data, from: unit, to: unit).boundingRect
         guard !ink.isEmpty, !ink.isNull else { return nil }
-        let left = position("left-margin-Regular-\(letter)", in: svg), right = position("right-margin-Regular-\(letter)", in: svg)
-        // A drawing's own zero is its left margin.
-        let width = left.flatMap { left in right.map { $0 - left } } ?? ink.maxX
+        // Where the template has the drawing. Apple's own places it by a move, from the margin and the baseline; one
+        // saved again by a drawing program has every point on the page's scale.
+        let left = guide("left-margin-Regular-\(letter)", in: svg) ?? guide("left-margin", in: svg)
+        let right = guide("right-margin-Regular-\(letter)", in: svg) ?? guide("right-margin", in: svg)
+        var place = ink
+        if let baseline = guide("Baseline-\(letter)", in: svg) {
+            place = ink.applying(transform(of: "Regular-\(letter)", in: svg)).offsetBy(dx: 0, dy: -baseline.y)
+            place.origin.x = left.map { $0.x <= place.minX ? place.minX - $0.x : 0 } ?? 0
+        }
+        let width = max(left.flatMap { left in right.map { $0.x - left.x } } ?? 0, place.maxX)
         let sizes = ratios.map { scale, _, other in
             let k = other / ratio
             return HeadlessSymbols.Size(
                 pointSize: points, weight: 0, scale: scale,
-                width: width * k, height: ink.height * k, baseline: -ink.minY * k, capHeight: capHeight,
-                drawn: [ink.minX * k, 0, ink.width * k, ink.height * k]
+                width: width * k, height: place.height * k, baseline: -place.minY * k, capHeight: capHeight,
+                drawn: [place.minX * k, 0, place.width * k, place.height * k]
             )
         }
         return HeadlessSymbols.Symbol(
@@ -64,12 +72,37 @@ enum CustomSymbols {
         return inside.contains(" d=\"") ? inside : nil
     }
 
-    /// Where the vertical guide with this id is.
-    private static func position(_ id: String, in svg: String) -> CGFloat? {
-        guard let start = svg.range(of: "id=\"\(id)\""),
-              let x = svg.range(of: " x1=\"", range: start.upperBound ..< svg.endIndex)
+    /// The tag with this id, up to its end.
+    private static func tag(_ id: String, in svg: String) -> Substring? {
+        guard let found = svg.range(of: "id=\"\(id)\""),
+              let start = svg.range(of: "<", options: .backwards, range: svg.startIndex ..< found.lowerBound),
+              let end = svg.range(of: ">", range: found.upperBound ..< svg.endIndex)
         else { return nil }
-        return Double(svg[x.upperBound...].prefix { $0 != "\"" }).map { CGFloat($0) }
+        return svg[start.lowerBound ..< end.lowerBound]
+    }
+
+    private static func attribute(_ name: String, of tag: Substring) -> Substring? {
+        tag.range(of: "\\s\(name)=\"", options: .regularExpression).map { tag[$0.upperBound...].prefix { $0 != "\"" } }
+    }
+
+    private static func numbers(_ text: Substring) -> [CGFloat] {
+        text.split { !($0.isNumber || $0 == "." || $0 == "-") }.compactMap { Double($0).map { CGFloat($0) } }
+    }
+
+    /// Where the guide with this id starts: a line, or the path a drawing program made of it.
+    private static func guide(_ id: String, in svg: String) -> CGPoint? {
+        guard let tag = tag(id, in: svg) else { return nil }
+        if let x = attribute("x1", of: tag).flatMap({ Double($0) }), let y = attribute("y1", of: tag).flatMap({ Double($0) }) {
+            return CGPoint(x: x, y: y)
+        }
+        guard let path = attribute("d", of: tag).map(numbers), path.count >= 2 else { return nil }
+        return CGPoint(x: path[0], y: path[1])
+    }
+
+    private static func transform(of id: String, in svg: String) -> CGAffineTransform {
+        guard let text = tag(id, in: svg).flatMap({ attribute("transform", of: $0) }), text.hasPrefix("matrix") else { return .identity }
+        let m = numbers(text)
+        return m.count == 6 ? CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5]) : .identity
     }
 }
 #endif

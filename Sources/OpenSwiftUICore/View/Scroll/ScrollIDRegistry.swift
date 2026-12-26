@@ -25,16 +25,28 @@ package final class ScrollHost {
     /// false while the scroll view has no size to show it in.
     package var show: ((CGRect, UnitPoint?) -> Bool)?
 
+    /// Moves the content to a place of its own, as `show` does.
+    package var move: ((ScrollPlace) -> Bool)?
+
     /// What it was asked to show before it had one.
-    private var waiting: (CGRect, UnitPoint?)?
+    private var waiting: (() -> Void)?
 
     package func scroll(to rect: CGRect, anchor: UnitPoint?) {
-        waiting = show?(rect, anchor) == true ? nil : (rect, anchor)
+        waiting = show?(rect, anchor) == true ? nil : { [weak self] in self?.scroll(to: rect, anchor: anchor) }
     }
 
-    package func showWaiting() {
-        if let (rect, anchor) = waiting { scroll(to: rect, anchor: anchor) }
+    package func scroll(to place: ScrollPlace) {
+        waiting = move?(place) == true ? nil : { [weak self] in self?.scroll(to: place) }
     }
+
+    package func showWaiting() { waiting?() }
+}
+
+/// A place a scroll view can be asked for that is no view's.
+package enum ScrollPlace: Hashable, Sendable {
+    case edge(Edge)
+    /// Offsets of the content; an axis without one stays.
+    case offset(x: CGFloat?, y: CGFloat?)
 }
 
 private struct ScrollHostKey: EnvironmentKey {
@@ -103,16 +115,22 @@ package final class ScrollIDRegistry {
 
     private var stacks: [Stack] = []
 
+    /// The one around, which knows this one's views too.
+    fileprivate weak var outer: ScrollIDRegistry?
+
     package init() {}
 
     func append(info: Attribute<DynamicContainer.Info>, geometries: Attribute<[ViewGeometry]>, environment: Attribute<EnvironmentValues>) {
+        outer?.append(info: info, geometries: geometries, environment: environment)
         stacks.removeAll { $0.info.attribute == nil }
         guard !stacks.contains(where: { $0.info.attribute == info }) else { return }
         stacks.append(Stack(info: WeakAttribute(info), geometries: WeakAttribute(geometries), environment: WeakAttribute(environment)))
     }
 
     /// Scrolls every scroll view around the first view with `id` to show it.
-    package func scrollTo<ID>(_ id: ID, anchor: UnitPoint?) where ID: Hashable {
+    /// Whether there is one.
+    @discardableResult
+    package func scrollTo<ID>(_ id: ID, anchor: UnitPoint?) -> Bool where ID: Hashable {
         for stack in stacks {
             guard let info = stack.info.wrappedValue,
                   let index = info.firstViewIndex(withID: id),
@@ -124,10 +142,44 @@ package final class ScrollIDRegistry {
                 if let origin = host.origin?.wrappedValue {
                     host.scroll(to: frame.offsetBy(dx: -origin.x, dy: -origin.y), anchor: anchor)
                 }
-                guard let parent = host.parent else { return }
+                guard let parent = host.parent else { return true }
                 host = parent
             }
         }
+        return false
+    }
+
+    /// The scroll targets in `host` (the views of a layout marked as one), with what `id` makes of their identities and
+    /// where they are in its content.
+    package func targets<ID>(in host: ScrollHost, id: (_ViewList_ID) -> ID?) -> [(id: ID, frame: CGRect)] {
+        for stack in stacks {
+            guard let environment = stack.environment.wrappedValue, environment.isScrollTargetLayout, environment.scrollHost === host,
+                  let info = stack.info.wrappedValue, let geometries = stack.geometries.wrappedValue,
+                  let origin = host.origin?.wrappedValue
+            else { continue }
+            var found: [(ID, CGRect)] = []
+            for item in info.items where item.phase != .didDisappear {
+                let index = Int(item.precedingViewCount)
+                guard index < geometries.count else { continue }
+                let itemID = item.for(DynamicLayoutViewAdaptor.self).item.id
+                guard let id = id(itemID) else { continue }
+                found.append((id, geometries[index].frame.offsetBy(dx: -origin.x, dy: -origin.y)))
+            }
+            if !found.isEmpty { return found }
+        }
+        return []
+    }
+}
+
+private struct ScrollTargetLayoutKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+
+extension EnvironmentValues {
+    /// Whether the layouts here are a scroll view's targets.
+    package var isScrollTargetLayout: Bool {
+        get { self[ScrollTargetLayoutKey.self] }
+        set { self[ScrollTargetLayoutKey.self] = newValue }
     }
 }
 
@@ -136,7 +188,7 @@ extension DynamicContainer.Info {
     fileprivate func firstViewIndex<ID>(withID id: ID) -> Int? where ID: Hashable {
         for item in items where item.phase != .didDisappear {
             let itemID = item.for(DynamicLayoutViewAdaptor.self).item.id
-            guard itemID.containsID(id) || itemID.explicitID(for: Subview.ID.self)?.base.containsID(id) == true else { continue }
+            guard itemID.containsAnyID(id) || itemID.explicitID(for: Subview.ID.self)?.base.containsAnyID(id) == true else { continue }
             return Int(item.precedingViewCount)
         }
         return nil
@@ -166,7 +218,35 @@ package struct ScrollIDScope: MultiViewModifier, PrimitiveViewModifier {
         body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
     ) -> _ViewOutputs {
         var inputs = inputs
-        inputs.scrollIDRegistry = OptionalAttribute(modifier.value[offset: { .of(&$0.registry) }])
+        inputs.scrollIDRegistry = OptionalAttribute(Attribute(NestedRegistry(
+            registry: modifier.value[offset: { .of(&$0.registry) }], outer: inputs.scrollIDRegistry
+        )))
         return body(_Graph(), inputs)
     }
+}
+
+/// A registry that has told of itself to the one around.
+private struct NestedRegistry: Rule {
+    @Attribute var registry: ScrollIDRegistry
+    @OptionalAttribute var outer: ScrollIDRegistry?
+
+    init(registry: Attribute<ScrollIDRegistry>, outer: OptionalAttribute<ScrollIDRegistry>) {
+        _registry = registry
+        _outer = outer
+    }
+
+    var value: ScrollIDRegistry {
+        registry.outer = outer
+        return registry
+    }
+}
+
+extension _ViewList_ID {
+    /// `containsID`, for an identity whose type is known only by its value too.
+    fileprivate func containsAnyID<ID>(_ id: ID) -> Bool where ID: Hashable {
+        guard let any = id as? AnyHashable, let base = any.base as? any Hashable else { return containsID(id) }
+        return containsID(id) || contains(base)
+    }
+
+    private func contains<ID>(_ id: ID) -> Bool where ID: Hashable { containsID(id) }
 }

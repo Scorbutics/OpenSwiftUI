@@ -684,8 +684,16 @@ class OpenSwiftUITextAttachment: NSTextAttachment {
         } else {
             alignmentOrigin = .zero
         }
+        #if !(canImport(CoreText) && canImport(Darwin))
+        descent = image.layoutMetrics?.baselineOffset ?? 0
+        #endif
         super.init(data: nil, ofType: nil)
     }
+
+    #if !(canImport(CoreText) && canImport(Darwin))
+    /// How far below its line's baseline it reaches: a symbol by its own baseline, a picture stands on the line.
+    let descent: CGFloat
+    #endif
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {

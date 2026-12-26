@@ -391,7 +391,9 @@ struct ToolbarKey: HostPreferenceKey {
     static let defaultValue = ToolbarStorage()
 
     static func reduce(value: inout ToolbarStorage, nextValue: () -> ToolbarStorage) {
-        value.merge(nextValue(), options: .excludeLegacyNavigationItems)
+        // A sibling without items (what a sheet's modifier lays behind its view) comes before none: the page keeps its
+        // `navigationBarItems` (iOS shows them: minesweeper_swiftui's game, motu's sixth ten).
+        value.merge(nextValue(), options: value.entries.isEmpty ? [] : .excludeLegacyNavigationItems)
     }
 }
 

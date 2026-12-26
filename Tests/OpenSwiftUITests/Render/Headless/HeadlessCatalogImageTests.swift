@@ -48,6 +48,15 @@ private enum Catalog {
          <g id="Symbols"><g id="Regular-S" transform="matrix(1 0 0 1 1400 696)">
           <path d="M10-60L90-60L90 20L10 20ZM30-40L70-40L70 0L30 0Z"/></g></g></svg>
         """.write(to: symbol.appendingPathComponent("crate.svg"), atomically: true, encoding: .utf8)
+        // The same, saved again by a drawing program: every point on the page, the guides paths, a group scaled.
+        let again = root.appendingPathComponent("Pets/catalog.again.symbolset")
+        try! FileManager.default.createDirectory(at: again, withIntermediateDirectories: true)
+        try! """
+        <svg version="1.1" viewBox="0 0 3300 2200"><g id="Guides"><path id="Baseline-M" d="M263,1126L3036,1126"/>
+          <path id="left-margin" d="M1400,1030L1400,1150"/><path id="right-margin" d="M1500,1030L1500,1150"/></g>
+         <g id="Symbols"><g id="Regular-M" transform="matrix(2,0,0,2,-1400,-1126)">
+          <g><path d="M1405,1096L1445,1096L1445,1136L1405,1136Z"/></g></g></g></svg>
+        """.write(to: again.appendingPathComponent("again.svg"), atomically: true, encoding: .utf8)
         // As Xcode writes "Any, Light, Dark": three entries, white, black and red.
         let color = root.appendingPathComponent("Pets/catalog_ink.colorset")
         try! FileManager.default.createDirectory(at: color, withIntermediateDirectories: true)
@@ -93,6 +102,10 @@ struct HeadlessCatalogImageTests {
         let image = try #require(_HeadlessRenderer(rootView: AnyView(view), width: 200, scale: 1).render().items.first { $0.symbol == "catalog.crate" })
         #expect(image.frame[2] == 80)
         #expect(image.frame[3] == 80)
+        let again = Image("catalog.again").font(.system(size: 100)).imageScale(.medium)
+        let drawn = try #require(_HeadlessRenderer(rootView: AnyView(again), width: 200, scale: 1).render().items.first { $0.symbol == "catalog.again" })
+        // A hundred wide between its margins, in the middle of 200.
+        #expect(drawn.frame == [60, 0, 80, 80])
     }
 
     @Test

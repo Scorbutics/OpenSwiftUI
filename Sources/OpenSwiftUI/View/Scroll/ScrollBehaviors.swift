@@ -201,12 +201,6 @@ extension View {
     nonisolated public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: ScrollAnchorRole) -> some View {
         transformEnvironment(\.scrollConfiguration) { if role == .initialOffset { $0.defaultAnchor = anchor } }
     }
-
-    /// Associates a binding to be updated when a scroll view within this view scrolls: kept by no one, the
-    /// scroll view neither moves to the view the binding names nor tells it which one shows.
-    nonisolated public func scrollPosition(id: Binding<(some Hashable)?>, anchor: UnitPoint? = nil) -> some View {
-        self
-    }
 }
 
 @available(OpenSwiftUI_v3_0, *)

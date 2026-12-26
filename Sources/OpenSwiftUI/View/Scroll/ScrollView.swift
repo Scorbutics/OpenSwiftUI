@@ -145,6 +145,11 @@ private struct ScrollingContent<Content: View>: View {
     @State private var ownReveal = ScrollReveal()
 
     @State private var requests = ScrollHost()
+    /// The views in it, for what aligns to them.
+    @State private var registry = ScrollIDRegistry()
+
+    @Environment(\.scrollPositionLink)
+    private var position
 
     @Environment(\.scrollHost)
     private var outerScroll
@@ -173,6 +178,11 @@ private struct ScrollingContent<Content: View>: View {
 
     private var isVertical: Bool { axes.contains(.vertical) }
 
+    /// How far past the viewport the content shows: under the bars it touches.
+    private var outsets: EdgeInsets {
+        isVertical ? EdgeInsets(top: viewport.insets.top, leading: 0, bottom: viewport.insets.bottom, trailing: 0) : EdgeInsets()
+    }
+
     var body: some View {
         // A large title scrolled away leaves its height to the viewport: the content does not move with
         // the viewport's top, it is scrolled.
@@ -184,6 +194,8 @@ private struct ScrollingContent<Content: View>: View {
                 .padding(configuration.contentMargins)
                 .transformEnvironment(\.self) { [isVertical, viewport, collapse, reveal, requests] environment in
                     environment.scrollHost = requests
+                    environment.scrollPositionLink = nil
+                    environment.isScrollTargetLayout = false
                     if isVertical { environment.scrollReveal = reveal }
                     environment.listReveal = nil
                     environment.scrollConfiguration.defaultAnchor = nil
@@ -206,12 +218,12 @@ private struct ScrollingContent<Content: View>: View {
                 // background does not reach into it.
                 .modifier(_SafeAreaInsetsModifier(elements: [], nextInsets: .empty))
                 .onGeometryChange(for: CGSize.self, of: { $0.size }) { _ in tellBars() }
+                .modifier(ScrollIDScope(registry: registry))
                 .modifier(ScrollContentOrigin(host: requests))
                 .offset(x: -offsetX, y: -offsetY)
         }
-        .modifier(ScrollViewPlatformGroup(clipOutsets: isVertical
-            ? EdgeInsets(top: viewport.insets.top, leading: 0, bottom: viewport.insets.bottom, trailing: 0)
-            : EdgeInsets()))
+        .modifier(ScrollViewPlatformGroup(clipOutsets: outsets))
+        .modifier(ScrollViewHitClip(outsets: outsets))
         .onGeometryChange(for: ScrollViewport.self, of: { ScrollViewport(size: $0.size, insets: $0.safeAreaInsets) }) {
             viewport = $0
             tellBars(touching: $0.insets)
@@ -222,7 +234,12 @@ private struct ScrollingContent<Content: View>: View {
             showField()
             requests.parent = outerScroll
             requests.show = { show($0, at: $1) }
+            requests.move = { move(to: $0) }
             requests.showWaiting()
+            if let position {
+                position.host = requests
+                position.retry()
+            }
         }
         .transformPreference(ContentUnderBottomBarKey.self) { [isUnderBottomBar] in $0 = $0 || isUnderBottomBar }
         .transformPreference(ScrollStateKey.self) { [state] in $0 = state }
@@ -327,11 +344,36 @@ private struct ScrollingContent<Content: View>: View {
         let upper = extent.upper
         let toX = axes.contains(.horizontal) ? rest(x, rect.minX, rect.width, size.width, anchor?.x, upper.width) : x
         let toY = axes.contains(.vertical) ? rest(y, rect.minY, rect.height, size.height, anchor?.y, upper.height) : y
-        guard toX != x || toY != y else { return true }
+        settle(from: CGPoint(x: x, y: y), at: CGPoint(x: toX, y: toY))
+        return true
+    }
+
+    private func settle(from here: CGPoint, at there: CGPoint) {
+        guard here != there else { return }
         isMoved = true
-        offsetX = toX
-        offsetY = toY
+        offsetX = there.x
+        offsetY = there.y
         tellBars()
+    }
+
+    /// Moves the content to a place; false without a size to show it in.
+    private func move(to place: ScrollPlace) -> Bool {
+        guard extent.viewport.width > 0, extent.viewport.height > 0 else { return false }
+        guard start == nil else { return true }
+        let atStart = configuration.defaultAnchor != nil && !isMoved, upper = extent.upper
+        let here = CGPoint(x: shownX.take() ?? (atStart ? extent.start.width : offsetX), y: shownY.take() ?? (atStart ? extent.start.height : offsetY))
+        var there = here
+        switch place {
+        case .edge(.top): there.y = 0
+        case .edge(.bottom): there.y = upper.height
+        case .edge(.leading): there.x = 0
+        case .edge(.trailing): there.x = upper.width
+        case let .offset(x, y): there = CGPoint(x: x ?? here.x, y: y ?? here.y)
+        }
+        settle(from: here, at: CGPoint(
+            x: axes.contains(.horizontal) ? min(max(there.x, 0), upper.width) : here.x,
+            y: axes.contains(.vertical) ? min(max(there.y, 0), upper.height) : here.y
+        ))
         return true
     }
 
@@ -388,7 +430,8 @@ private struct ScrollingContent<Content: View>: View {
         behavior.updateTarget(&target, context: ScrollTargetBehaviorContext(
             originalTarget: original,
             velocity: CGVector(dx: -value.velocity.width, dy: -value.velocity.height),
-            contentSize: extent.content, containerSize: extent.viewport, axes: axes, environment: environment
+            contentSize: extent.content, containerSize: extent.viewport, axes: axes, environment: environment,
+            targets: registry.targets(in: requests) { $0 }.map(\.frame), margins: configuration.contentMargins
         ))
         return target.rect.origin
     }
