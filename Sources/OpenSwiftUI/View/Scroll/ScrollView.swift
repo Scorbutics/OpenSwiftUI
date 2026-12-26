@@ -618,8 +618,13 @@ private struct ScrollViewLayout: Layout {
     }
 
     /// What is next to a scroll view is as far as from any view, whatever it scrolls (motu's recording of EasyCrypto, run
-    /// 51589440962: 8 points under titles of 22 that scroll sideways, where the titles alone ask 13).
-    func spacing(subviews: Subviews, cache: inout ()) -> ViewSpacing { ViewSpacing() }
+    /// 51589440962: 8 points under titles of 22 that scroll sideways, where the titles alone ask 13). Only the text it is
+    /// under says how far: 17⅓ below a title, 21 below a large title (motu's Scrolls, run 51873914604).
+    func spacing(subviews: Subviews, cache: inout ()) -> ViewSpacing {
+        var spacing = Spacing(minima: [:])
+        spacing.incorporate(.top, of: Spacing())
+        return ViewSpacing(spacing)
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let content = subviews.reduce(CGSize.zero) { size, subview in

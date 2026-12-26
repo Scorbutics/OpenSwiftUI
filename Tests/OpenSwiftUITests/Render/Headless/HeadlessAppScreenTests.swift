@@ -244,6 +244,85 @@ struct HeadlessAppScreenTests {
         #expect(!list.lines.isEmpty && list.lines.allSatisfy { $0.minX == 20 && $0.maxX == 402 })
     }
 
+    // MARK: What a fifth ten apps needed (ios-apps run 51857508525)
+
+    private func items<V: View>(_ view: V) -> [_HeadlessSnapshot.Item] {
+        _HeadlessRenderer(rootView: AnyView(view), width: 402, height: 874, scale: 3).render().items
+    }
+
+    /// rick-and-morty-app: "Select a character" is the second column's, which an iPhone does not show.
+    @available(*, deprecated)
+    @Test
+    func aNavigationViewShowsTheFirstOfItsViews() {
+        let texts = items(NavigationView { Text("List"); Text("Select") }).compactMap(\.text)
+        #expect(texts.contains("List") && !texts.contains("Select"))
+    }
+
+    /// SwiftLift's home: a header, what is in the middle, a footer.
+    @Test
+    func aStacksRootOfSeveralViewsIsAColumn() throws {
+        let shown = items(NavigationStack { Text("Top"); Spacer(); Text("Middle"); Spacer(); Text("Bottom") })
+        let tops = try ["Top", "Middle", "Bottom"].map { name in try #require(shown.first { $0.text == name }).frame[1] }
+        #expect(tops[0] < 100 && abs(tops[1] - 440) < 30 && tops[2] > 800)
+    }
+
+    /// SwiftLift's statistics: 15 asked for, 15 there.
+    @Test
+    func aListsSectionsAreAsFarApartAsAsked() throws {
+        func gap(_ spacing: CGFloat?) throws -> CGFloat {
+            let list = List { Section { Text("One") }; Section { Text("Two") } }
+            let shown = spacing.map { items(list.listSectionSpacing($0)) } ?? items(list)
+            let one = try #require(shown.first { $0.text == "One" }), two = try #require(shown.first { $0.text == "Two" })
+            return two.frame[1] - one.frame[1]
+        }
+        #expect(abs(try gap(nil) - gap(15) - 20) < 0.01)
+    }
+
+    /// ProFlix's cards: a horizontal grid offered no height is as tall as its views.
+    @Test
+    func aHorizontalGridOfferedNoHeightIsAsTallAsItsViews() throws {
+        let grid = List { ScrollView(.horizontal) { LazyHGrid(rows: [GridItem(.flexible())]) { Color.red.frame(minWidth: 200, maxWidth: 200, minHeight: 125, maxHeight: 125) } } }
+        #expect(items(grid).contains { $0.kind == .fill && $0.frame[2] == 200 && $0.frame[3] == 125 })
+    }
+
+    /// ProFlix's disclaimer: the text over a scroll view says how far it is, as over any other view.
+    @Test
+    func aTextOverAScrollViewSaysHowFarItIs() throws {
+        func gap(_ font: Font) throws -> CGFloat {
+            let shown = items(VStack { Text("Over").font(font); ScrollView { Color.red.frame(width: 60, height: 40) } }.frame(maxHeight: .infinity, alignment: .top))
+            let text = try #require(shown.first { $0.text == "Over" }), box = try #require(shown.first { $0.kind == .fill && $0.frame[2] == 60 })
+            return box.frame[1] - text.frame[1] - text.frame[3]
+        }
+        let large = try gap(.largeTitle), title = try gap(.title), body = try gap(.body)
+        #expect(abs(large - 21) < 0.5 && abs(title - 17.33) < 0.5 && abs(body - 10.67) < 0.5, "\(large) \(title) \(body)")
+    }
+
+    /// ProFlix's "See All": the accent's, in body type.
+    @Test
+    func aButtonInAPlainListsHeaderIsAsAnywhereElse() throws {
+        let list = List { Section { Text("Row") } header: { HStack { Text("Head"); Button("All") {} } } }.listStyle(.plain)
+        let run = try #require(items(list).first { $0.text == "All" }?.glyphs?.first)
+        #expect(run.pointSize == 17 && run.weight == 0 && (run.color?.blue ?? 0) > 0.9)
+        // It can be found and pressed: the header is not one element.
+        let shown = _HeadlessRenderer(rootView: AnyView(list), width: 402, height: 874, scale: 3)
+        shown.enableAccessibility()
+        _ = shown.render()
+        #expect(shown.accessibilityNodes().contains { $0.label == "All" && $0.actionable })
+        #expect(shown.accessibilityNodes().contains { $0.label == "Head" })
+    }
+
+    /// SwiftLift's figures: a gradient's colours, letter by letter.
+    @Test
+    func aTextTakesAGradientsColours() throws {
+        let gradient = LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: .trailing)
+        for text in [AnyView(Text("WWWWWW").foregroundStyle(gradient))] {
+            let runs = try #require(items(text).first { $0.text == "WWWWWW" }?.glyphs)
+            #expect(runs.count == 6)
+            let first = try #require(runs.first?.color), last = try #require(runs.last?.color)
+            #expect(first.red > 0.8 && first.blue < 0.4 && last.blue > 0.8 && last.red < 0.4)
+        }
+    }
+
     @Test
     func aGroupedSectionIsClosedByFullWidthLines() {
         let full = wideList(.grouped).lines.filter { $0.minX == 0 && $0.maxX == 402 }

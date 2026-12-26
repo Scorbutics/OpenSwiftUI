@@ -18,12 +18,30 @@ public struct NavigationView<Content>: View where Content: View {
     }
 
     public var body: some View {
-        NavigationStack { content }
+        // Of several, the first is the sidebar's: the others are the columns an iPhone has no room for, until something
+        // is chosen (rick-and-morty-app, run 51857508525).
+        if let first = (content as? any SeveralViews)?.firstView {
+            NavigationStack { first }
+        } else {
+            NavigationStack { content }
+        }
     }
 }
 
 @available(*, unavailable)
 extension NavigationView: Sendable {}
+
+/// Views written one after the other.
+private protocol SeveralViews {
+    var firstView: AnyView? { get }
+}
+
+extension TupleView: SeveralViews {
+    fileprivate var firstView: AnyView? {
+        func erased<V: View>(_ view: V) -> AnyView { AnyView(view) }
+        return (Mirror(reflecting: value).children.first?.value as? any View).map { erased($0) }
+    }
+}
 
 // MARK: - NavigationViewStyle
 

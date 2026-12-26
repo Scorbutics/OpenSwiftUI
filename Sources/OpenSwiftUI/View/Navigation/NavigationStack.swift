@@ -706,6 +706,24 @@ private struct NavigationScrolled<Content: View>: View {
     }
 }
 
+/// What a level shows: one view as it is, several one under the other (SwiftLift's home, run 51857508525).
+private struct NavigationRootLayout: Layout {
+    private static var column: VStackLayout { VStackLayout() }
+
+    func makeCache(subviews: Subviews) -> VStackLayout.Cache { Self.column.makeCache(subviews: subviews) }
+    func updateCache(_ cache: inout VStackLayout.Cache, subviews: Subviews) { Self.column.updateCache(&cache, subviews: subviews) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout VStackLayout.Cache) -> CGSize {
+        if subviews.count == 1 { return subviews[0].sizeThatFits(proposal) }
+        return Self.column.sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout VStackLayout.Cache) {
+        if subviews.count == 1 { return subviews[0].place(at: bounds.origin, proposal: proposal) }
+        Self.column.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
+    }
+}
+
 /// The stack laid out in its window: where the bar is, and what it leaves the root.
 ///
 /// Scrolled, the content takes the large title's height first, point for point, its title clipped where
@@ -802,7 +820,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         let givenBottom = keyboard.height > 0 ? keyboard.containerBottom : givenBottom
         let bottom = max(safeBottom, givenBottom) + (hasBottomBar ? BottomBar.height : 0)
         ZStack(alignment: .top) {
-            root
+            NavigationRootLayout { root }
                 .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
                 .environment(\.navigationBarCollapse, collapse)
                 .environment(\.isUnderLargeTitle, hasBar && (isLarge || isSearching))

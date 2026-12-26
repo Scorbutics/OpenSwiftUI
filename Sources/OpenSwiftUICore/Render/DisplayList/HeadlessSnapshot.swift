@@ -656,6 +656,30 @@ extension AnchoredResolvedPaint: HeadlessAnchoredPaint {
     }
 }
 
+private extension _HeadlessSnapshot.Gradient {
+    /// The colour the gradient has at a point.
+    func color(at point: CGPoint) -> _HeadlessSnapshot.RGBA? {
+        let t: CGFloat
+        if let start, let end {
+            let dx = end[0] - start[0], dy = end[1] - start[1], length = dx * dx + dy * dy
+            t = length == 0 ? 0 : ((point.x - start[0]) * dx + (point.y - start[1]) * dy) / length
+        } else if let center, let startRadius, let endRadius {
+            let distance = hypot(point.x - center[0], (point.y - center[1]) / (aspect ?? 1))
+            t = endRadius == startRadius ? 0 : (distance - startRadius) / (endRadius - startRadius)
+        } else if let center, let startAngle, let endAngle, endAngle != startAngle {
+            let turn = CGFloat.pi * 2, angle = (atan2(point.y - center[1], point.x - center[0]) - startAngle).truncatingRemainder(dividingBy: turn)
+            t = (angle < 0 ? angle + turn : angle) / (endAngle - startAngle)
+        } else {
+            return stops.first?.color
+        }
+        guard let after = stops.firstIndex(where: { $0.location >= t }) else { return stops.last?.color }
+        guard after > 0 else { return stops.first?.color }
+        let a = stops[after - 1], b = stops[after], f = Float((t - a.location) / max(b.location - a.location, 1e-6))
+        func mix(_ from: Float, _ to: Float) -> Float { from + (to - from) * f }
+        return .init(red: mix(a.color.red, b.color.red), green: mix(a.color.green, b.color.green), blue: mix(a.color.blue, b.color.blue), alpha: mix(a.color.alpha, b.color.alpha))
+    }
+}
+
 private struct HeadlessPaintVisitor: ResolvedPaintVisitor {
     var color: Color.Resolved?
     var bounds: CGRect?
@@ -837,7 +861,8 @@ private extension StyledTextContentView {
         // The same text set in the same box is set the same way: a frame that redraws text that did
         // not change (every frame of an animation elsewhere) takes it from here.
         let key = HeadlessGlyphCache.Key(string: unscaled.string, size: size, scale: scale, alignment: alignment)
-        if let glyphs = HeadlessGlyphCache.shared.glyphs(key, storage: unscaled) {
+        let gradients = headlessGradients(size: size)
+        if gradients.isEmpty, let glyphs = HeadlessGlyphCache.shared.glyphs(key, storage: unscaled) {
             return glyphs
         }
         let storage = scale == 1 ? unscaled : unscaled.scaled(by: scale)
@@ -859,6 +884,10 @@ private extension StyledTextContentView {
                 let color = (fragment.attributes[.kitForegroundColor] as? NDColor).map {
                     _HeadlessSnapshot.RGBA(red: Float($0.red), green: Float($0.green), blue: Float($0.blue), alpha: Float($0.alpha))
                 }
+                // A gradient's key: its place among the text's own styles.
+                let gradient = (fragment.attributes[.kitForegroundColor] as? NDColor).flatMap { key in
+                    key.red < 0 ? gradients.first { abs(CGFloat(sRGBFromLinear(Float($0.key) / 1024)) - key.blue) < 0.0005 || abs(CGFloat($0.key) / 1024 - key.blue) < 0.0005 }?.value : nil
+                }
                 func drawn(_ style: NSAttributedString.Key, _ own: NSAttributedString.Key) -> _HeadlessSnapshot.RGBA? {
                     guard let value = fragment.attributes[style] as? NSNumber, value.intValue != 0 else { return nil }
                     let tint = (fragment.attributes[own] as? NDColor).map {
@@ -868,7 +897,22 @@ private extension StyledTextContentView {
                 }
                 let under = drawn(.kitUnderlineStyle, .kitUnderlineColor), through = drawn(.kitStrikethroughStyle, .kitStrikethroughColor)
                 var x = offset + fragment.x
-                for piece in fragment.font.pieces(of: fragment.text) {
+                // Each letter takes the gradient's colour at its middle.
+                let letters: [(piece: String, x: CGFloat)] = gradient == nil ? [] : fragment.text.indices.map { at in
+                    (String(fragment.text[at]), fragment.font.pieces(of: String(fragment.text[..<at])).map(\.width).reduce(0, +))
+                }
+                for (letter, before) in letters {
+                    for piece in fragment.font.pieces(of: letter) {
+                        let baseline = top + line.ascent - ((fragment.attributes[.kitBaselineOffset] as? CGFloat) ?? 0)
+                        glyphs.append(.init(
+                            x: x + before + piece.inset, baseline: baseline, text: piece.text, pointSize: descriptor.pointSize,
+                            weight: descriptor.weight, italic: descriptor.italic,
+                            color: gradient?.color(at: CGPoint(x: x + before + piece.width / 2, y: baseline - descriptor.pointSize * 0.35)),
+                            font: piece.file, width: nil, underline: nil, strikethrough: nil
+                        ))
+                    }
+                }
+                for piece in gradient == nil ? fragment.font.pieces(of: fragment.text) : [] {
                     glyphs.append(.init(
                         x: x + piece.inset,
                         // A run with a baseline offset is set that much above the line's baseline.
@@ -887,8 +931,20 @@ private extension StyledTextContentView {
             }
             top += line.height
         }
-        HeadlessGlyphCache.shared.store(key, storage: unscaled, glyphs: glyphs)
+        if gradients.isEmpty { HeadlessGlyphCache.shared.store(key, storage: unscaled, glyphs: glyphs) }
         return glyphs
+    }
+
+    /// The gradients the text is drawn in, over its box, by their place among its styles.
+    fileprivate func headlessGradients(size: CGSize) -> [Int: _HeadlessSnapshot.Gradient] {
+        var gradients: [Int: _HeadlessSnapshot.Gradient] = [:]
+        for (index, style) in text.styles.enumerated() {
+            guard case let .paint(paint) = style.fill else { continue }
+            var visitor = HeadlessPaintVisitor()
+            paint.visit(&visitor)
+            gradients[index] = visitor.gradient(bounds: visitor.bounds ?? CGRect(origin: .zero, size: size), transform: .identity)
+        }
+        return gradients
     }
 }
 

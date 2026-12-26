@@ -3009,6 +3009,8 @@ extension GraphicsContext {
     ) {
         #if !canImport(Darwin)
         recordHeadless(.image(image), in: rect)
+        // A catalog's picture or a symbol is that record: there is no vector layer to draw besides.
+        if case .vectorLayer = image.contents { return }
         #endif
         switch image.contents {
         case .vectorGlyph, .vectorLayer:

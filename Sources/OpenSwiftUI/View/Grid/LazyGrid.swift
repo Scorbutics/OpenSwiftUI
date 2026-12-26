@@ -4,7 +4,8 @@
 //
 //  Status: WIP. Lazy grids laid out eagerly (every item is made): columns (or rows) sized from their
 //  `GridItem`s as the documentation describes them, items centred in their cells. Measured on the
-//  motu oracle (iPhone 16 Pro, iOS 18.5): 8 points between columns by default, none between rows;
+//  motu oracle (iPhone 16 Pro, iOS 18.5): 8 points between columns by default, between rows what their
+//  views ask for (none between texts, 8 between pictures);
 //  a grid takes the width it is offered, never less than its columns need, and is as wide as its
 //  columns when offered no width.
 
@@ -137,8 +138,6 @@ private struct LazyGridLayout: Layout {
 
     /// Between two tracks, when the item says nothing (the oracle: 8).
     static let defaultTrackSpacing: CGFloat = 8
-    /// Between two lines (the oracle: none).
-    static let defaultLineSpacing: CGFloat = 0
 
     /// One track: where it begins on the minor axis, how wide it is, how its items align.
     struct Track {
@@ -235,9 +234,21 @@ private struct LazyGridLayout: Layout {
     }
 
     /// The minor length the grid takes for `proposal`.
-    private func length(for proposal: ProposedViewSize) -> CGFloat {
+    private func length(for proposal: ProposedViewSize, _ subviews: Subviews) -> CGFloat {
         if let offered = minor(proposal), offered.isFinite {
             return max(offered, minimumLength)
+        }
+        // Offered no height, rows are as tall as their views (ProFlix's cards in a list's row, run 51857508525: 125).
+        if axis == .horizontal, !tracks.isEmpty {
+            return tracks.indices.reduce(0) { length, track in
+                let gap = track < tracks.count - 1 ? gap(after: track) : 0
+                let (low, high): (CGFloat, CGFloat) = switch tracks[track].size {
+                case let .fixed(size): (size, size)
+                case let .flexible(minimum, maximum), let .adaptive(minimum, maximum): (minimum, maximum)
+                }
+                let tallest = low == high ? low : stride(from: track, to: subviews.count, by: tracks.count).map { subviews[$0].sizeThatFits(.unspecified).height }.max() ?? low
+                return length + gap + min(max(tallest, low), max(high, low))
+            }
         }
         return minimumLength
     }
@@ -263,12 +274,22 @@ private struct LazyGridLayout: Layout {
         return lines
     }
 
-    private var lineSpacing: CGFloat { spacing ?? Self.defaultLineSpacing }
+    /// After each line but the last: the spacing asked for, or as far as the views of the two lines ask to be from
+    /// each other (oracle: none between texts, 8 between buttons with a picture).
+    private func gaps(_ subviews: Subviews, tracks count: Int) -> [CGFloat] {
+        guard count > 0, subviews.count > count else { return [] }
+        return stride(from: count, to: subviews.count, by: count).map { start in
+            if let spacing { return spacing }
+            return (start ..< min(start + count, subviews.count)).map { index in
+                subviews[index - count].spacing.distance(to: subviews[index].spacing, along: axis)
+            }.max() ?? 0
+        }
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let minorLength = length(for: proposal)
-        let lines = lines(subviews, tracks: layoutTracks(in: tracksLength(minorLength)))
-        let majorLength = lines.map(\.length).reduce(0, +) + lineSpacing * CGFloat(max(0, lines.count - 1))
+        let minorLength = length(for: proposal, subviews)
+        let tracks = layoutTracks(in: tracksLength(minorLength))
+        let majorLength = lines(subviews, tracks: tracks).map(\.length).reduce(0, +) + gaps(subviews, tracks: tracks.count).reduce(0, +)
         return axis == .vertical ? CGSize(width: minorLength, height: majorLength) : CGSize(width: majorLength, height: minorLength)
     }
 
@@ -288,7 +309,8 @@ private struct LazyGridLayout: Layout {
         let minorStart = free * guide
         var majorOrigin: CGFloat = 0
         var index = 0
-        for line in lines(subviews, tracks: tracks) {
+        let gaps = gaps(subviews, tracks: tracks.count)
+        for (row, line) in lines(subviews, tracks: tracks).enumerated() {
             for (column, size) in line.sizes.enumerated() {
                 let track = tracks[column]
                 let cellAlignment = track.alignment ?? .center
@@ -309,7 +331,7 @@ private struct LazyGridLayout: Layout {
                 subviews[index].place(at: point, anchor: .topLeading, proposal: offer(minor: track.length))
                 index += 1
             }
-            majorOrigin += line.length + lineSpacing
+            majorOrigin += line.length + (row < gaps.count ? gaps[row] : 0)
         }
     }
 

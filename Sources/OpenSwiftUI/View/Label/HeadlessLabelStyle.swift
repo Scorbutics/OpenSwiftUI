@@ -37,6 +37,9 @@ private struct PlacedLabel: View {
 private struct ListRowLabel: View {
     var configuration: LabelStyleConfiguration
 
+    @Environment(\.isEnabled)
+    private var isEnabled
+
     private static let iconWidth: CGFloat = 28
     private static let spacing: CGFloat = 16
 
@@ -44,10 +47,12 @@ private struct ListRowLabel: View {
         HStack(alignment: ._firstTextLineCenter, spacing: Self.spacing) {
             configuration.icon
                 .imageScale(.large)
-                .foregroundStyle(.tint)
+                .foregroundStyle(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.gray))
                 .frame(width: Self.iconWidth)
             configuration.title
                 .multilineTextAlignment(.leading)
+                // Disabled, only the icon is dimmed (XiaoWaiStudio's settings, run 51857508525).
+                .transformEnvironment(\.foregroundStyle) { if !isEnabled { $0 = AnyShapeStyle(.primary) } }
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
     }

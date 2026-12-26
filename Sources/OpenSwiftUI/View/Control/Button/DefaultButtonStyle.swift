@@ -112,6 +112,9 @@ struct PlatformFallbackButtonStyle: PrimitiveButtonStyle {
     @Environment(\.isInListRow)
     private var isInListRow
 
+    @Environment(\.isInListHeader)
+    private var isInListHeader
+
     @Environment(\.listStyleKind)
     private var listStyle
     #endif
@@ -137,7 +140,14 @@ struct PlatformFallbackButtonStyle: PrimitiveButtonStyle {
             .buttonStyle(ConditionallyBorderedStyle())
             #endif
         #else
-        if isInListRow, listStyle.hasPlainButtons {
+        if isInListHeader, listStyle.isPlain {
+            // In a plain list's header, a button as anywhere else: body type, the accent's colour (ProFlix's "See All",
+            // run 51857508525).
+            Button(configuration)
+                .buttonStyle(BorderlessButtonStyle())
+                .font(.body.inLabel)
+                .preference(key: ListHeaderButtonKey.self, value: true)
+        } else if isInListRow, listStyle.hasPlainButtons {
             // In a plain, inset or sidebar list's row, the text's colour (motu's ListStyleProbe, capture
             // 51113133664); in a grouped one, the accent's.
             Button(configuration)

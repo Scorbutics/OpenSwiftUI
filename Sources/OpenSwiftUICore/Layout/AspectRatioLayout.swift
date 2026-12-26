@@ -239,16 +239,15 @@ extension CGSize {
     }
 
     package func scaleThatFills(_ target: _ProposedSize) -> CGFloat {
-        let scaleX = if let targetWidth = target.width, (width != 0 || targetWidth != 0) {
-            targetWidth / width
-        } else {
-            CGFloat.infinity
+        // A side that is not offered has nothing to be filled: the other alone decides (oracle: a picture filling a
+        // lazy grid's column, 185 points wide and offered no height, is 185 by 185).
+        guard let targetWidth = target.width else {
+            guard let targetHeight = target.height, height != 0 || targetHeight != 0 else { return .infinity }
+            return targetHeight / height
         }
-        let scaleY = if let targetHeight = target.height, (height != 0 || targetHeight != 0) {
-            targetHeight / height
-        } else {
-            CGFloat.infinity
-        }
+        let scaleX = width != 0 || targetWidth != 0 ? targetWidth / width : .infinity
+        guard let targetHeight = target.height else { return scaleX }
+        let scaleY = height != 0 || targetHeight != 0 ? targetHeight / height : .infinity
         return max(scaleX, scaleY)
     }
 

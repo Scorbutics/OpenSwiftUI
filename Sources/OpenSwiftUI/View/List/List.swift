@@ -166,6 +166,7 @@ struct ListBody<Content: View>: View {
     @Environment(\.isUnderLargeTitle) private var isUnderLargeTitle
     @Environment(\.isInNavigationPage) private var isInPage
     @Environment(\.scrollConfiguration) private var scrollConfiguration
+    @Environment(\.listSectionSpacing) private var sectionSpacing
 
     /// Whether the list begins at the bar, not below something else on the page: its safe area says so.
     @State private var isAtBar = true
@@ -192,7 +193,9 @@ struct ListBody<Content: View>: View {
                                 style: style,
                                 isFirst: index == 0,
                                 isUnderLargeTitle: index == 0 && isUnderLargeTitle && isAtBar,
-                                followsFooter: index > 0 && !sections[index - 1].footer.isEmpty
+                                followsFooter: index > 0 && !sections[index - 1].footer.isEmpty,
+                                // Asked for, it is instead of the 35 there are (SwiftLift's statistics, run 51857508525: 15).
+                                addedSpacing: index == 0 ? 0 : (sectionSpacing?.value).map { $0 - ListMetrics.sectionGap } ?? 0
                             )
                         }
                     }
@@ -418,6 +421,8 @@ struct ListSectionView: View {
     /// Whether the section is the first, at a bar whose large title is over it.
     let isUnderLargeTitle: Bool
     let followsFooter: Bool
+    /// More between it and the section before, or less.
+    let addedSpacing: CGFloat
 
     var body: some View {
         let rows = section.content.enumerated()
@@ -427,9 +432,9 @@ struct ListSectionView: View {
             if !section.header.isEmpty {
                 ListSectionHeader(header: section.header, style: style)
                     // The section before keeps a footer's room, though it has none.
-                    .padding(.top, isFirst || followsFooter || style.isPlain ? 0 : ListMetrics.gapUnderCard)
+                    .padding(.top, isFirst || followsFooter || style.isPlain ? 0 : max(0, ListMetrics.gapUnderCard + addedSpacing))
             } else if !style.isPlain, !isUnderLargeTitle {
-                Color.clear.frame(height: followsFooter ? ListMetrics.gapUnderFooter : ListMetrics.sectionGap)
+                Color.clear.frame(height: max(0, (followsFooter ? ListMetrics.gapUnderFooter : ListMetrics.sectionGap) + addedSpacing))
             }
             ListCardLayout(hasCards: style.hasCards) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -516,6 +521,10 @@ struct ListSectionHeader: View {
     static let plainInset: CGFloat = 4
     static var plainFont: Font { .subheadline.weight(.semibold).inLabel }
 
+    /// Whether something in it is pressed: then each of its views is read, not the header as one (ProFlix's, run
+    /// 51857508525).
+    @State private var hasButton = false
+
     var body: some View {
         ListCardLayout(hasCards: style.hasCards) {
             ListCellLayout(
@@ -532,12 +541,14 @@ struct ListSectionHeader: View {
             .textCase(style.isPlain ? nil : .uppercase)
             // A label in it is as anywhere, not as in a row.
             .environment(\.isInListRow, false)
+            .environment(\.isInListHeader, true)
             // The label's default only: a button in a header keeps its tint.
             .defaultForegroundStyle(HierarchicalShapeStyle.secondary)
             // One element, the whole cell (the oracle: the heading's frame is the header's cell).
             .contentShape(.accessibility, Rectangle())
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityElement(children: hasButton ? .contain : .combine)
+            .accessibilityAddTraits(hasButton ? [] : .isHeader)
+            .onPreferenceChange(ListHeaderButtonKey.self) { hasButton = $0 }
             // Read after the section's rows, as a collection view orders its cells before their
             // header (the oracle: Section(header:) in a List reads its row, then its header).
             .accessibilitySortPriority(-1)
@@ -707,6 +718,22 @@ extension EnvironmentValues {
     var isInListRow: Bool {
         get { self[IsInListRowKey.self] }
         set { self[IsInListRowKey.self] = newValue }
+    }
+}
+
+struct ListHeaderButtonKey: PreferenceKey {
+    static var defaultValue: Bool { false }
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+private struct IsInListHeaderKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+
+extension EnvironmentValues {
+    var isInListHeader: Bool {
+        get { self[IsInListHeaderKey.self] }
+        set { self[IsInListHeaderKey.self] = newValue }
     }
 }
 

@@ -112,6 +112,14 @@ struct HeadlessCatalogImageTests {
         #expect(item.frame[2] == 30 && item.image?.hasSuffix("dog@3x.png") == true)
     }
 
+    /// A picture an app draws itself (XiaoWaiStudio's business card).
+    @Test
+    func aCanvasDrawsACatalogImage() throws {
+        let shown = images(Canvas { context, size in context.draw(Image("catalog_dog").resizable(), in: CGRect(x: 10, y: 20, width: 40, height: 30)) }.frame(width: 100, height: 100))
+        let image = try #require(shown.first)
+        #expect(image.image != nil && image.frame[2] == 40 && image.frame[3] == 30)
+    }
+
     @Test
     func aResizableCatalogImageFillsItsFrame() throws {
         let item = try #require(images(Image("catalog_dog").resizable().frame(width: 100, height: 100)).first)
@@ -120,6 +128,20 @@ struct HeadlessCatalogImageTests {
         // Filling a square, the 3:2 image is as tall as the square, wider than it.
         let fill = try #require(images(Image("catalog_dog").resizable().scaledToFill().frame(width: 100, height: 100)).first)
         #expect(fill.frame[3] == 100 && abs(fill.frame[2] - 150) < 0.5)
+    }
+
+    /// Oracle: rick-and-morty-app's characters (ios-apps run 51857508525), 185 by 185, 8 points apart.
+    @Test
+    func aPictureFillsAGridsColumnThatOffersNoHeight() throws {
+        let columns = Array(repeating: GridItem(.flexible()), count: 2)
+        let grid = ScrollView { LazyVGrid(columns: columns) { ForEach(0 ..< 4) { _ in Color.red.scaledToFill() } }.frame(width: 378) }
+        let cells = _HeadlessRenderer(rootView: AnyView(grid), width: 402, height: 800).render().items.filter { $0.kind == .fill && $0.frame[2] == 185 }.map(\.frame)
+        #expect(cells.count == 4)
+        #expect(cells.allSatisfy { $0[3] == 185 })
+        #expect(Set(cells.map { $0[1] - cells[0][1] }) == [0, 193])
+        // Nothing between texts, as iOS's own cases have it.
+        let texts = _HeadlessRenderer(rootView: AnyView(LazyVGrid(columns: columns) { Text("A"); Text("B"); Text("C") }), width: 402, height: 800).render().items.filter { $0.text != nil }
+        #expect(texts.count == 3 && abs(texts[2].frame[1] - texts[0].frame[1] - texts[0].frame[3]) < 1)
     }
 
     @Test
