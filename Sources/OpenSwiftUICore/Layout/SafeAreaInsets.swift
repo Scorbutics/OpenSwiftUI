@@ -249,12 +249,21 @@ package struct _SafeAreaInsetsModifier: MultiViewModifier, PrimitiveViewModifier
         return body(_Graph(), inputs)
     }
 
-    private struct Insets: Rule, AsyncAttribute {
+    private struct Insets: StatefulRule, AsyncAttribute {
         let space: CoordinateSpace.ID
         @Attribute var modifier: _SafeAreaInsetsModifier
         @OptionalAttribute var next: SafeAreaInsets?
 
-        var value: SafeAreaInsets {
+        typealias Value = SafeAreaInsets
+
+        mutating func updateValue() {
+            // Told again with the same elements, it is the same safe area: what reads it is not made anew.
+            let insets = insets
+            guard !hasValue || insets != value else { return }
+            value = insets
+        }
+
+        private var insets: SafeAreaInsets {
             let insets: SafeAreaInsets.OptionalValue
             if let nextInsets = modifier.nextInsets {
                 insets = nextInsets

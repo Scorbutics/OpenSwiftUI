@@ -132,6 +132,12 @@ public struct EnvironmentValues: CustomStringConvertible {
     package func removingTracker() -> EnvironmentValues {
         EnvironmentValues(_plist)
     }
+
+    /// Whether a value in it may differ from the other's: false for one written again with what it held, which
+    /// what reads it need not be told of (a view that writes to its own surroundings would else never settle).
+    package func mayDiffer(from other: EnvironmentValues) -> Bool {
+        _plist.id != other._plist.id && _plist.mayNotBeEqual(to: other._plist)
+    }
     
     /// Adds dependencies from another tracker to this environment's tracker.
     ///

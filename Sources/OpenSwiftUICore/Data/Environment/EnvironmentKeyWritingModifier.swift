@@ -132,8 +132,9 @@ private struct ChildEnvironment<Value>: StatefulRule, AsyncAttribute, CustomStri
         if environmentChanged || modifierValueChanged || !hasValue {
             var env = environment
             env[keyPath: modifier.keyPath] = modifier.value
-            value = env
             oldModifier = modifier
+            guard !hasValue || env.mayDiffer(from: value) else { return }
+            value = env
         }
     }
 }

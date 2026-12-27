@@ -11,6 +11,8 @@ package import OpenAttributeGraphShims
 
 // MARK: - EnvironmentFetch
 
+/// One value of the environment, for a layout. It is brought up to date before what reads it, which is then done again
+/// only when the value changed: read unprefetched, every layout and geometry reader is as soon as anything over it is touched.
 private struct EnvironmentFetch<Value>: Rule, AsyncAttribute, Hashable {
     @Attribute var environment: EnvironmentValues
     var keyPath: KeyPath<EnvironmentValues, Value>
@@ -44,7 +46,7 @@ package struct SizeAndSpacingContext {
 
     package subscript<T>(dynamicMember keyPath: KeyPath<EnvironmentValues, T>) -> T {
         EnvironmentFetch(environment: $environment, keyPath: keyPath)
-            .cachedValue(options: [._1], owner: owner)
+            .cachedValue(options: [], owner: owner)
     }
 
     package func update<T>(_ body: () -> T) -> T {
@@ -132,7 +134,7 @@ package struct PlacementContext {
 
     package subscript<T>(dynamicMember keyPath: KeyPath<EnvironmentValues, T>) -> T {
         EnvironmentFetch(environment: $environment, keyPath: keyPath)
-            .cachedValue(options: [._1], owner: owner)
+            .cachedValue(options: [], owner: owner)
     }
 }
 
@@ -208,7 +210,7 @@ package struct _PositionAwarePlacementContext {
 
     package subscript<T>(dynamicMember keyPath: KeyPath<EnvironmentValues, T>) -> T {
         EnvironmentFetch(environment: _environment, keyPath: keyPath)
-            .cachedValue(options: [._1], owner: owner)
+            .cachedValue(options: [], owner: owner)
     }
 }
 

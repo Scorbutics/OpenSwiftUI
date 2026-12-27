@@ -112,9 +112,10 @@ private struct ChildEnvironment<Value>: StatefulRule, AsyncAttribute, CustomStri
         if environmentChanged || valueChanged || keyPathChanged || !hasValue {
             var env = environment
             env[keyPath: newKeyPath] = newValue
-            value = env
             oldValue = newValue
             oldKeyPath = newKeyPath
+            guard !hasValue || env.mayDiffer(from: value) else { return }
+            value = env
         }
     }
 }
