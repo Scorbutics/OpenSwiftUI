@@ -1,0 +1,108 @@
+//
+//  HeadlessNestedGestureTests.swift
+//  OpenSwiftUITests
+//
+//  Which of two gestures on one view a finger's tap goes to, and whether a pushed page follows what its link is made of:
+//  the oracle's answers (motu's Smalls, run 52091484155).
+
+#if !canImport(Darwin)
+import Foundation
+import OpenAttributeGraphShims
+@_spi(Headless) import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUI
+import Testing
+
+// The headless host runs a whole view graph: OpenAttributeGraph cannot yet.
+@MainActor
+@Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
+struct HeadlessNestedGestureTests {
+    private final class Log { var said: [String] = [] }
+
+    private func tap(_ r: _HeadlessRenderer, _ p: CGPoint) {
+        r.touch(.began, id: 1, at: p, time: r.currentTime)
+        _ = r.renderFrame(after: 0.05)
+        r.touch(.ended, id: 1, at: p, time: r.currentTime)
+        for _ in 0 ..< 30 { _ = r.renderFrame(after: 0.05) }
+    }
+
+    /// A gesture's own waits (a long press's half second, a second tap's) are on the system's clock.
+    private func wait(_ seconds: Double) {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while Date() < end { if !RunLoop.main.run(mode: .default, before: end) { Thread.sleep(forTimeInterval: 0.01) } }
+    }
+
+    private func rendered(_ view: some View) -> _HeadlessRenderer {
+        let r = _HeadlessRenderer(rootView: AnyView(view), width: 402, height: 874, scale: 1, touches: true)
+        for _ in 0 ..< 20 { _ = r.renderFrame(after: 0.05) }
+        return r
+    }
+
+    @Test
+    func aTapGoesToTheTapGestureHoweverItIsNested() {
+        let log = Log()
+        let row = Color.red.frame(width: 300, height: 50)
+        let r = rendered(VStack(spacing: 0) {
+            row.onTapGesture { log.said.append("one tap") }.onLongPressGesture { log.said.append("one long") }
+            row.onLongPressGesture { log.said.append("two long") }.onTapGesture { log.said.append("two tap") }
+            Button { log.said.append("three button") } label: {
+                row.onTapGesture { log.said.append("three tap") }.onLongPressGesture { log.said.append("three long") }
+            }
+            .buttonStyle(PlainButtonStyle())
+            Button { log.said.append("four button") } label: { row.onTapGesture { log.said.append("four tap") } }
+            row.onTapGesture { log.said.append("five inner") }.onTapGesture { log.said.append("five outer") }
+            row.onTapGesture(count: 2) { log.said.append("six double") }.onTapGesture { log.said.append("six tap") }
+            row.gesture(LongPressGesture().onEnded { _ in log.said.append("seven long") }).onTapGesture { log.said.append("seven tap") }
+            Spacer()
+        }
+        .frame(width: 402, height: 874))
+        for index in 0 ..< 7 {
+            tap(r, CGPoint(x: 201, y: 25 + 50 * CGFloat(index)))
+            // Six waits for a second tap.
+            wait(0.4)
+        }
+        #expect(log.said == ["one tap", "two tap", "three tap", "four tap", "five inner", "six tap", "seven tap"])
+    }
+
+    @Test
+    func aLongPressInsideATapIsStillALongPress() {
+        let log = Log()
+        let r = rendered(Color.red.onLongPressGesture { log.said.append("long") }.onTapGesture { log.said.append("tap") }.frame(width: 402, height: 874))
+        let p = CGPoint(x: 201, y: 437)
+        r.touch(.began, id: 1, at: p)
+        wait(0.6)
+        r.touch(.ended, id: 1, at: p)
+        #expect(log.said == ["long"])
+    }
+
+    private struct Follow: View {
+        @State private var isOn = false
+
+        var body: some View {
+            NavigationView {
+                List {
+                    NavigationLink("link") {
+                        if isOn { Text("page on") } else { Text("page off").toolbar { Button("flip") { isOn = true } } }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    func aPushedPageFollowsWhatItsLinkIsMadeOf() throws {
+        let r = rendered(Follow())
+        func texts() -> [(String, [CGFloat])] {
+            r.renderFrame(after: 0.05).items.compactMap { item in item.kind == .text ? item.text.map { ($0, item.frame) } : nil }
+        }
+        func press(_ text: String) throws {
+            let frame = try #require(texts().first { $0.0 == text }?.1, "no \(text) in \(texts().map(\.0))")
+            tap(r, CGPoint(x: frame[0] + 3, y: frame[1] + 3))
+        }
+        try press("link")
+        #expect(texts().contains { $0.0 == "page off" })
+        try press("flip")
+        #expect(texts().contains { $0.0 == "page on" })
+        #expect(!texts().contains { $0.0 == "page off" })
+    }
+}
+#endif

@@ -103,7 +103,10 @@ extension GesturePhase {
             }
         case .failIfActive:
             if inheritedPhase.contains(.active) {
-                GesturePhase.failed
+                // One graph recognizes them all here, where on iOS each has a recognizer: a long press that is still
+                // pressing is active in it, and may fail yet, which leaves the tap around it its turn (iOS taps so:
+                // motu's Smalls, run 52091484155, "two"). What it waits for ends, or moves too far for a tap.
+                paused()
             } else if inheritedPhase.contains(.failed) {
                 self
             } else {
