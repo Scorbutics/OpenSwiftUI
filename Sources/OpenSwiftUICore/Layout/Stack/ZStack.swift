@@ -214,8 +214,13 @@ extension _ZStackLayout: Layout {
         for subview in subviews where subview.priority == maxPriority {
             let dimensions = subview.dimensions(in: proposal)
             let (x, y) = dimensions[alignment]
-            before = CGSize(width: max(before.width, x), height: max(before.height, y))
-            after = CGSize(width: max(after.width, dimensions.width - x), height: max(after.height, dimensions.height - y))
+            // Of an endless length a guide says nothing: all of it is after.
+            let (isWide, isTall) = (dimensions.width.isInfinite, dimensions.height.isInfinite)
+            before = CGSize(width: max(before.width, isWide ? 0 : x), height: max(before.height, isTall ? 0 : y))
+            after = CGSize(
+                width: max(after.width, isWide ? .infinity : dimensions.width - x),
+                height: max(after.height, isTall ? .infinity : dimensions.height - y)
+            )
         }
         return CGSize(width: max(0, before.width + after.width), height: max(0, before.height + after.height))
     }

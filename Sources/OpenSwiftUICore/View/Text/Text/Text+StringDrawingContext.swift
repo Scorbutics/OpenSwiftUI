@@ -254,6 +254,22 @@ extension NSAttributedString {
                 hasTruncatedRanges: drawingContext.hasTruncatedRanges
             )
             #else
+            // A text of nothing has no width but a height, the same in any font (motu's Ninths, run 52146797938: 0 by 14
+            // as a title, a small text, in Courier or as a label).
+            if length == 0 {
+                let size = CGSize(width: widthIsFlexible ? requestedSize.width : 0, height: 14)
+                let collapses = isCollapsible && size.height > requestedSize.height
+                return Metrics(
+                    size: collapses ? .zero : size,
+                    scale: 1,
+                    firstBaseline: collapses ? 0 : 11,
+                    lastBaseline: collapses ? 0 : 11,
+                    baselineAdjustment: 0,
+                    requestedWidth: requestedSize.width,
+                    numberOfLines: wantsNumberOfLineFragments ? 1 : nil,
+                    hasTruncatedRanges: false
+                )
+            }
             // As the Darwin path normalizes it: no width is as narrow as can be (a text's least
             // length, which a stack measures to share its width out), an infinite one unbounded.
             let lineWidth: CGFloat = switch requestedSize.width {

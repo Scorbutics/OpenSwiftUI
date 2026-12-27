@@ -309,6 +309,8 @@ package struct NonDarwinTextLayout {
                     lineHasContent = true
                     pendingSpace = 0
                     word = word[fitted...]
+                    // Its last character ends the word, not the line: nothing is on the next one yet.
+                    if word.isEmpty { break }
                     // A word cut before its last character has no style's leading there: "168,935" as 168,93 and 5 is
                     // 40⅔ tall in CoronaVirusTracker's recording (run 51463261083), "5,961,143" as 5,961,1 and 43 is 42⅓.
                     if tooWide, word.count == 1 { line.gap = spacing }
@@ -316,7 +318,7 @@ package struct NonDarwinTextLayout {
                     include(font, shift: shift, spacing: spacing)
                 }
                 let wordWidth = advance(word)
-                if lineHasContent && line.width + pendingSpace + wordWidth > maxWidth {
+                if !word.isEmpty, lineHasContent && line.width + pendingSpace + wordWidth > maxWidth {
                     // Up to the width offered: a wrapped line asks for no more than it was given.
                     line.trailingSpace = max(0, min(pendingSpace, maxWidth - line.width))
                     close()
