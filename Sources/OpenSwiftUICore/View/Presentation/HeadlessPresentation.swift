@@ -296,7 +296,7 @@ package struct HeadlessPresentationRoot: View {
         if HeadlessKeyboard.isShown {
             let height = isOver ? layers.last { $0.kind == .keyboard }?.anchor.height ?? 0 : 0
             view
-                .environment(\.headlessKeyboard, HeadlessKeyboard(height: height))
+                .environment(\.headlessKeyboard, HeadlessKeyboard(height: height, windowBottom: bottomInset))
                 .headlessKeyboardInset(height - bottomInset)
         } else {
             view

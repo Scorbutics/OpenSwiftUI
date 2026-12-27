@@ -1357,6 +1357,9 @@ struct NavigationBarItems {
     var isEmpty: Bool { leading.isEmpty && trailing.isEmpty && principal.isEmpty }
 
     init(_ storage: ToolbarStorage?) {
+        // A primary action is the last at the trailing edge, wherever it is said (FileManager, motu's run 52137570800).
+        var primary: [Item] = []
+        defer { trailing += primary }
         for entry in storage?.entries ?? [] {
             let items: [ToolbarStorage.Item] = switch entry.kind {
             case let .item(item): [item]
@@ -1370,7 +1373,9 @@ struct NavigationBarItems {
                     leading.append(Item(view: item.view))
                 case .confirmationAction:
                     trailing.append(Item(view: item.view, isEmphasized: true))
-                case .automatic, .primaryAction, .destructiveAction,
+                case .primaryAction:
+                    primary.append(Item(view: item.view))
+                case .automatic, .destructiveAction,
                      .navigationBarTrailing, ._navigationBarTrailing:
                     trailing.append(Item(view: item.view))
                 case .principal:

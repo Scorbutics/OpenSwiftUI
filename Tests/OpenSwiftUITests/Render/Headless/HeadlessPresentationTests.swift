@@ -294,5 +294,27 @@ struct HeadlessPresentationTests {
         let texts = r.render().items.compactMap(\.text)
         #expect(texts.contains("Sheet") && !texts.contains("Settings"))
     }
+
+    /// FileManager's "Add" (motu's run 52137570800): the menu of a bar's symbol is 8 from the window's edge, under the bar.
+    @Test
+    func aMenuOfABarsSymbolHangsFromTheBarsEnd() throws {
+        let page = NavigationStack {
+            Color.clear.toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu { Button("Settings") {} } label: { Image(systemName: "plus").accessibilityLabel(Text("Add")) }
+                }
+            }
+        }
+        let r = _HeadlessRenderer(rootView: AnyView(page), width: 402, height: 874, scale: 1)
+        r.enableAccessibility()
+        for _ in 0 ..< 20 { _ = r.renderFrame(after: 0.05) }
+        let button = try #require(r.accessibilityNodes().first { $0.label == "Add" })
+        #expect(r.performAccessibilityAction(on: button.id))
+        for _ in 0 ..< 40 { _ = r.renderFrame(after: 0.05) }
+        let row = try #require(r.accessibilityNodes().first { $0.label == "Settings" }?.frame)
+        let bar = try #require(button.frame)
+        #expect(abs(row[0] + row[2] - 394) <= 0.5 && abs(row[2] - 250) <= 0.5, "\(row)")
+        #expect(abs(row[1] - (bar[1] + bar[3] / 2 + 22)) <= 1, "\(bar) \(row)")
+    }
 }
 #endif

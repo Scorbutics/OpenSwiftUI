@@ -90,10 +90,31 @@ extension EnvironmentValues {
 extension View {
     /// Presents a menu of `content` beside this view.
     func opensMenu<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
-        presenting(.popover, isPresented: isPresented) { context in
-            AnyView(MenuLayer(content: content(), anchor: context.anchor, dismiss: context.dismiss))
+        modifier(OpensMenu(isPresented: isPresented, menu: content))
+    }
+}
+
+private struct OpensMenu<Menu: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    var menu: () -> Menu
+
+    @Environment(\.barItemPlace) private var place
+
+    func body(content: Content) -> some View {
+        let isInBar = if case .edge? = place { true } else { false }
+        content.presenting(.popover, isPresented: $isPresented) { context in
+            var anchor = context.anchor
+            if isInBar, anchor.height < Self.barHeight {
+                // At a navigation bar's end it hangs from the bar's own button, as tall as the bar and 8 wider at each
+                // side than what it shows (Allium's and FileManager's 34-point symbols, motu's runs 52068125286 and
+                // 52137570800: a menu from 144 to 394 whose top is at 101, as under Harbour's button from 349.33 to 394).
+                anchor = anchor.insetBy(dx: -8, dy: (anchor.height - Self.barHeight) / 2)
+            }
+            return AnyView(MenuLayer(content: menu(), anchor: anchor, dismiss: context.dismiss))
         }
     }
+
+    private static var barHeight: CGFloat { 44 }
 }
 
 // MARK: - OpenMenuKey

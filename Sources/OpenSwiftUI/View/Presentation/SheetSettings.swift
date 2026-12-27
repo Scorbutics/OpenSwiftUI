@@ -65,19 +65,20 @@ struct PageSheet<Content: View>: View {
     /// The detent a finger left the sheet at, without a selection to keep it.
     @State private var chosen: PresentationDetent?
     @State private var isDismissDisabled = false
-    @State private var room = Room()
-
-    /// The window without a keyboard over it.
-    private final class Room { var height: CGFloat = 0 }
+    @Environment(\.headlessKeyboard) private var keyboard
 
     var body: some View {
         GeometryReader { window in
-            let _ = room.height = max(room.height, window.size.height)
-            let full = room.height - PresentedLayer.sheetTopGap
+            // The window without the keyboard over it.
+            let full = window.size.height + max(0, keyboard.height - keyboard.windowBottom) - PresentedLayer.sheetTopGap
             let detents = (settings?.detents ?? []).sorted { $0.height(of: full) < $1.height(of: full) }
             let wanted = settings?.selection?.wrappedValue ?? chosen
             let detent = detents.first { $0 == wanted } ?? detents.first ?? .large
-            let isLow = detent != .large, height = min(detent.height(of: full), window.size.height - PresentedLayer.sheetTopGap)
+            let isLow = detent != .large, height = min(
+                // What it has under its height for the home indicator it keeps over a keyboard (FileManager's sheet 180
+                // tall, motu's run 52137570800: 214 over the keys).
+                detent.height(of: full) + (isLow && keyboard.height > 0 ? keyboard.windowBottom : 0), window.size.height - PresentedLayer.sheetTopGap
+            )
             let isUsable = isLow && isUsable(at: detent, full: full)
             let radius = settings?.cornerRadius ?? PresentedLayer.sheetCornerRadius
             ZStack(alignment: .bottom) {

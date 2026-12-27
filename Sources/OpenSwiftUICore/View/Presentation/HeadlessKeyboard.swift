@@ -15,7 +15,11 @@ package struct HeadlessKeyboard: Equatable {
     /// The bottom safe area of the bars around the view (a tab bar's), which the keyboard goes over.
     package var containerBottom: CGFloat = 0
 
-    package init(height: CGFloat = 0, containerBottom: CGFloat = 0) {
+    /// The window's own bottom safe area, which the keyboard covers.
+    package var windowBottom: CGFloat = 0
+
+    package init(height: CGFloat = 0, containerBottom: CGFloat = 0, windowBottom: CGFloat = 0) {
+        self.windowBottom = windowBottom
         self.height = height
         self.containerBottom = containerBottom
     }

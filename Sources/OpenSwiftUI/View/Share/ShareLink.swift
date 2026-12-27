@@ -39,3 +39,36 @@ extension ShareLink where Data == CollectionOfOne<URL>, PreviewImage == Never, P
         self.label = label()
     }
 }
+
+@available(OpenSwiftUI_v4_0, *)
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Data.Element == URL {
+    /// Creates an instance that presents the share interface for a collection of URLs.
+    public init(items: Data, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) {
+        self.init(items: items, label: label())
+    }
+}
+
+@available(OpenSwiftUI_v4_0, *)
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Data.Element == String {
+    /// Creates an instance that presents the share interface for a collection of strings.
+    public init(items: Data, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) {
+        self.init(items: items, label: label())
+    }
+}
+
+/// What can be shared is another framework's to say (Core Transferable): the overlay that has it says so of `offering`.
+@_spi(ForOpenSwiftUIOnly)
+@available(OpenSwiftUI_v4_0, *)
+extension ShareLink {
+    public init(offering items: Data, label: Label) {
+        self.init(items: items, label: label)
+    }
+}
+
+@_spi(ForOpenSwiftUIOnly)
+@available(OpenSwiftUI_v4_0, *)
+extension ShareLink where Label == DefaultShareLinkLabel {
+    public init(offering items: Data, title: Text?) {
+        self.init(items: items, label: DefaultShareLinkLabel(title: title))
+    }
+}
