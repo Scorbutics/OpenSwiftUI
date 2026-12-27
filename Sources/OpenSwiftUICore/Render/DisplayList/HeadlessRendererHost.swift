@@ -361,6 +361,17 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         pendingUpdate = min(pendingUpdate ?? delay, delay)
     }
 
+    #if !os(WASI)
+    /// A change made between two frames waits for the next one, as it does where a display link draws after
+    /// each turn of the run loop. Applied in the run loop's own turns, several of them count as one frame's
+    /// updates, and the last is dropped as a cycle (``UpdateCycleDetector``): a field edited as soon as it is
+    /// there had no keyboard.
+    package func beginTransaction() {
+        guard !isRendering else { return }
+        requestUpdate(after: 0)
+    }
+    #endif
+
     /// The longest the renderer's clock runs to settle one render: an animation that never ends
     /// (`repeatForever`) is drawn where it is then.
     package static let settleLimit: Double = 10
