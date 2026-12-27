@@ -142,6 +142,8 @@ private struct ScrollingContent<Content: View>: View {
     @State private var start: CGSize?
     @State private var extent = ScrollExtent()
     @State private var viewport = ScrollViewport()
+    /// Whether it begins at the top of its tab's page, or of the window without one.
+    @State private var isAtPageTop = false
     @State private var ownReveal = ScrollReveal()
 
     @State private var requests = ScrollHost()
@@ -232,6 +234,10 @@ private struct ScrollingContent<Content: View>: View {
             viewport = $0
             tellBars(touching: $0.insets)
             tellLazy()
+        }
+        .onGeometryChange(for: Bool.self, of: { $0.frame(in: .named(TabPage.name)).minY < 1 }) {
+            isAtPageTop = $0
+            tellBars(isAtPageTop: $0)
         }
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
             reveal.viewport = $0
@@ -410,13 +416,18 @@ private struct ScrollingContent<Content: View>: View {
     }
 
     /// Tells the bars this viewport touches where the content is.
-    private func tellBars(touching insets: EdgeInsets? = nil) {
+    private func tellBars(touching insets: EdgeInsets? = nil, isAtPageTop: Bool? = nil) {
         guard isVertical else { return }
         let insets = insets ?? viewport.insets
         let offset = configuration.defaultAnchor != nil && !isMoved ? extent.start.height : offsetY
         if insets.top > 0 { navigationBar?.moved(offset) }
+        // The bar at the bottom follows a scroll view that begins under what is over the page, or at its top: over one
+        // with something of the page above it, it has no background (rick-and-morty's characters under their filter,
+        // motu's run 52068125286; its other two lists have one). The top is the tab's own, wherever the tabs are (its Smalls,
+        // run 52091484155, 92 points down).
+        let isPages = insets.top > 0 || isAtPageTop ?? self.isAtPageTop
         // Half a pixel at the largest scale is not content left.
-        let isUnder = insets.bottom > 0 && extent.upper.height - offset > 1.0 / 6
+        let isUnder = isPages && insets.bottom > 0 && extent.upper.height - offset > 1.0 / 6
         if isUnderBottomBar != isUnder { isUnderBottomBar = isUnder }
     }
 

@@ -466,7 +466,7 @@ extension View {
         arrowEdge: Edge? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View where Content: View {
-        popoverPresenting(isPresented: isPresented) { content() }
+        popoverPresenting(isPresented: isPresented, place: PopoverPlace(anchor: attachmentAnchor, edge: arrowEdge)) { content() }
     }
 
     /// Presents a popover using the given item as a data source for the popover's content.
@@ -476,21 +476,22 @@ extension View {
         arrowEdge: Edge? = nil,
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View where Item: Identifiable, Content: View {
-        popoverPresenting(isPresented: presentedBinding(item)) { item.wrappedValue.map(content) }
+        popoverPresenting(isPresented: presentedBinding(item), place: PopoverPlace(anchor: attachmentAnchor, edge: arrowEdge)) { item.wrappedValue.map(content) }
     }
 
-    /// A popover: in a regular width (an iPad) under the view that presents it, its arrow on the
-    /// middle of that view's bottom edge (the anchor and arrow edge are not applied yet); in a
-    /// compact width a page sheet, as UIKit adapts a popover there (the `popover` documentation).
+    /// A popover: in a regular width (an iPad) at the view that presents it; in a compact width a page
+    /// sheet, as UIKit adapts a popover there (the `popover` documentation), unless its content asks not to
+    /// be adapted (`presentationCompactAdaptation`).
     nonisolated func popoverPresenting<Content: View>(
         isPresented: Binding<Bool>,
+        place: PopoverPlace = PopoverPlace(),
         content: @escaping () -> Content?
     ) -> some View {
-        presenting(.sheet, regularKind: .popover, isPresented: isPresented) { context in
+        presenting(.sheet, regularKind: .popover, isPresented: isPresented, place: place) { context in
             content().map { content in
-                context.isRegular
-                    ? AnyView(PopoverLayer(content: content, anchor: context.anchor, dismiss: context.dismiss))
-                    : AnyView(SheetLayer(content: content, dismiss: context.dismiss))
+                context.isPopover
+                    ? AnyView(PopoverLayer(content: content.adaptation(context), place: place, anchor: context.anchor, dismiss: context.dismiss))
+                    : AnyView(SheetLayer(content: content.adaptation(context), dismiss: context.dismiss))
             }
         }
     }
@@ -598,7 +599,7 @@ extension View {
 
     /// Specifies how to adapt a presentation to compact size classes.
     nonisolated public func presentationCompactAdaptation(_ adaptation: PresentationAdaptation) -> some View {
-        self
+        preference(key: CompactAdaptationKey.self, value: adaptation.storage)
     }
 
     /// Specifies how to adapt a presentation to horizontally and vertically compact size classes.
@@ -606,7 +607,21 @@ extension View {
         horizontal horizontalAdaptation: PresentationAdaptation,
         vertical verticalAdaptation: PresentationAdaptation
     ) -> some View {
-        self
+        preference(key: CompactAdaptationKey.self, value: horizontalAdaptation.storage)
+    }
+
+    /// Hands what the content asks of a compact width to who presents it.
+    fileprivate func adaptation(_ context: PresentationContext) -> some View {
+        onPreferenceChange(CompactAdaptationKey.self) { context.adapt($0) }
+    }
+}
+
+/// What a presentation's content asks for in a compact width.
+struct CompactAdaptationKey: PreferenceKey {
+    static var defaultValue: PresentationAdaptation.Storage { .automatic }
+
+    static func reduce(value: inout PresentationAdaptation.Storage, nextValue: () -> PresentationAdaptation.Storage) {
+        if value == .automatic { value = nextValue() }
     }
 }
 

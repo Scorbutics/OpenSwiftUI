@@ -91,8 +91,6 @@ struct WheelColumn<Row>: View where Row: View {
                     .font(.system(size: distance == 0 ? 23.5 : 21))
                     .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
                     .frame(height: 32)
-                    .contentShape(Rectangle())
-                    .onTapGesture { choose(index) }
                     .accessibilityHidden(distance != 0)
                     .opacity(WheelRow.opacity[step] * (isEnabled(index) ? 1 : WheelRow.disabled))
                     .scaleEffect(x: WheelRow.width[step], y: WheelRow.height[step])
@@ -105,6 +103,12 @@ struct WheelColumn<Row>: View where Row: View {
         .accessibilityElement(children: .combine)
         .frame(height: 216)
         .contentShape(Rectangle())
+        // Anywhere in the column: the row at that height.
+        .onTapGesture { place in
+            let y = place.y - 108
+            func far(_ distance: Int) -> CGFloat { abs((distance < 0 ? -1 : 1) * WheelRow.offset[abs(distance)] - y) }
+            if let distance = shown.min(by: { far($0) < far($1) }) { choose(index(distance)) }
+        }
         .gesture(DragGesture(minimumDistance: 8)
             .onChanged { drag in
                 let rows = Int((-drag.translation.height / 32).rounded())

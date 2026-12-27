@@ -9,6 +9,8 @@
 //  is presented is not drawn.
 
 import Foundation
+@_spi(ForOpenSwiftUIOnly)
+@_spi(Headless)
 import OpenSwiftUICore
 
 /// What a presented layer is drawn with.
@@ -20,6 +22,10 @@ struct PresentationContext {
     /// Whether the window is regular in width, as an iPad's: a sheet is a form sheet there, a
     /// confirmation dialog a popover.
     var isRegular: Bool
+    /// Whether what can be a popover is one: in a regular width, or its content asks not to be adapted.
+    var isPopover = false
+    /// Told what the content asks of a compact width.
+    var adapt: (PresentationAdaptation.Storage) -> Void = { _ in }
 }
 
 extension View {
@@ -44,6 +50,7 @@ struct PresentationModifier: ViewModifier {
     var regularKind: PresentedLayer.Kind?
     var isPresented: Binding<Bool>
     var onDismiss: (() -> Void)?
+    var place = PopoverPlace()
     /// The layer, given how it is drawn; nil when there is nothing to present.
     var layer: (PresentationContext) -> AnyView?
 
@@ -57,6 +64,10 @@ struct PresentationModifier: ViewModifier {
     @Environment(\.horizontalSizeClass)
     private var sizeClass
 
+    /// What the content asks of a compact width: known once it is made, and kept for the next time.
+    @State
+    private var adaptation = PresentationAdaptation.Storage.automatic
+
     /// Dismissed, though the binding still says true (its setter does something else): it stays away until the
     /// binding has said false (the oracle, motu's recording of pwnagotchi, run 51589440962: an alert's OK).
     @State
@@ -69,22 +80,28 @@ struct PresentationModifier: ViewModifier {
             if binding.wrappedValue { isDismissed = true }
         }
         let isRegular = sizeClass == .regular
-        let context = PresentationContext(dismiss: dismiss, anchor: anchor, isRegular: isRegular)
-        let shown = isRegular ? regularKind ?? kind : kind
+        let isPopover = regularKind == .popover && (isRegular || adaptation == .popover || adaptation == .none)
+        let anchor = regularKind == .popover ? place.rect(in: anchor) : anchor
+        let context = PresentationContext(
+            dismiss: dismiss, anchor: anchor, isRegular: isRegular, isPopover: isPopover, adapt: { adaptation = $0 }
+        )
+        let shown = isRegular || isPopover ? regularKind ?? kind : kind
         content
             .background {
                 // Only what a popover points at is followed: a sheet's or an alert's presenter
                 // moving (scrolled) updates nothing.
                 if kind == .popover || regularKind == .popover {
                     GeometryReader { proxy in
-                        Color.clear.onChange(of: proxy.frame(in: .global), initial: true) { _, frame in anchor = frame }
+                        Color.clear.onChange(of: proxy.frame(in: .global), initial: true) { _, frame in self.anchor = frame }
                     }
                 }
             }
             .background {
                 if binding.wrappedValue, !isDismissed, let view = layer(context) {
                     PresentedLayerSource(
-                        id: id, kind: shown, view: view, anchor: anchor,
+                        id: id, kind: shown, view: view,
+                        // A popover grows from its arrow's tip, at the bottom of what is said here.
+                        anchor: isPopover && place.isAbove ? CGRect(x: anchor.minX, y: anchor.minY, width: anchor.width, height: 0) : anchor,
                         dimming: shown == .actionSheet ? AnyView(ActionSheetDimming(dismiss: dismiss)) : nil
                     )
                 }
@@ -177,10 +194,11 @@ extension View {
         regularKind: PresentedLayer.Kind? = nil,
         isPresented: Binding<Bool>,
         onDismiss: (() -> Void)? = nil,
+        place: PopoverPlace = PopoverPlace(),
         context layer: @escaping (PresentationContext) -> AnyView?
     ) -> some View {
         modifier(PresentationModifier(
-            kind: kind, regularKind: regularKind, isPresented: isPresented, onDismiss: onDismiss, layer: layer
+            kind: kind, regularKind: regularKind, isPresented: isPresented, onDismiss: onDismiss, place: place, layer: layer
         ))
     }
 }
@@ -322,47 +340,148 @@ struct CoverLayer<Content: View>: View {
 /// bottom edge (SheetMotionProbe on the iPad, capture 50951040719: under a text whose bottom edge is at
 /// 73, the popover view at 89, 73, 99 × 102 and its content 13 points lower, in views of corner 13 and
 /// a shape mask; the confirmation dialog's under its 834-point-wide presenter, 304 wide, centred at 417).
-/// A touch outside it dismisses it. The arrow's width is not measured (36 points here).
+/// A touch outside it dismisses it. The arrow is 26 points wide, and on an iPhone the box keeps 19 from the window's sides
+/// (motu's Smalls, run 52091484155).
 struct PopoverLayer<Content: View>: View {
     var content: Content
+    var place = PopoverPlace()
     var anchor: CGRect
     var dismiss: DismissAction
 
+    @Environment(\._headlessWindow) private var window
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     static var cornerRadius: CGFloat { 13 }
-    static var arrowWidth: CGFloat { 36 }
+    static var arrowWidth: CGFloat { 26 }
 
     var body: some View {
-        let tip = CGPoint(x: anchor.midX, y: anchor.maxY)
-        let arrow = PresentedLayer.popoverArrowHeight
-        GeometryReader { proxy in
-            ZStack(alignment: .topLeading) {
-                // A touch outside the popover dismisses it.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { dismiss() }
-                    .accessibilityHidden(true)
-                PopoverArrow()
-                    .fill(.background)
-                    .frame(width: Self.arrowWidth, height: arrow)
-                    .alignmentGuide(.leading) { _ in -(tip.x - Self.arrowWidth / 2) }
-                    .alignmentGuide(.top) { _ in -tip.y }
-                    .accessibilityHidden(true)
-                content
-                    .presented(dismiss)
-                    .fixedSize()
-                    .background(.background)
-                    .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-                    .accessibilityElement(children: .contain)
-                    .accessibilityAddTraits(.isModal)
-                    // Centred on the tip, inside the window.
-                    .alignmentGuide(.leading) { box in
-                        -min(max(tip.x - box.width / 2, 0), max(proxy.size.width - box.width, 0))
-                    }
-                    .alignmentGuide(.top) { _ in -(tip.y + arrow) }
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        PopoverLayout(anchor: anchor, isAbove: place.isAbove, safeArea: window?.safeArea ?? EdgeInsets(), margin: sizeClass == .regular ? 0 : 19 + 1.0 / 3) {
+            // A touch outside the popover dismisses it.
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+                .accessibilityHidden(true)
+            PopoverShadow(cornerRadius: Self.cornerRadius)
+            arrow
+            arrow.rotationEffect(.degrees(180))
+            content
+                .presented(dismiss)
+                .fixedSize()
+                // No less than 68 points tall on an iPhone.
+                .frame(minHeight: sizeClass == .regular ? nil : 68)
+                .background(.background)
+                .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
         }
         .ignoresSafeArea()
+    }
+
+    private var arrow: some View {
+        PopoverArrow()
+            .fill(.background)
+            .frame(width: Self.arrowWidth, height: PresentedLayer.popoverArrowHeight)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Where a popover is attached to the view that presents it, and the edge of that attachment its arrow is at. An edge
+/// at a side is taken as no edge said: such a popover is under the view (WIP: not measured).
+struct PopoverPlace {
+    var anchor: PopoverAttachmentAnchor = .rect(.bounds)
+    var edge: Edge?
+
+    var isAbove: Bool { edge == .bottom }
+
+    /// The attachment in the window, `frame` being the view's (a part of it given as a rectangle is not told apart).
+    func rect(in frame: CGRect) -> CGRect {
+        guard case let .point(unit) = anchor else { return frame }
+        return CGRect(x: frame.minX + unit.x * frame.width, y: frame.minY + unit.y * frame.height, width: 0, height: 0)
+    }
+}
+
+/// What is around a popover, its shadow, its arrow up, its arrow down and its box, in this order: the box centred on the
+/// arrow's tip inside the window, on the side of the anchor asked for where it has the room, else on the other.
+private struct PopoverLayout: Layout {
+    var anchor: CGRect
+    var isAbove: Bool
+    var safeArea: EdgeInsets
+    /// How near the window's sides the box comes.
+    var margin: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let box = subviews[4].sizeThatFits(.unspecified), arrow = PresentedLayer.popoverArrowHeight
+        let above = anchor.minY - safeArea.top, below = bounds.height - safeArea.bottom - anchor.maxY
+        let isAbove = isAbove ? above >= box.height + arrow || above > below : below < box.height + arrow && above > below
+        let tip = CGPoint(x: bounds.minX + anchor.midX, y: bounds.minY + (isAbove ? anchor.minY : anchor.maxY))
+        let away = CGPoint(x: bounds.minX - 10000, y: bounds.minY)
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        let x = min(max(tip.x - box.width / 2, bounds.minX + margin), max(bounds.maxX - margin - box.width, bounds.minX + margin))
+        let place = CGPoint(x: x, y: isAbove ? tip.y - arrow - box.height : tip.y + arrow)
+        // The arrow keeps off the box's corners: an iPhone's is at 36 from the side where its view is nearer than 25
+        // (motu's Smalls, run 52091484155: at 36 for a view 16 from it, at the view's own 25 on the other side).
+        let from = tip.x - x, near = min(36, box.width / 2)
+        let arrowX = x + (from < 25 ? max(from, near) : box.width - from < 24.5 ? min(from, box.width - near) : from)
+        subviews[1].place(at: place, proposal: ProposedViewSize(box))
+        subviews[2].place(at: isAbove ? away : CGPoint(x: arrowX, y: tip.y), anchor: .top, proposal: .unspecified)
+        subviews[3].place(at: isAbove ? CGPoint(x: arrowX, y: tip.y) : away, anchor: .bottom, proposal: .unspecified)
+        subviews[4].place(at: place, proposal: ProposedViewSize(box))
+    }
+}
+
+/// What a popover throws around it: as dark at its edge whatever its size, black at 21 of 255, and gone 128 points from
+/// it (an iPhone's, over white, motu's Smalls, run 52091484155). A side is one gradient, a corner another, the box over
+/// what they leave between them.
+private struct PopoverShadow: View {
+    var cornerRadius: CGFloat
+
+    private static let reach: CGFloat = 128
+
+    /// The darkness every 16 points away from the edge, of 255.
+    private static let darkness: [Double] = [21, 17, 13.3, 11, 9, 7.4, 6, 5, 4, 2.9, 2, 1.4, 1, 0.5, 0]
+    private static let at: [CGFloat] = [0, 16, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128]
+
+    private func gradient(from start: CGFloat) -> Gradient {
+        Gradient(stops: zip(Self.at, Self.darkness).map {
+            Gradient.Stop(color: .black.opacity($1 / 255), location: (start + $0) / (start + Self.reach))
+        })
+    }
+
+    private func corner(_ center: UnitPoint) -> some View {
+        RadialGradient(gradient: gradient(from: cornerRadius), center: center, startRadius: 0, endRadius: cornerRadius + Self.reach)
+            .frame(width: cornerRadius + Self.reach, height: cornerRadius + Self.reach)
+    }
+
+    private func side(_ start: UnitPoint, _ end: UnitPoint) -> some View {
+        LinearGradient(gradient: gradient(from: cornerRadius), startPoint: start, endPoint: end)
+    }
+
+    var body: some View {
+        let edge = cornerRadius + Self.reach
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                corner(.bottomTrailing)
+                side(.bottom, .top).frame(height: edge)
+                corner(.bottomLeading)
+            }
+            HStack(spacing: 0) {
+                side(.trailing, .leading).frame(width: edge)
+                Color.clear
+                side(.leading, .trailing).frame(width: edge)
+            }
+            HStack(spacing: 0) {
+                corner(.topTrailing)
+                side(.top, .bottom).frame(height: edge)
+                corner(.topLeading)
+            }
+        }
+        .padding(-Self.reach)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

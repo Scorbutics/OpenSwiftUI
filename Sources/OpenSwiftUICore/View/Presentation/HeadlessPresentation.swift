@@ -180,7 +180,7 @@ package struct HeadlessPresentationRoot: View {
     package var body: some View {
         let isReceded = layers.contains { $0.kind == .sheet && lowSheets[$0.id] == nil }
         let isDimmed = isReceded || layers.contains { $0.kind == .sheet && lowSheets[$0.id]?.isDimming == true }
-        let isTintDimmed = isDimmed || layers.contains { [.alert, .actionSheet, .formSheet].contains($0.kind) }
+        let isTintDimmed = isDimmed || layers.contains { [.alert, .actionSheet, .formSheet, .popover].contains($0.kind) }
         let keyboard = layers.last { $0.kind == .keyboard }
         // What is over the app, where the field is: only that moves for the keyboard (the oracle, motu's
         // recording of github-contributions, run 51463261083: an alert's field; the page under it stays).

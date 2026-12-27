@@ -105,6 +105,24 @@ extension TabView {
 @MainActor
 public enum _HeadlessTabBar {
     public static var isHiddenByDefault: @MainActor () -> Bool = { false }
+
+    public struct Look {
+        /// The bar's own background, in place of what is drawn while content is under it.
+        public var background: Color?
+        /// The colour of the tabs not selected.
+        public var unselected: Color?
+        /// Whether nothing is seen through it (`isTranslucent = false`): what the tabs show ends at the bar.
+        public var isOpaque: Bool
+
+        public init(background: Color? = nil, unselected: Color? = nil, isOpaque: Bool = false) {
+            self.background = background
+            self.isOpaque = isOpaque
+            self.unselected = unselected
+        }
+    }
+
+    /// The look at the scroll edge (true), or with content under the bar.
+    public static var look: @MainActor (_ isAtScrollEdge: Bool) -> Look = { _ in Look() }
 }
 
 /// What a container's content keeps clear of the keyboard, past the container's own bars of `bottom` points.
@@ -190,7 +208,10 @@ private struct TabViewLayout: View {
             } else if !isBarHidden {
                 // Content under the bar shows through it blurred; at the content's end, and over what
                 // does not scroll, the bar has no background (motu's TabBarProbe, capture 51113133664).
-                if covered.contains(selected) {
+                let isCovered = covered.contains(selected)
+                if let color = _HeadlessTabBar.look(!isCovered).background {
+                    color.frame(height: barHeight)
+                } else if isCovered {
                     BarBackground(edge: .top).frame(height: barHeight)
                 }
                 bar
@@ -215,6 +236,8 @@ private struct TabViewLayout: View {
             // The keyboard goes over the bar, and the content keeps clear of it.
             .modifier(KeyboardOverBars(bottom: barHeight, below: below))
             .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
+            .modifier(TabEnd(height: !isPaged && !isBarHidden && _HeadlessTabBar.look(true).isOpaque ? barHeight : nil))
+            .coordinateSpace(.named(TabPage.name))
             .accessibilityElement(children: .contain)
             .modifier(TabPlace(
                 isSelected: index == selected,
@@ -227,6 +250,7 @@ private struct TabViewLayout: View {
 
     private var bar: some View {
         TabBar(
+            unselected: _HeadlessTabBar.look(!covered.contains(selected)).unselected,
             items: subviews.map { TabBarItem.Content(values: $0.containerValues) }.filter { !$0.values.isHidden },
             selected: selected,
             select: { shown in
@@ -280,6 +304,32 @@ private struct TabPlace: ViewModifier {
         } else {
             content.opacity(isSelected ? 1 : 0)
         }
+    }
+}
+
+/// The space of a tab's page, from its top.
+enum TabPage {
+    static let name = "_HeadlessTabPage"
+}
+
+/// What a tab shows ends at a bar nothing is seen through.
+private struct TabEnd: ViewModifier {
+    var height: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let height {
+            content.clipShape(AboveBar(height: height))
+        } else {
+            content
+        }
+    }
+}
+
+private struct AboveBar: Shape {
+    var height: CGFloat
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(0, rect.height - height)))
     }
 }
 
@@ -355,6 +405,7 @@ private struct PageIndex: View {
 
 /// The bar of a tab view: its items side by side, inset 2 points from its sides and 1 from its top.
 private struct TabBar: View {
+    var unselected: Color?
     var items: [TabBarItem.Content]
     var selected: Int
     var select: @MainActor (Int) -> Void
@@ -365,7 +416,7 @@ private struct TabBar: View {
         // 4 apart (motu's recordings of three apps, run 51463261083: four at 2, 103, 203 and 304, 96.5 wide).
         HStack(spacing: 4) {
             ForEach(items.indices, id: \.self) { index in
-                TabBarItem(content: items[index], isSelected: index == selected, select: { select(index) })
+                TabBarItem(content: items[index], isSelected: index == selected, unselected: unselected, select: { select(index) })
             }
         }
         .padding(EdgeInsets(top: 1, leading: 2, bottom: 0, trailing: 2))
@@ -390,6 +441,7 @@ private struct TabBarItem: View {
 
     var content: Content
     var isSelected: Bool
+    var unselected: Color?
     var select: @MainActor () -> Void
 
     @Environment(\.tintColor)
@@ -410,7 +462,7 @@ private struct TabBarItem: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.cellHeight)
-        .foregroundStyle(isSelected ? tint ?? .accentColor : Color(red: 0.6, green: 0.6, blue: 0.6))
+        .foregroundStyle(isSelected ? tint ?? .accentColor : unselected ?? Color(red: 0.6, green: 0.6, blue: 0.6))
         .contentShape(Rectangle())
         .onTapGesture { select() }
         .disabled(values.isDisabled)

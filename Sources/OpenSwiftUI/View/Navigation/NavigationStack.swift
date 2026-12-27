@@ -150,6 +150,9 @@ public struct NavigationStack<Data, Root>: View where Root: View {
         .environment(\.navigationPush, NavigationPushAction(
             push: { view, animated, onPop in NavigationPushed.push(view, on: stack, animated: animated, onPop: onPop) },
             pop: { id in NavigationPushed.pop(id, from: stack) },
+            replace: { id, view in
+                if let index = stack.wrappedValue.firstIndex(where: { $0.id == id }) { stack.wrappedValue[index].view = view }
+            },
             append: { value in
                 if let access { access.append(&path, value) } else { ownPath.append(value.value) }
             }
@@ -495,16 +498,20 @@ struct NavigationPushAction {
     var push: @MainActor (AnyView, _ animated: Bool, _ onPop: (@MainActor () -> Void)?) -> Int
     /// Pops a pushed view by its id, and what was pushed over it.
     var pop: @MainActor (Int) -> Void
+    /// Shows a pushed view as who pushed it now makes it.
+    var replace: @MainActor (Int, AnyView) -> Void
     /// Appends a value to the stack's path: a value link's action.
     var append: @MainActor (NavigationPath.Element) -> Void
 
     init(
         push: @escaping @MainActor (AnyView, Bool, (@MainActor () -> Void)?) -> Int,
         pop: @escaping @MainActor (Int) -> Void,
+        replace: @escaping @MainActor (Int, AnyView) -> Void = { _, _ in },
         append: @escaping @MainActor (NavigationPath.Element) -> Void = { _ in }
     ) {
         self.push = push
         self.pop = pop
+        self.replace = replace
         self.append = append
     }
 }

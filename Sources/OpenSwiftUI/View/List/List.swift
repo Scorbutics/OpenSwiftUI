@@ -659,8 +659,11 @@ struct ListRow: View {
                     ListMetrics.rowBackground
                 }
             }
-            if separator.isShown(.top), top != .none { line(.top, top, tint) }
-            if separator.isShown(.bottom), bottom != .none { line(.bottom, bottom, tint) }
+            // A grouped section's first and last lines, from edge to edge, are the section's too (TinniPal, motu's run
+            // 52068125286: `listSectionSeparator(.hidden)` leaves none).
+            let section = subview[ListSectionSeparatorTraitKey.self]
+            if separator.isShown(.top), top != .none, top != .cell || section.isShown(.top) { line(.top, top, tint) }
+            if separator.isShown(.bottom), bottom != .none, bottom != .cell || section.isShown(.bottom) { line(.bottom, bottom, tint) }
         }
     }
 

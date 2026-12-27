@@ -65,15 +65,23 @@ struct AssetImageSet {
               let images = json["images"] as? [[String: Any]]
         else { return nil }
         entries = images.compactMap { image in
-            guard let name = image["filename"] as? String,
-                  ["png", "jpg", "jpeg", "svg"].contains((name as NSString).pathExtension.lowercased())
+            guard var name = image["filename"] as? String else { return nil }
+            // A PDF is drawn from what the app's build made of it beside it: an SVG, or a picture three pixels to a point
+            // when its paints are more than outlines.
+            var scale = (image["scale"] as? String).flatMap { Double($0.dropLast()) }.map { CGFloat($0) }
+            if (name as NSString).pathExtension.lowercased() == "pdf" {
+                let isPicture = FileManager.default.fileExists(atPath: directory.appendingPathComponent(name + ".png").path)
+                name += isPicture ? ".png" : ".svg"
+                if isPicture { scale = 3 }
+            }
+            guard ["png", "jpg", "jpeg", "svg"].contains((name as NSString).pathExtension.lowercased())
             else { return nil }
             let luminosity = (image["appearances"] as? [[String: Any]] ?? [])
                 .first { $0["appearance"] as? String == "luminosity" }?["value"] as? String
             return Entry(
                 file: directory.appendingPathComponent(name),
                 idiom: image["idiom"] as? String ?? "universal",
-                scale: (image["scale"] as? String).flatMap { Double($0.dropLast()) }.map { CGFloat($0) },
+                scale: scale,
                 dark: luminosity == "dark",
                 light: luminosity == "light",
                 other: luminosity != nil && luminosity != "dark" && luminosity != "light"

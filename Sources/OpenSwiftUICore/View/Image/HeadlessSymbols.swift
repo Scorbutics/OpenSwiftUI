@@ -109,7 +109,14 @@ package enum HeadlessSymbols {
 
     package struct Table: Decodable {
         package var symbols: [String: Symbol]
+        /// Names iOS has that the table has no drawing for.
+        package var undrawn: [String]?
     }
+
+    nonisolated(unsafe) private static var undrawn: Set<String> = []
+
+    /// Whether iOS has a symbol of this name, as far as the table says; without a table, any name is one.
+    package static func exists(_ name: String) -> Bool { table.isEmpty || table[name] != nil || undrawn.contains(name) }
 
     /// The table, read from `OPENSWIFTUI_SYMBOLS` when first used; tests may set their own.
     nonisolated(unsafe) package static var table: [String: Symbol] = {
@@ -119,7 +126,9 @@ package enum HeadlessSymbols {
             return [:]
         }
         do {
-            return try JSONDecoder().decode(Table.self, from: data).symbols
+            let read = try JSONDecoder().decode(Table.self, from: data)
+            undrawn = Set(read.undrawn ?? [])
+            return read.symbols
         } catch {
             Log.externalWarning("OPENSWIFTUI_SYMBOLS (\(path)) is not a symbol table: \(error)")
             return [:]
@@ -384,5 +393,11 @@ package final class HeadlessSymbolContents: VectorImageContents {
         }
         return path
     }
+}
+
+/// The names of the system's symbols, for what makes images of them outside SwiftUI.
+@_spi(Headless)
+public enum _HeadlessSymbolNames {
+    public static func exists(_ name: String) -> Bool { HeadlessSymbols.exists(name) }
 }
 #endif

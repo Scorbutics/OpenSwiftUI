@@ -190,4 +190,51 @@ struct DateWheels: View {
 
     private func set(_ date: Date) { configuration.selection = date }
 }
+
+// MARK: - CountDownWheels
+
+/// How long, in hours and minutes: UIKit's `countDownTimer` date picker, its two units named beside the band's rows
+/// (motu's Smalls on iOS, run 52091484155: the wheels at 78 and 163 of 320, their rows without a turn-over).
+@_spi(Headless)
+public struct _HeadlessCountDownWheels: View {
+    var duration: Binding<TimeInterval>
+    var minuteInterval: Int
+
+    public init(duration: Binding<TimeInterval>, minuteInterval: Int = 1) {
+        self.duration = duration
+        self.minuteInterval = max(1, minuteInterval)
+    }
+
+    public var body: some View {
+        let all = max(0, Int(duration.wrappedValue / 60)), hours = min(all / 60, 23), minutes = all % 60
+        WheelBand {
+            HStack(spacing: 5) {
+                wheel(24, step: 1, value: hours, unit: hours == 1 ? "hour" : "hours", side: -0.2) { $0 * 60 + minutes }
+                wheel(60 / minuteInterval, step: minuteInterval, value: minutes, unit: "min", side: 0.2) { hours * 60 + $0 }
+            }
+        }
+        .frame(width: 320)
+    }
+
+    /// 80 points wide, its numbers ending 28.5 from its start and its unit beginning at 35.
+    private func wheel(_ count: Int, step: Int, value: Int, unit: String, side: CGFloat, minutes: @escaping (Int) -> Int) -> some View {
+        WheelColumn(
+            count: count, selected: min(value / step, count - 1),
+            inset: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 51.5), alignment: .trailing, side: side,
+            // A countdown has a minute at least.
+            select: { duration.wrappedValue = TimeInterval(max(1, minutes($0 * step)) * 60) }
+        ) { index in
+            Text(verbatim: "\(index * step)").fixedSize()
+        }
+        .overlay(alignment: .leading) {
+            Text(verbatim: unit)
+                .font(.system(size: 17, weight: .semibold))
+                .fixedSize()
+                .padding(.leading, 35)
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .combine)
+        .frame(width: 80)
+    }
+}
 #endif

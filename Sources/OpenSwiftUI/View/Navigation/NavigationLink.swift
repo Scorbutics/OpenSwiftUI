@@ -9,6 +9,7 @@
 //  stack, or appends its value to the stack's path, and a link in a list row is drawn as any button.
 //
 
+import OpenAttributeGraphShims
 public import OpenSwiftUICore
 
 // MARK: - NavigationLink
@@ -132,6 +133,10 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
                 push?.pop(id)
             }
         }
+        // What it leads to is made with the link: pushed, it goes on following what the link is made of.
+        .onChange(of: MadeDestination(destination)) { _, made in
+            if let id = pushed, let destination = made.destination { push?.replace(id, AnyView(destination)) }
+        }
     }
 
     private func show(animated: Bool) {
@@ -148,6 +153,15 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
 
 @available(*, unavailable)
 extension NavigationLink: Sendable {}
+
+/// A destination as it was made, equal to another that shows the same.
+struct MadeDestination<Destination: View>: Equatable {
+    var destination: Destination?
+
+    init(_ destination: Destination?) { self.destination = destination }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { compareValues(lhs.destination, rhs.destination) }
+}
 
 @available(OpenSwiftUI_v1_0, *)
 extension NavigationLink where Label == Text {

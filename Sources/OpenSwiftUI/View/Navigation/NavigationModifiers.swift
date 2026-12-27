@@ -127,6 +127,10 @@ private struct PresentedDestination<Destination: View>: ViewModifier {
                     push?.pop(id)
                 }
             }
+            .onChange(of: MadeDestination(destination)) { _, made in
+                // (An item's: none once it is nil, when the page slides out as it was.)
+                if let id = pushed, isPresented.wrappedValue, let destination = made.destination { push?.replace(id, AnyView(destination)) }
+            }
     }
 
     private func show(animated: Bool) {
