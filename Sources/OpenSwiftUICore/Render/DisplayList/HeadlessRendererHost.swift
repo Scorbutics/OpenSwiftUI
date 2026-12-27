@@ -268,6 +268,9 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
         return handOff(printsTree: ProcessEnvironment.bool(forKey: "OPENSWIFTUI_PRINT_TREE") ?? false)
     }
 
+    /// The last snapshot's paths, as they were written.
+    private let paths = HeadlessPathCache()
+
     /// The display list the graph holds now, as a snapshot: the hand-off of the last frame.
     private func handOff(printsTree: Bool = false) -> _HeadlessSnapshot {
         func snapshot() -> _HeadlessSnapshot {
@@ -275,7 +278,7 @@ final package class HeadlessRendererHost: ViewRendererHost, ViewGraphRenderDeleg
             if printsTree {
                 print("View \(address(of: self)) at \(currentTimestamp):\n\(list.description)")
             }
-            return _HeadlessSnapshot(list, size: size, scale: scale, culled: cullsToBounds)
+            return _HeadlessSnapshot(list, size: size, scale: scale, culled: cullsToBounds, paths: paths)
         }
         guard let frameTracer else { return snapshot() }
         return frameTracer.handOff(snapshot)

@@ -52,7 +52,10 @@ extension View {
     ///         }
     ///     }
     @available(OpenSwiftUI_v5_0, *)
+    // Emitted into its client for Apple's binaries alone; off them another file of this module, optimized, looks for it.
+    #if canImport(Darwin)
     @_alwaysEmitIntoClient
+    #endif
     nonisolated public func transition<T>(_ transition: T) -> some View where T: Transition {
         self.transition(AnyTransition(transition))
     }

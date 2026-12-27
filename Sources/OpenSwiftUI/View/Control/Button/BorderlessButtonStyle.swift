@@ -107,9 +107,23 @@ private struct BorderlessButtonStyleBase: ButtonStyle {
     @Environment(\.keyboardShortcut) var keyboardShortcut: KeyboardShortcut?
     @Environment(\.controlSize) var controlSize: ControlSize
     @Environment(\.isEnabled) var isEnabled: Bool
+    #if !canImport(Darwin)
+    @Environment(\.barItemPlace) private var barItemPlace
+    @Environment(\.tint) private var tint
+    #endif
 
     init() {
         _openSwiftUIEmptyStub()
+    }
+
+    /// The role that colours the label: in a bar, the app's tint goes before a destructive one's red (motu's recording of
+    /// CookieJar, run 51936490132).
+    private func colouring(_ role: ButtonRole?) -> ButtonRole? {
+        #if canImport(Darwin)
+        role
+        #else
+        barItemPlace != nil && tint != nil ? nil : role
+        #endif
     }
 
     var defaultWeight: Font.Weight {
@@ -137,7 +151,7 @@ private struct BorderlessButtonStyleBase: ButtonStyle {
         .multilineTextAlignment(isLinkedOnOrAfter(.v3) ? .center : .leading)
         .buttonDefaultRenderingMode()
         .defaultForegroundStyle(BorderlessButtonLabelShapeStyle(
-            role: configuration.role,
+            role: colouring(configuration.role),
             isEnabled: isEnabled,
             defaultForegroundStyle: TintShapeStyle()
         ))

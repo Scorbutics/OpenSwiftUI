@@ -51,19 +51,21 @@ public struct TextEditor: View {
         #endif
     }
 
-    /// The text, and the caret at its end.
+    /// The text, and the caret at its end. An empty one is still a line high (motu's recording of StrikeOut, run 51936490132).
     private var words: Text {
         #if canImport(Darwin)
-        Text(verbatim: text)
+        Text(verbatim: text.isEmpty ? " " : text)
         #else
-        isEditing ? Text(verbatim: text) + Text(verbatim: "|").foregroundStyle(.tint) : Text(verbatim: text)
+        isEditing ? Text(verbatim: text) + Text(verbatim: "|").foregroundStyle(.tint) : Text(verbatim: text.isEmpty ? " " : text)
         #endif
     }
 
     private var editor: some View {
         words
             .padding(.horizontal, Self.horizontalInset)
-            .padding(.vertical, Self.verticalInset)
+            // A line and 16 points in all.
+            .padding(.top, Self.verticalInset)
+            .padding(.bottom, 16 - Self.verticalInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)

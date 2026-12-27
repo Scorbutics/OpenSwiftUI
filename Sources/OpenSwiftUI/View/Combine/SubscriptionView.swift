@@ -118,8 +118,9 @@ private struct ActionDispatcherSubscriber<V>: Subscriber, Cancellable  {
         if !isMainThreadOrMainQueue() {
             Log.runtimeIssues("Publishing changes from background threads is not allowed; make sure to publish values from the main thread (via operators like receive(on:)) on model updates.")
         }
+        // A publisher that sends as it is subscribed to does so in the update: the action follows it.
         onMainThread {
-            actionBox.value(input)
+            Update.enqueueAction { actionBox.value(input) }
         }
     }
 

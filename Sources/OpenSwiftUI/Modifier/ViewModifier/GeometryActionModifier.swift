@@ -311,7 +311,10 @@ extension View {
     ///   - action: A closure to run when the transformed data changes.
     ///   - newValue: The new value that failed the comparison check.
     @available(OpenSwiftUI_v4_0, *)
+    // Emitted into its client for Apple's binaries alone; off them another file of this module, optimized, looks for it.
+    #if canImport(Darwin)
     @_alwaysEmitIntoClient
+    #endif
     @preconcurrency
     nonisolated public func onGeometryChange<T>(
         for type: T.Type,

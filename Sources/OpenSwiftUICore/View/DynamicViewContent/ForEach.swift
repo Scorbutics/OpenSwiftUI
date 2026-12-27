@@ -208,7 +208,10 @@ extension ForEach: View, PrimitiveView where Content: View {
             )
             state.info = info
             let eviction = inputs.base[ForEachEvictionInput.self]
-            if eviction != .init() || ForEachEvictionInput.evictByDefault {
+            // The sections a view is split into keep the lists they were read from: an item gone from them would have
+            // its section show nothing once drawn (a list's in a tab opened later).
+            let isSplitInSections = inputs.options.contains(.allowsNestedSections)
+            if !isSplitInSections, eviction != .init() || ForEachEvictionInput.evictByDefault {
                 let evictor = Attribute(
                     ForEachState.Evictor(
                         state: state,

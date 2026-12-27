@@ -40,6 +40,12 @@ private struct ListRowLabel: View {
     @Environment(\.isEnabled)
     private var isEnabled
 
+    @Environment(\.foregroundStyle)
+    private var foregroundStyle
+
+    /// The tint, or what the app draws the label in (motu's recording of CookieJar, run 51936490132).
+    private var iconStyle: AnyShapeStyle { isEnabled ? foregroundStyle ?? AnyShapeStyle(.tint) : AnyShapeStyle(.gray) }
+
     private static let iconWidth: CGFloat = 28
     private static let spacing: CGFloat = 16
 
@@ -47,7 +53,7 @@ private struct ListRowLabel: View {
         HStack(alignment: ._firstTextLineCenter, spacing: Self.spacing) {
             configuration.icon
                 .imageScale(.large)
-                .foregroundStyle(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.gray))
+                .foregroundStyle(iconStyle)
                 .frame(width: Self.iconWidth)
             configuration.title
                 .multilineTextAlignment(.leading)

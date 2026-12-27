@@ -229,11 +229,13 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
 
     /// `culled`: what lies wholly outside the view's bounds, or outside a scroll view's, is left out
     /// (``_HeadlessRenderer/cullsToBounds``). Nil: everything the list holds.
-    package init(_ list: DisplayList, size: CGSize, scale: CGFloat, culled: Bool = false) {
+    /// `paths` keeps the paths written from one snapshot of a view to its next.
+    package init(_ list: DisplayList, size: CGSize, scale: CGFloat, culled: Bool = false, paths: HeadlessPathCache = .init()) {
         width = size.width
         height = size.height
         self.scale = scale
-        var visitor = HeadlessSnapshotVisitor()
+        paths.nextSnapshot()
+        var visitor = HeadlessSnapshotVisitor(paths: paths)
         if culled { visitor.visible = CGRect(origin: .zero, size: size) }
         visitor.append(list: list, transform: .identity, opacity: 1)
         items = visitor.items
@@ -243,6 +245,7 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
 // MARK: - HeadlessSnapshotVisitor
 
 private struct HeadlessSnapshotVisitor {
+    let paths: HeadlessPathCache
     var items: [_HeadlessSnapshot.Item] = []
     /// The clips around what is being visited.
     var clips: [_HeadlessSnapshot.Clip] = []
@@ -392,7 +395,7 @@ private struct HeadlessSnapshotVisitor {
                 visible = saved
                 clips.removeLast()
             case let .clip(path, style, options) where !options.contains(.inverse):
-                clips.append(.init(path: path.headlessSVG(transform: inner), evenOdd: style.isEOFilled ? true : nil))
+                clips.append(.init(path: paths.svg(of: path, transform: inner), evenOdd: style.isEOFilled ? true : nil))
                 append(list: list, transform: inner, opacity: opacity)
                 clips.removeLast()
             default:
@@ -450,7 +453,8 @@ private struct HeadlessSnapshotVisitor {
             entry.color = .init(color)
             if turned {
                 entry.outline = .path
-                entry.path = Path(CGRect(origin: .zero, size: item.frame.size)).headlessSVG(
+                entry.path = paths.svg(
+                    of: Path(CGRect(origin: .zero, size: item.frame.size)),
                     transform: CGAffineTransform(translationX: item.frame.minX, y: item.frame.minY).concatenating(transform)
                 )
             } else {
@@ -479,7 +483,7 @@ private struct HeadlessSnapshotVisitor {
                 // Paths, and continuous corners: their curve is not a radius the renderer can
                 // draw from (ORBPathStorage+ContinuousCorners.swift).
                 entry.outline = .path
-                entry.path = path.headlessSVG(transform: local)
+                entry.path = paths.svg(of: path, transform: local)
                 entry.evenOdd = fillStyle.isEOFilled ? true : nil
             }
         case let .backdrop(effect):
@@ -563,7 +567,7 @@ private struct HeadlessSnapshotVisitor {
                                                  y: source.height > 0 ? frame.height / source.height : 1))
                 .concatenating(CGAffineTransform(translationX: frame.minX, y: frame.minY))
                 .concatenating(transform)
-            entry.path = symbol.path.headlessSVG(transform: local)
+            entry.path = paths.svg(of: symbol.path, transform: local)
             entry.evenOdd = symbol.evenOdd ? true : nil
             // Framed by its glyph, inside the box layout gave the image.
             let glyph = symbol.drawn.applying(local)
@@ -776,6 +780,38 @@ private struct HeadlessPaintVisitor: ResolvedPaintVisitor {
         default:
             return nil
         }
+    }
+}
+
+// MARK: - HeadlessPathCache
+
+/// The paths of a view's last snapshot as they were written, for its next: most of what a view shows is where it was,
+/// and writing a path's points out is most of a snapshot's work (a dial of 360 needles).
+package final class HeadlessPathCache {
+    private struct Key: Hashable {
+        /// The path's box, which the entry's path keeps alive; a rectangle or an ellipse is written anew.
+        var box: ObjectIdentifier
+        var transform: [CGFloat]
+    }
+
+    private var last: [Key: (path: Path, svg: String)] = [:]
+    private var current: [Key: (path: Path, svg: String)] = [:]
+
+    package init() {}
+
+    /// What the snapshot before the last one used and the last did not is let go.
+    fileprivate func nextSnapshot() {
+        last = current
+        current.removeAll(keepingCapacity: true)
+    }
+
+    fileprivate func svg(of path: Path, transform t: CGAffineTransform) -> String {
+        guard case let .path(box) = path.storage else { return path.headlessSVG(transform: t) }
+        let key = Key(box: ObjectIdentifier(box), transform: [t.a, t.b, t.c, t.d, t.tx, t.ty])
+        if let kept = current[key] { return kept.svg }
+        let entry = last[key] ?? (path, path.headlessSVG(transform: t))
+        current[key] = entry
+        return entry.svg
     }
 }
 

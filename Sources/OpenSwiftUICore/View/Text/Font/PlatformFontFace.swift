@@ -60,6 +60,22 @@ package final class PlatformFontFace: @unchecked Sendable {
         ].filter { FileManager.default.fileExists(atPath: $0) }
     }()
 
+    /// How wide an emoji is on iOS, in em: less as it grows (motu's recordings of open-habit, run 51474481705, and maby,
+    /// run 51936490132: 23 points at 17, 30 at 26, 32 at 28, 38 at 34, 75 at 70, 86 at 80).
+    private static let emojiAdvances: [(size: CGFloat, advance: CGFloat)] = [(17, 23), (26, 30), (28, 32), (34, 38), (70, 75), (80, 86)]
+
+    package static func emojiAdvance(at size: CGFloat) -> CGFloat {
+        let first = emojiAdvances[0], last = emojiAdvances[emojiAdvances.count - 1]
+        guard size > first.size else { return first.advance / first.size }
+        guard size < last.size else { return last.advance / last.size }
+        let next = emojiAdvances.firstIndex { $0.size >= size }!
+        let (a, b) = (emojiAdvances[next - 1], emojiAdvances[next])
+        return (a.advance + (b.advance - a.advance) * (size - a.size) / (b.size - a.size)) / size
+    }
+
+    /// Whether the font is the one emoji are drawn from.
+    package var isEmoji: Bool { path.hasSuffix("/NotoColorEmoji.ttf") }
+
     private struct Key: Hashable {
         var path: String
         var weight: CGFloat

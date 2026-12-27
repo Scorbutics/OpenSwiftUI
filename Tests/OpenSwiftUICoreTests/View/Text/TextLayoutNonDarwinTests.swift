@@ -53,6 +53,27 @@ struct TextLayoutNonDarwinTests {
         NonDarwinTextLayout(NSAttributedString(string: string), width: width, lineLimit: lineLimit, height: height, measure: measure)
     }
 
+    /// What follows a tab starts at the next stop, 28 points apart (motu's recording of StrikeOut).
+    @Test
+    func aTabGoesOnAtTheNextStop() {
+        let text = layout("ab\tc \td\t\te")
+        #expect(text.lines.count == 1)
+        #expect(text.lines[0].fragments.map(\.text) == ["ab", "c", "d", "e"])
+        #expect(text.lines[0].fragments.map(\.x) == [0, 28, 56, 112])
+        #expect(text.lines[0].width == 122)
+    }
+
+    /// A font is found by its name in any case, Courier on lines as high as its size (motu's recording of ClockApp).
+    @Test(arguments: ["courier", "Courier", "Courier-Bold"])
+    func courierByName(name: String) throws {
+        guard PlatformFontFace.appFont(named: "Liberation Mono", weight: 0) != nil else { return }
+        let named = try #require(NamedSystemFont(name))
+        let font = CTFont(descriptor: CTFontDescriptor(pointSize: 50, weight: named.weight, familyName: named.family))
+        #expect(abs(font.lineHeight - 50) < 0.001)
+        #expect(abs(font.advance(of: "12") - 60) < 0.1)
+        #expect(NamedSystemFont("Courier New")?.family == "Liberation Mono")
+    }
+
     /// Tracking follows every cluster, the last included: "SCORE" tracked 0.8 is 4 pt wider on iOS.
     @Test
     func trackingFollowsEveryCluster() {

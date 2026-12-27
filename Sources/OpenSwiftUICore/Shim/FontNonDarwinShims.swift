@@ -127,7 +127,17 @@ public class CTFont: CFCompatObject {
             return total
         }
         guard let face else { return CGFloat(string.count) * pointSize * 0.5 }
-        return face.advance(of: string) * pointSize
+        return own(face, string)
+    }
+
+    /// The advance of `string` in a font face, or those it falls back to: an emoji's is iOS's.
+    private func own(_ face: PlatformFontFace, _ string: Substring) -> CGFloat {
+        face.pieces(of: string).reduce(0) { $0 + width($1) }
+    }
+
+    private func width(_ piece: (text: Substring, face: PlatformFontFace)) -> CGFloat {
+        guard piece.face.isEmoji else { return piece.face.shapedAdvance(of: piece.text) * pointSize }
+        return CGFloat(piece.text.count) * PlatformFontFace.emojiAdvance(at: pointSize) * pointSize
     }
 
     /// Each character of `string` and the room it takes, kerned with the one before it.
@@ -135,7 +145,7 @@ public class CTFont: CFCompatObject {
         var previous: Character?
         for character in string {
             let kern = previous.map { sized.kern($0, character) } ?? 0
-            let own = sized.advance(of: character) ?? (face?.advance(of: Substring(String(character))) ?? 0.5) * pointSize
+            let own = sized.advance(of: character) ?? face.map { self.own($0, Substring(String(character))) } ?? 0.5 * pointSize
             body(character, kern, own + kern)
             previous = character
         }
@@ -157,8 +167,13 @@ public class CTFont: CFCompatObject {
             }
             return pieces
         }
-        return face.pieces(of: Substring(text)).map { piece in
-            (String(piece.text), piece.face === face ? own : piece.face.path, piece.face.shapedAdvance(of: piece.text) * pointSize, 0)
+        return face.pieces(of: Substring(text)).flatMap { piece -> [(text: String, file: String?, width: CGFloat, inset: CGFloat)] in
+            guard piece.face.isEmoji else { return [(String(piece.text), piece.face === face ? own : piece.face.path, width(piece), 0)] }
+            // Each in the middle of its room, as one with a measured advance.
+            return piece.text.map { character in
+                let one = Substring(String(character)), room = width((one, piece.face))
+                return (String(character), piece.face.path, room, (room - piece.face.shapedAdvance(of: one) * pointSize) / 2)
+            }
         }
     }
 }

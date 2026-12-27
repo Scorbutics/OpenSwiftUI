@@ -47,7 +47,9 @@ extension ViewAlias {
     nonisolated public static func _viewListCount(inputs: _ViewListCountInputs) -> Int? {
         var inputs = inputs
         guard let source = inputs.popLast(SourceInput<Self>.self) else {
-            return 0
+            // Counted by type alone the modifiers that write the source are not run: a section's rows would be none,
+            // and the rows after a ForEach of sections looked for further on than they are.
+            return nil
         }
         return source.formula.viewListCount(source: source, inputs: inputs)
     }

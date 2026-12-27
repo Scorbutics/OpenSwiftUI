@@ -22,9 +22,17 @@ package struct NamedSystemFont {
     /// 16.33 at 14 points and 25.67 at 22, the words as wide as the bold's).
     private static let rounded = "Liberation Sans, rounded"
 
+    /// Courier, drawn in Liberation Mono (Courier New's twin, as wide) on lines of its own height: as high as its size, the
+    /// baseline 37⅔ of 50 below the top (motu's recording of ClockApp, run 51936490132).
+    private static let courier = "Liberation Mono, Courier"
+
     /// The font a family is drawn in, and how high its lines are above and below the baseline (in em) when not as that font's.
     package static func drawn(_ family: String) -> (family: String, lines: (ascent: CGFloat, descent: CGFloat)?) {
-        family == rounded ? ("Liberation Sans", (0.946, 0.211)) : (family, nil)
+        switch family {
+        case rounded: ("Liberation Sans", (0.946, 0.211))
+        case courier: ("Liberation Mono", (0.754, 0.246))
+        default: (family, nil)
+        }
     }
 
     /// The families as iOS names them, without spaces: how each is drawn.
@@ -34,7 +42,7 @@ package struct NamedSystemFont {
         ("TimesNewRoman", "Liberation Serif", nil), ("Georgia", "Liberation Serif", nil),
         ("Palatino", "Liberation Serif", nil), ("Baskerville", "Liberation Serif", nil),
         ("AmericanTypewriter", nil, nil), ("Didot", "Liberation Serif", nil),
-        ("Courier", "Liberation Mono", nil), ("Menlo", nil, .monospaced),
+        ("CourierNew", "Liberation Mono", nil), ("Courier", courier, nil), ("Menlo", nil, .monospaced),
         ("Avenir", nil, nil), ("Futura", nil, nil), ("GillSans", nil, nil), ("Verdana", nil, nil),
         ("TrebuchetMS", nil, nil), ("Optima", nil, nil), ("AppleSDGothicNeo", nil, nil), ("PingFang", nil, nil),
         ("Hiragino", nil, nil), ("Kohinoor", nil, nil),
@@ -53,8 +61,9 @@ package struct NamedSystemFont {
 
     package init?(_ name: String) {
         let joined = name.replacingOccurrences(of: " ", with: "")
-        guard let known = Self.families.first(where: { joined.hasPrefix($0.prefix) }) else { return nil }
+        // In any case, as iOS finds them (ClockApp asks for "courier").
         let style = joined.lowercased()
+        guard let known = Self.families.first(where: { style.hasPrefix($0.prefix.lowercased()) }) else { return nil }
         let isInstalled = known.family.map { PlatformFontFace.appFont(named: $0, weight: 0) != nil } ?? false
         family = isInstalled ? known.family : nil
         design = known.design

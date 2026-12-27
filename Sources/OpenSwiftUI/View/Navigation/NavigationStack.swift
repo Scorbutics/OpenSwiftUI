@@ -945,6 +945,24 @@ private struct NavigationBackRoom: Layout {
     }
 }
 
+/// The items at an edge of the bar: as wide as they are, not as they could be (motu's recording of Racoon-Account-Book,
+/// run 51936490132: a date picker, 152.67 wide at the bar's leading edge), and no wider than what is left.
+private struct NavigationItemsRoom: Layout {
+    private func offer(_ proposal: ProposedViewSize, _ row: LayoutSubview) -> ProposedViewSize {
+        let own = ProposedViewSize(width: nil, height: proposal.height)
+        return row.sizeThatFits(proposal).width < row.sizeThatFits(own).width ? proposal : own
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first.map { $0.sizeThatFits(offer(proposal, $0)) } ?? .zero
+    }
+
+    // As it was measured: at exactly its own width the row would share that out among its items anew.
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first.map { $0.place(at: bounds.origin, proposal: offer(proposal, $0)) }
+    }
+}
+
 // MARK: - NavigationBar
 
 /// What an app that has UIKit says of every navigation bar (`UINavigationBar.appearance()`), told by its host.
@@ -1108,7 +1126,7 @@ struct NavigationBar: View {
             }
         }
         if edge != nil {
-            row.imageScale(.large)
+            NavigationItemsRoom { row.imageScale(.large) }
         } else {
             row
         }

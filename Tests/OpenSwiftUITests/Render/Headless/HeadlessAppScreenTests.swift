@@ -492,5 +492,102 @@ struct HeadlessAppScreenTests {
         #expect(item.shadow?.clips?.count == 1)
         #expect((item.clips ?? []).isEmpty)
     }
+
+    private struct Item: Identifiable { var id: String }
+
+    /// A collection of items that is itself one of a list's sections (Core Data's sectioned results).
+    private struct Group: Identifiable, RandomAccessCollection {
+        let id: Int
+        let items: [Item]
+        var startIndex: Int { 0 }
+        var endIndex: Int { items.count }
+        subscript(position: Int) -> Item { items[position] }
+    }
+
+    @Test func sectionsThatComeToAList() throws {
+        struct Page: View {
+            @State private var groups: [Group] = []
+            var body: some View {
+                List {
+                    Button("Add") { groups = [Group(id: 1, items: [Item(id: "Row A"), Item(id: "Row B")])] }
+                    ForEach(groups) { group in
+                        Section(header: Text("Head")) {
+                            ForEach(group) { Text($0.id) }.onDelete { _ in }
+                        }
+                    }
+                }
+            }
+        }
+        let renderer = renderer(Page())
+        press("Add", in: renderer)
+        #expect(["HEAD", "Row A", "Row B"].allSatisfy(labels(renderer).contains))
+    }
+
+    /// A list in a tab opened later, of sections that come of data, with rows after them (motu's maby, run 51936490132).
+    @Test func sectionsInATabOpenedLater() {
+        struct Page: View {
+            var body: some View {
+                TabView {
+                    Text("One").tabItem { Text("First") }
+                    List {
+                        Text("Top")
+                        ForEach([1, 2], id: \.self) { n in Section(header: Text("Head")) { Text("Row \(n)") } }
+                        ForEach([1], id: \.self) { _ in Text("After") }
+                    }
+                    .tabItem { Text("Second") }
+                }
+            }
+        }
+        let renderer = renderer(Page())
+        for _ in 0 ..< 10 { _ = renderer.renderFrame(after: 0.1) }
+        press("Second", in: renderer)
+        #expect(["Top", "HEAD", "Row 1", "Row 2", "After"].allSatisfy(labels(renderer).contains))
+    }
+
+    /// An emoji is as wide as iOS's, whatever the font's (motu's recording of open-habit-tracker, run 51474481705: 23
+    /// points at 17).
+    @Test func anEmojiIsAsWideAsIOSs() throws {
+        let nodes = renderer(HStack(spacing: 0) { Text("🧷").font(.system(size: 17)); Text("After") }).accessibilityNodes()
+        func x(_ label: String) throws -> CGFloat { try #require(nodes.first { $0.label == label }?.frame?[0]) }
+        #expect(abs(try x("After") - (try x("🧷")) - 23) < 0.5)
+    }
+
+    /// A publisher that sends as soon as it is subscribed to sets the view's state (motu's maby).
+    @Test func aValuePublishedAtOnce() throws {
+        struct Page: View {
+            @State private var last = "None"
+            @State private var values: [String] = []
+            var body: some View {
+                VStack {
+                    Text("Last: \(last)")
+                    Button("Add") { values = ["One"] }
+                }
+                .onReceive(values.publisher) { last = $0 }
+            }
+        }
+        let renderer = renderer(Page())
+        press("Add", in: renderer)
+        #expect(labels(renderer).contains("Last: One"))
+    }
+
+    /// Tags put in lines by their guides, as they are asked (motu's Racoon-Account-Book, run 51936490132).
+    @Test func aStackIsAsLargeAsItsGuidesPlaceItsViews() throws {
+        struct Page: View {
+            var body: some View {
+                VStack(spacing: 0) {
+                    ZStack(alignment: .topLeading) {
+                        ForEach(0 ..< 3) { index in
+                            Color.red.frame(width: 50, height: 20)
+                                .alignmentGuide(.top) { _ in CGFloat(-20 * index) }
+                        }
+                    }
+                    Text("After")
+                }
+            }
+        }
+        let after = try #require(renderer(Page()).accessibilityNodes().first { $0.label == "After" }?.frame)
+        let alone = try #require(renderer(VStack(spacing: 0) { Color.red.frame(width: 50, height: 60); Text("After") }).accessibilityNodes().first { $0.label == "After" }?.frame)
+        #expect(after == alone)
+    }
 }
 #endif

@@ -87,6 +87,10 @@ struct PageSheet<Content: View>: View {
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture { if isLow, !isDismissDisabled { dismiss() } }
+                        // A finger that comes down over it moves the sheet too (motu's recording of maby, run 51936490132).
+                        .gesture(DragGesture().onEnded { drag in
+                            moved(by: drag.translation.height, from: detent, among: detents, full: full)
+                        })
                         .accessibilityHidden(true)
                         .ignoresSafeArea()
                 }

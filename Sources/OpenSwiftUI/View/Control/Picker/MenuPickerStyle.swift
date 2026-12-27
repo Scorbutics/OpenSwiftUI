@@ -238,6 +238,9 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
     @Environment(\.isInListRow)
     private var isInListRow
 
+    @Environment(\.tint)
+    private var tint
+
     private var selected: Subview? {
         children.first { child in
             configuration.multiSelection.contains { child.base.traits.tag(for: SelectionValue.self) == $0.wrappedValue }
@@ -258,13 +261,14 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
     }
 
     /// In a list's row, the picker is the row: its label, then the selected option at the end, secondary
-    /// where the list chose the style and in the accent colour where the app asked for a menu (iOS as
-    /// commonly documented; not measured against the oracle). Else the button alone.
+    /// where the list chose the style, unless the app gave a tint (motu's recording of CookieJar, run 51936490132), and in
+    /// the accent colour where the app asked for a menu (iOS as commonly documented; not measured against the oracle).
+    /// Else the button alone.
     @ViewBuilder
     private var control: some View {
         if isInListRow {
             LabeledContent {
-                option.foregroundStyle(isAutomatic ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                option.foregroundStyle(isAutomatic && tint == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
             } label: {
                 configuration.label
             }

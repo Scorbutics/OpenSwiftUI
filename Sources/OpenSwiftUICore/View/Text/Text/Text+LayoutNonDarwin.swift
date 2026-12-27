@@ -95,6 +95,10 @@ package struct NonDarwinTextLayout {
         return size.height - last.descent - last.leading
     }
 
+    /// What follows a tab starts at the next multiple of this from the line's start (`NSParagraphStyle`'s default stops;
+    /// motu's recording of StrikeOut, run 51936490132: "Snooze Time:\t 5 min" goes on at 112 points).
+    private static let tabInterval: CGFloat = 28
+
     /// The default font of a run that names none: the body text style.
     package static let defaultFont: CTFont = {
         let metrics = Font.TextStyle.body.nonDarwinMetrics(.large)
@@ -258,7 +262,14 @@ package struct NonDarwinTextLayout {
                     rest = rest.dropFirst()
                     continue
                 }
-                let wordEnd = rest.firstIndex { $0 == " " || $0 == "\n" } ?? rest.endIndex
+                if rest.first == "\t" {
+                    let x = line.width + pendingSpace
+                    pendingSpace = ((x / Self.tabInterval).rounded(.down) + 1) * Self.tabInterval - line.width
+                    lineHasContent = true
+                    rest = rest.dropFirst()
+                    continue
+                }
+                let wordEnd = rest.firstIndex { $0 == " " || $0 == "\n" || $0 == "\t" } ?? rest.endIndex
                 var word = rest[rest.startIndex ..< wordEnd]
                 let spaceEnd = rest[wordEnd...].firstIndex { $0 != " " } ?? rest.endIndex
                 let space = rest[wordEnd ..< spaceEnd]

@@ -249,7 +249,8 @@ enum ListMetrics {
     static let minRowHeight: CGFloat = 44
     /// What a row's content keeps above and below in a row of the minimum height, or else has it grow (the
     /// oracle, motu's RowHeightProbe, capture 51336562188: 34-point content in a 44-point row, 36.67-point
-    /// content in one of 58.67; what lies between is not measured, and a header's label has 4).
+    /// content in one of 58.67; a text editor of one line, 36.33, in one of 44: motu's recording of StrikeOut,
+    /// run 51936490132; a header's label has 4).
     static let rowVerticalInset: CGFloat = 4
     /// Above and below the content of a row that grows (the same capture: 60 in 82, 41.33 in 63.33).
     static let tallRowVerticalInset: CGFloat = 11
@@ -325,8 +326,8 @@ private struct ListCellLayout: Layout {
 
     private func height(_ content: CGFloat, _ insets: EdgeInsets) -> CGFloat {
         let height = content + insets.top + insets.bottom
-        guard height > minHeight else { return minHeight }
-        guard self.insets == nil, let tallInset else { return height }
+        guard self.insets == nil, let tallInset else { return max(minHeight, height) }
+        guard height > minHeight + 0.5 else { return minHeight }
         return content + 2 * tallInset
     }
 

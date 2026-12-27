@@ -207,15 +207,17 @@ extension _ZStackLayout: Layout {
         let maxPriority = subviews.lazy
             .map { $0.priority }
             .max() ?? 0.0
-        return subviews.lazy
-            .filter { $0.priority == maxPriority }
-            .map { $0.dimensions(in: proposal) }
-            .reduce(CGSize.zero) { result, dimension in
-                CGSize(
-                    width: max(result.width, dimension.width),
-                    height: max(result.height, dimension.height)
-                )
-            }
+        // What is before and after the guides, each at its largest: subviews that their guides move apart take the room
+        // they are placed in (motu's recording of Racoon-Account-Book, run 51936490132: tags in lines by their guides).
+        // A guide is asked once for each subview, the horizontal one first: some count as they are asked.
+        var before = CGSize(width: -CGFloat.infinity, height: -.infinity), after = before
+        for subview in subviews where subview.priority == maxPriority {
+            let dimensions = subview.dimensions(in: proposal)
+            let (x, y) = dimensions[alignment]
+            before = CGSize(width: max(before.width, x), height: max(before.height, y))
+            after = CGSize(width: max(after.width, dimensions.width - x), height: max(after.height, dimensions.height - y))
+        }
+        return CGSize(width: max(0, before.width + after.width), height: max(0, before.height + after.height))
     }
 
     @available(OpenSwiftUI_v4_0, *)
