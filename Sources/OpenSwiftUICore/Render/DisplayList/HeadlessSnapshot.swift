@@ -250,6 +250,8 @@ private struct HeadlessSnapshotVisitor {
     /// The clips around what is being visited.
     var clips: [_HeadlessSnapshot.Clip] = []
     var blurs = 0
+    /// How many shadows are around what is being visited.
+    var shadows = 0
     /// When culling, the part of the root that can show (root coordinates): the view's bounds, within
     /// the scroll views around what is being visited, grown by the reach of the shadows around it. What
     /// lies wholly outside is left out. Nil: nothing is culled.
@@ -292,23 +294,16 @@ private struct HeadlessSnapshotVisitor {
                     let reach = 3 * style.radius + max(abs(style.offset.width), abs(style.offset.height))
                     visible = shown.insetBy(dx: -reach, dy: -reach)
                 }
+                let outside = blurs
+                shadows += 1
                 append(list: list, transform: inner, opacity: opacity)
+                shadows -= 1
                 visible = saved
                 let shadow = _HeadlessSnapshot.Shadow(
                     color: .init(style.color),
                     radius: style.radius,
                     offset: [style.offset.width, style.offset.height]
                 )
-                let shadows = items[start...].filter { $0.kind != .other && $0.shadow == nil }.map { caster in
-                    var cast = caster
-                    cast.shadow = shadow
-                    let clips = caster.clips ?? []
-                    if clips.count > around {
-                        cast.shadow?.clips = Array(clips[around...])
-                        cast.clips = around == 0 ? nil : Array(clips[..<around])
-                    }
-                    return cast
-                }
                 // A material does not show the shadow it is in: that is only around it (Rminsh/Cards' card on iOS, ios-apps
                 // run 51817837496: the material's colour over the bare page).
                 let glass = items[start...].filter { $0.kind == .backdrop && $0.shadow == nil }.map { item -> _HeadlessSnapshot.Clip in
@@ -317,13 +312,41 @@ private struct HeadlessSnapshotVisitor {
                     let shape = inside.last { $0.path.contains("C") || $0.path.contains("Q") } ?? inside.last ?? .init(path: "M\(f[0]),\(f[1]) L\(f[0] + f[2]),\(f[1]) L\(f[0] + f[2]),\(f[1] + f[3]) L\(f[0]),\(f[1] + f[3]) Z")
                     return .init(path: "M-100000,-100000 L100000,-100000 L100000,100000 L-100000,100000 Z " + shape.path, evenOdd: true)
                 }
-                let cast = glass.isEmpty ? shadows : shadows.map { item in
-                    var item = item
-                    item.clips = (item.clips ?? []) + glass
-                    return item
+                func shadowed(_ caster: _HeadlessSnapshot.Item) -> _HeadlessSnapshot.Item {
+                    var cast = caster
+                    cast.shadow = shadow
+                    // A group in the shadow is what casts it, not what it is drawn in.
+                    cast.blends = caster.blends?.filter { $0.id <= outside }
+                    if cast.blends?.isEmpty == true { cast.blends = nil }
+                    let clips = caster.clips ?? []
+                    if clips.count > around {
+                        cast.shadow?.clips = Array(clips[around...])
+                        cast.clips = around == 0 ? nil : Array(clips[..<around])
+                    }
+                    if !glass.isEmpty { cast.clips = (cast.clips ?? []) + glass }
+                    return cast
                 }
-                if style.kind.contains(.only) { items.removeSubrange(start...) }
-                items.insert(contentsOf: cast, at: start)
+                // Each thing's shadow falls on what is under it, the rest of the list included (Crypro's round buttons on
+                // iOS, ios-apps run 52137570800: the ring and the icon glow over the button's own fill). What a clip or a
+                // compositing group holds casts its shadow as one.
+                let drawn = Array(items[start...])
+                items.removeSubrange(start...)
+                var index = 0
+                while index < drawn.count {
+                    let first = drawn[index], clip = first.clips?.dropFirst(around).first, group = first.blends?.first?.id
+                    var end = index + 1
+                    if clip != nil || group != nil {
+                        while end < drawn.count, drawn[end].clips?.dropFirst(around).first == clip, drawn[end].blends?.first?.id == group { end += 1 }
+                    }
+                    let casters = drawn[index..<end]
+                    // (A mask in it draws nothing: what it covers casts as if whole.)
+                    items += casters.filter { caster in
+                        caster.kind != .other && caster.shadow == nil
+                            && !(caster.blends ?? []).contains { $0.id > outside && ($0.mode == 22 || $0.mode == 23) }
+                    }.map(shadowed)
+                    if !style.kind.contains(.only) { items += casters }
+                    index = end
+                }
             case let .filter(.blur(style)) where style.radius > 0:
                 let start = items.count
                 let around = clips.count
@@ -341,9 +364,37 @@ private struct HeadlessSnapshotVisitor {
                 let start = items.count
                 let count = blurs
                 blend(0) { $0.append(list: list, transform: inner, opacity: opacity) }
-                if !items[start...].contains(where: { ($0.blends?.count ?? 0) > 1 }) {
+                // (In a shadow it says what casts one.)
+                if shadows == 0, !items[start...].contains(where: { ($0.blends?.count ?? 0) > 1 }) {
                     for index in items.indices[start...] { items[index].blends = nil }
                     if blurs == count + 1 { blurs = count }
+                }
+            case let .mask(mask, options):
+                // The content by itself, then only as much of it as the mask covers (Core Graphics' "destination in", or
+                // "out" for the inverse).
+                let start = items.count
+                let mode: GraphicsContext.BlendMode = options.contains(.inverse) ? .destinationOut : .destinationIn
+                blend(0) {
+                    $0.append(list: list, transform: inner, opacity: opacity)
+                    guard $0.items.count > start else { return }
+                    // The mask is there even where it draws nothing, and wherever the content does: a clear rectangle.
+                    let box = $0.items[start...].reduce(CGRect(origin: .zero, size: item.frame.size).applying(inner)) { box, item in
+                        let f = item.frame, rect = CGRect(x: f[0], y: f[1], width: f[2], height: f[3])
+                        return rect.isNull || rect.isInfinite ? box : box.union(rect)
+                    }.insetBy(dx: -100, dy: -100)
+                    $0.blend(mode.rawValue) {
+                        var cover = _HeadlessSnapshot.Item(
+                            kind: .fill,
+                            frame: [box.minX, box.minY, box.width, box.height],
+                            identity: Int(item.identity.value),
+                            opacity: 0
+                        )
+                        cover.color = .init(Color.Resolved.clear)
+                        cover.outline = .rect
+                        if !$0.clips.isEmpty { cover.clips = $0.clips }
+                        $0.items.append(cover)
+                        $0.append(list: mask, transform: inner, opacity: 1)
+                    }
                 }
             case let .filter(.colorMultiply(color)):
                 // What the list draws, each colour multiplied by `color` in linear light.

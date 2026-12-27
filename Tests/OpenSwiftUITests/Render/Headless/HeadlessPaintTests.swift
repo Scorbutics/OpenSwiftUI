@@ -442,6 +442,35 @@ struct HeadlessPaintTests {
         let distances = points.map { ($0.0 * $0.0 + $0.1 * $0.1).squareRoot() }
         #expect(distances.allSatisfy { $0 > 39.99 && $0 < 41.51 })
     }
+
+    /// A mask is drawn after what it masks, both by themselves: only where it covers does that show (`CGBlendMode`'s
+    /// destination in). It is there even where the mask draws nothing.
+    @Test
+    func aMaskIsWhatItsContentShowsThrough() throws {
+        func items(_ mask: some View) -> [_HeadlessSnapshot.Item] {
+            let view = Color(red: 1, green: 0, blue: 0).frame(width: 80, height: 80).mask { mask }
+            return _HeadlessRenderer(rootView: AnyView(view), width: 100, height: 100, scale: 1).render().items
+        }
+        let fade = items(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
+        #expect(fade.map { $0.blends?.map(\.mode) } == [[0], [0, 22], [0, 22]])
+        #expect(Set(fade.compactMap { $0.blends?.first?.id }).count == 1)
+        #expect(fade.last?.gradient != nil && fade.last?.frame == [10, 10, 80, 80])
+        #expect(fade[1].opacity == 0 && fade[1].frame[2] >= 80)
+        #expect(items(Color.black.frame(width: 10, height: 10)).last?.frame == [45, 45, 10, 10])
+    }
+
+    /// motu's recording of Crypro, run 52137570800: a button's icon and ring glow over its own fill, as what a shadow
+    /// is on casts it piece by piece; in one compositing group, or one clip, it is cast as one.
+    @Test
+    func aShadowIsCastByEachThingOnWhatIsUnderIt() {
+        func shadows(_ view: some View) -> [Bool] {
+            _HeadlessRenderer(rootView: AnyView(view.shadow(color: .green, radius: 5)), width: 100, height: 100).render().items.map { $0.shadow != nil }
+        }
+        let button = Color.black.frame(width: 10, height: 10).padding().background(Color.white)
+        #expect(shadows(button) == [true, false, true, false])
+        #expect(shadows(button.compositingGroup()) == [true, true, false, false])
+        #expect(shadows(button.clipShape(Circle())) == [true, true, false, false])
+    }
 }
 // MARK: - UIKit's system colours
 
