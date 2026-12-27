@@ -185,18 +185,20 @@ struct ListBody<Content: View>: View {
                     .frame(maxWidth: .infinity)
             } else {
                 ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                            ListSectionView(
-                                section: section,
-                                pixelLength: pixelLength,
-                                style: style,
-                                isFirst: index == 0,
-                                isUnderLargeTitle: index == 0 && isUnderLargeTitle && isAtBar,
-                                followsFooter: index > 0 && !sections[index - 1].footer.isEmpty,
-                                // Asked for, it is instead of the 35 there are (SwiftLift's statistics, run 51857508525: 15).
-                                addedSpacing: index == 0 ? 0 : (sectionSpacing?.value).map { $0 - ListMetrics.sectionGap } ?? 0
-                            )
+                    LazyRows(axis: .vertical, ahead: 0, find: { id in sections.firstIndex { $0.content.firstOffset(withID: id) != nil } }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                                ListSectionView(
+                                    section: section,
+                                    pixelLength: pixelLength,
+                                    style: style,
+                                    isFirst: index == 0,
+                                    isUnderLargeTitle: index == 0 && isUnderLargeTitle && isAtBar,
+                                    followsFooter: index > 0 && !sections[index - 1].footer.isEmpty,
+                                    // Asked for, it is instead of the 35 there are (SwiftLift's statistics, run 51857508525: 15).
+                                    addedSpacing: index == 0 ? 0 : (sectionSpacing?.value).map { $0 - ListMetrics.sectionGap } ?? 0
+                                )
+                            }
                         }
                     }
                     .padding(.bottom, style.isPlain ? 0 : ListMetrics.sectionGap)
@@ -438,19 +440,21 @@ struct ListSectionView: View {
                 Color.clear.frame(height: max(0, (followsFooter ? ListMetrics.gapUnderFooter : ListMetrics.sectionGap) + addedSpacing))
             }
             ListCardLayout(hasCards: style.hasCards) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(rows, id: \.element.id) { pair in
-                        ListRow(
-                            subview: pair.element,
-                            style: style,
-                            top: pair.offset == 0 ? topSeparator : .none,
-                            bottom: pair.offset == rows.count - 1 ? lastSeparator : .content,
-                            pixelLength: pixelLength
-                        )
-                    }
-                    if footerIsRow {
-                        ForEach(section.footer) { footer in
-                            ListRow(subview: footer, style: style, top: .none, bottom: .content, pixelLength: pixelLength)
+                LazyRows(axis: .vertical, ahead: 0, find: { [content = section.content] in content.firstOffset(withID: $0) }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows, id: \.element.id) { pair in
+                            ListRow(
+                                subview: pair.element,
+                                style: style,
+                                top: pair.offset == 0 ? topSeparator : .none,
+                                bottom: pair.offset == rows.count - 1 ? lastSeparator : .content,
+                                pixelLength: pixelLength
+                            )
+                        }
+                        if footerIsRow {
+                            ForEach(section.footer) { footer in
+                                ListRow(subview: footer, style: style, top: .none, bottom: .content, pixelLength: pixelLength)
+                            }
                         }
                     }
                 }
@@ -559,8 +563,18 @@ struct ListSectionHeader: View {
 }
 
 extension SubviewsCollection {
-    func enumerated() -> [(offset: Int, element: Subview)] {
-        Array(zip(indices, self)).map { (offset: $0.0 - startIndex, element: $0.1) }
+    /// Its views and where they are in it, each made when it is asked for.
+    func enumerated() -> EnumeratedSubviews { EnumeratedSubviews(base: self) }
+}
+
+struct EnumeratedSubviews: RandomAccessCollection {
+    var base: SubviewsCollection
+
+    var startIndex: Int { 0 }
+    var endIndex: Int { base.count }
+
+    subscript(position: Int) -> (offset: Int, element: Subview) {
+        (offset: position, element: base[base.index(base.startIndex, offsetBy: position)])
     }
 }
 

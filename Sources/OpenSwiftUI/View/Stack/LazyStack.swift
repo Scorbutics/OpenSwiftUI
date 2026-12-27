@@ -3,7 +3,7 @@
 //  OpenSwiftUI
 //
 //  Written from the public interface and documentation of SwiftUI (MIT).
-//  Status: WIP. A lazy stack lays out every child (none is left unbuilt yet), as a stack does, and
+//  Status: WIP. A lazy stack makes its children as they come near what its scroll view shows (`LazyRows`), and
 //  takes the whole length it is offered across its axis: the oracle's LazyVStack spans the width
 //  its row offers it (its children placed by its alignment in it), as a lazy grid does. Pinned
 //  section headers and footers are not pinned yet.
@@ -38,8 +38,10 @@ public struct LazyVStack<Content>: View where Content: View {
     public var body: some View {
         // With no spacing given, what its views prefer, as in a VStack (the oracle, motu's recording of EasyCrypto, run
         // 51589440962: padded cells 8 apart; two texts, none).
-        VStack(alignment: alignment, spacing: spacing) {
-            content
+        LazyRows(axis: .vertical) {
+            VStack(alignment: alignment, spacing: spacing) {
+                content
+            }
         }
         // The oracle's lazy stack is a point taller than its rows: they begin a third of a point
         // down (capture 50301027168, LazyVStack with and without spacing: 42⅓ points for two
@@ -80,8 +82,10 @@ public struct LazyHStack<Content>: View where Content: View {
     }
 
     public var body: some View {
-        HStack(alignment: alignment, spacing: spacing) {
-            content
+        LazyRows(axis: .horizontal) {
+            HStack(alignment: alignment, spacing: spacing) {
+                content
+            }
         }
         // As tall as it is offered, as LazyVStack is as wide (the oracle, motu's recording of TrelloClone, run
         // 51589440962: a board of three lists fills its screen, the lists at its top).

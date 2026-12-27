@@ -655,7 +655,8 @@ extension Layout {
         let outputs = body(_Graph(), inputs)
         switch outputs.views {
         case let .staticList(elements):
-            if inputs.needsDynamicLayout {
+            // (A lazy container is given the views of a fixed content too as they come near.)
+            if inputs.needsDynamicLayout || inputs.lazyRequest.attribute != nil {
                 return makeDynamicView(
                     root: root,
                     inputs: inputs,

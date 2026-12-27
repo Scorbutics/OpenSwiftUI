@@ -192,8 +192,12 @@ private struct ScrollingContent<Content: View>: View {
         ) {
             content
                 .padding(configuration.contentMargins)
-                .transformEnvironment(\.self) { [isVertical, viewport, collapse, reveal, requests] environment in
+                .transformEnvironment(\.self) { [axes, outerScroll, registry, isVertical, viewport, collapse, reveal, requests] environment in
+                    requests.axes = axes
+                    requests.parent = outerScroll
+                    requests.beginsAtEnd = environment.scrollConfiguration.defaultAnchor.map { $0.x > 0 && axes.contains(.horizontal) || $0.y > 0 && axes.contains(.vertical) } ?? false
                     environment.scrollHost = requests
+                    environment.lazyRegistry = registry
                     environment.scrollPositionLink = nil
                     environment.isScrollTargetLayout = false
                     if isVertical { environment.scrollReveal = reveal }
@@ -227,9 +231,11 @@ private struct ScrollingContent<Content: View>: View {
         .onGeometryChange(for: ScrollViewport.self, of: { ScrollViewport(size: $0.size, insets: $0.safeAreaInsets) }) {
             viewport = $0
             tellBars(touching: $0.insets)
+            tellLazy()
         }
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
             reveal.viewport = $0
+            tellLazy()
             reveal.show = { showField() }
             showField()
             requests.parent = outerScroll
@@ -392,6 +398,15 @@ private struct ScrollingContent<Content: View>: View {
             offsetY = target
             tellBars()
         }
+    }
+
+    /// Tells the lazy containers in it what shows.
+    private func tellLazy() {
+        let frame = reveal.viewport, insets = outsets
+        guard !frame.isEmpty else { return }
+        requests.viewport = CGRect(
+            x: frame.minX, y: frame.minY - insets.top, width: frame.width, height: frame.height + insets.top + insets.bottom
+        )
     }
 
     /// Tells the bars this viewport touches where the content is.

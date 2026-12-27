@@ -21,6 +21,34 @@ package final class ScrollHost {
 
     package init() {}
 
+    /// The axes it scrolls along.
+    package var axes: Axis.Set = []
+
+    /// What it shows of the window, in the window: under the bars it touches too.
+    package var viewport: CGRect = .zero {
+        didSet { if viewport != oldValue { for window in lazyWindows { window.look?() } } }
+    }
+
+    /// Whether it begins at its content's end: then all of it is made.
+    package var beginsAtEnd = false
+
+    private struct WeakWindow { weak var window: LazyWindow? }
+    private var windows: [WeakWindow] = []
+
+    /// The lazy containers in it.
+    package var lazyWindows: [LazyWindow] { windows.compactMap(\.window) }
+
+    package func add(_ window: LazyWindow) {
+        guard !windows.contains(where: { $0.window === window }) else { return }
+        windows.removeAll { $0.window == nil }
+        windows.append(WeakWindow(window: window))
+    }
+
+    /// The scroll view, this one or the first around it, that scrolls along `axis`.
+    package func along(_ axis: Axis) -> ScrollHost? {
+        axes.contains(axis == .vertical ? .vertical : .horizontal) ? self : parent?.along(axis)
+    }
+
     /// Moves the content so that a rectangle in its coordinates is where the anchor has it, just in view without one:
     /// false while the scroll view has no size to show it in.
     package var show: ((CGRect, UnitPoint?) -> Bool)?
@@ -36,6 +64,13 @@ package final class ScrollHost {
     }
 
     package func scroll(to place: ScrollPlace) {
+        // The end is where the last view is: they are made first.
+        let partial = lazyWindows.filter(\.isPartial)
+        if place == .edge(.bottom) || place == .edge(.trailing), !partial.isEmpty {
+            waiting = { [weak self] in self?.scroll(to: place) }
+            for window in partial { window.make?(.max) }
+            return
+        }
         waiting = move?(place) == true ? nil : { [weak self] in self?.scroll(to: place) }
     }
 
@@ -115,6 +150,9 @@ package final class ScrollIDRegistry {
 
     private var stacks: [Stack] = []
 
+    /// What was asked for before it was made.
+    private var waiting: (() -> Void)?
+
     /// The one around, which knows this one's views too.
     fileprivate weak var outer: ScrollIDRegistry?
 
@@ -125,6 +163,40 @@ package final class ScrollIDRegistry {
         stacks.removeAll { $0.info.attribute == nil }
         guard !stacks.contains(where: { $0.info.attribute == info }) else { return }
         stacks.append(Stack(info: WeakAttribute(info), geometries: WeakAttribute(geometries), environment: WeakAttribute(environment)))
+    }
+
+    /// A lazy container in one of its scroll views has made more views.
+    package func showWaiting() {
+        outer?.showWaiting()
+        guard let waiting else { return }
+        self.waiting = nil
+        waiting()
+    }
+
+    /// The lazy containers that have not made all their views.
+    private var partialWindows: [LazyWindow] {
+        var windows: [LazyWindow] = []
+        for stack in stacks {
+            var host = stack.environment.wrappedValue?.scrollHost
+            while let here = host {
+                for window in here.lazyWindows where window.isPartial && !windows.contains(where: { $0 === window }) { windows.append(window) }
+                host = here.parent
+            }
+        }
+        return windows
+    }
+
+    /// Has the view with `id` made, if a lazy container could: as far as it, or all there is where it is not known to be.
+    private func makeView<ID>(withID id: ID) -> Bool where ID: Hashable {
+        let windows = partialWindows
+        for window in windows {
+            guard let offset = window.find?(id) ?? window.list.wrappedValue?.firstOffset(forID: id, style: .init()), offset >= window.made
+            else { continue }
+            window.make?(offset + 1)
+            return true
+        }
+        for window in windows { window.make?(.max) }
+        return !windows.isEmpty
     }
 
     /// Scrolls every scroll view around the first view with `id` to show it.
@@ -146,7 +218,9 @@ package final class ScrollIDRegistry {
                 host = parent
             }
         }
-        return false
+        guard makeView(withID: id) else { return false }
+        waiting = { [weak self] in _ = self?.scrollTo(id, anchor: anchor) }
+        return true
     }
 
     /// The scroll targets in `host` (the views of a layout marked as one), with what `id` makes of their identities and
@@ -192,6 +266,14 @@ extension DynamicContainer.Info {
             return Int(item.precedingViewCount)
         }
         return nil
+    }
+}
+
+extension SubviewsCollection {
+    /// Where the first of the views with `id` is among them, none of them made for it.
+    package func firstOffset(withID id: any Hashable) -> Int? {
+        func contains<ID: Hashable>(_ id: ID) -> Int? { firstIndex { $0.id.base.containsAnyID(id) }.map { $0 - startIndex } }
+        return contains(id)
     }
 }
 

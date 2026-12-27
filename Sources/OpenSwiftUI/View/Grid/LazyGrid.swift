@@ -2,7 +2,7 @@
 //  LazyGrid.swift
 //  OpenSwiftUI
 //
-//  Status: WIP. Lazy grids laid out eagerly (every item is made): columns (or rows) sized from their
+//  Status: WIP. Lazy grids, whose items are made a line at a time as they come near what shows (`LazyRows`): columns (or rows) sized from their
 //  `GridItem`s as the documentation describes them, items centred in their cells. Measured on the
 //  motu oracle (iPhone 16 Pro, iOS 18.5): 8 points between columns by default, between rows what their
 //  views ask for (none between texts, 8 between pictures);
@@ -64,6 +64,7 @@ public struct PinnedScrollableViews: OptionSet, Sendable {
 @available(OpenSwiftUI_v2_0, *)
 public struct LazyVGrid<Content>: View where Content: View {
     var columns: [GridItem]
+    @State private var line = LazyLine()
     var alignment: HorizontalAlignment
     var spacing: CGFloat?
     var content: Content
@@ -83,8 +84,10 @@ public struct LazyVGrid<Content>: View where Content: View {
     }
 
     public var body: some View {
-        LazyGridLayout(tracks: columns, alignment: Alignment(horizontal: alignment, vertical: .top), spacing: spacing, axis: .vertical) {
-            content
+        LazyRows(axis: .vertical, line: line) {
+            LazyGridLayout(tracks: columns, alignment: Alignment(horizontal: alignment, vertical: .top), spacing: spacing, axis: .vertical, line: line) {
+                content
+            }
         }
     }
 }
@@ -98,6 +101,7 @@ extension LazyVGrid: Sendable {}
 @available(OpenSwiftUI_v2_0, *)
 public struct LazyHGrid<Content>: View where Content: View {
     var rows: [GridItem]
+    @State private var line = LazyLine()
     var alignment: VerticalAlignment
     var spacing: CGFloat?
     var content: Content
@@ -117,8 +121,10 @@ public struct LazyHGrid<Content>: View where Content: View {
     }
 
     public var body: some View {
-        LazyGridLayout(tracks: rows, alignment: Alignment(horizontal: .leading, vertical: alignment), spacing: spacing, axis: .horizontal) {
-            content
+        LazyRows(axis: .horizontal, line: line) {
+            LazyGridLayout(tracks: rows, alignment: Alignment(horizontal: .leading, vertical: alignment), spacing: spacing, axis: .horizontal, line: line) {
+                content
+            }
         }
     }
 }
@@ -135,6 +141,8 @@ private struct LazyGridLayout: Layout {
     var alignment: Alignment
     var spacing: CGFloat?
     var axis: Axis
+    /// Where it says how many items a line has.
+    var line: LazyLine
 
     /// Between two tracks, when the item says nothing (the oracle: 8).
     static let defaultTrackSpacing: CGFloat = 8
@@ -304,6 +312,7 @@ private struct LazyGridLayout: Layout {
         let minorLength = minor(bounds.size)
         let used = tracksLength(minorLength)
         let tracks = layoutTracks(in: used)
+        line.count = max(1, tracks.count)
         let free = max(0, minorLength - used)
         let guide = axis == .vertical ? alignmentFraction(alignment.horizontal) : alignmentFraction(alignment.vertical)
         let minorStart = free * guide

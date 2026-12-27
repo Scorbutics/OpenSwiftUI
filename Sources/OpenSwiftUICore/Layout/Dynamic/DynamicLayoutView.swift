@@ -55,6 +55,8 @@ extension Layout {
         }
         var childInputs = inputs
         childInputs.requestsLayoutComputer = false
+        let lazyRequest = inputs.lazyRequest
+        childInputs.lazyRequest = .init()
 
         if requiresScrollTargetRoleContent && scrollTargetRemovePreference {
             inputs.preferences.requiresScrollTargetRoleContent = false
@@ -79,10 +81,14 @@ extension Layout {
             adaptor: DynamicLayoutViewAdaptor(
                 items: list,
                 childGeometries: childGeometry,
+                lazyRequest: lazyRequest,
                 mutateLayoutMap: mapMutator(thunk:)
             ),
             inputs: childInputs
         )
+        if let request = lazyRequest.attribute, inputs.preferences.contains(LazyCountKey.self) {
+            outputs[LazyCountKey.self] = Attribute(LazyCounter(list: list, info: containerInfo, request: request))
+        }
         if let childComputer {
             childComputer.mutateBody(
                 as: DynamicLayoutComputer<Self>.self,
@@ -177,11 +183,14 @@ struct DynamicLayoutViewAdaptor: DynamicContainerAdaptor {
 
     @Attribute var items: ViewList
     @OptionalAttribute var childGeometries: [ViewGeometry]?
+    /// How many of the views a lazy container asks for.
+    @OptionalAttribute var lazyRequest: LazyRequest?
     var mutateLayoutMap: ((inout DynamicLayoutMap) -> ()) -> ()
 
     func updatedItems() -> ViewList? {
         let (items, itemsChanged) = $items.changedValue()
-        guard itemsChanged else {
+        let limitChanged = $lazyRequest?.changedValue().changed ?? false
+        guard itemsChanged || limitChanged else {
             return nil
         }
         return items
@@ -191,6 +200,17 @@ struct DynamicLayoutViewAdaptor: DynamicContainerAdaptor {
         items: any ViewList,
         _ body: (DynamicViewListItem) -> Void
     ) {
+        if let lazyRequest {
+            lazyRequest.forEach(items, list: $items) { sublist in
+                body(.init(
+                    id: sublist.id,
+                    elements: sublist.elements,
+                    traits: sublist.traits,
+                    list: sublist.list
+                ))
+            }
+            return
+        }
         var index = 0
         items.applySublists(from: &index, list: $items) { sublist in
             body(.init(
