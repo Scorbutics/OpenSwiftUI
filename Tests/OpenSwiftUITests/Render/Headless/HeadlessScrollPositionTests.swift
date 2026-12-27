@@ -46,6 +46,25 @@ private struct ByPosition: View {
     }
 }
 
+/// Pages, the one shown named, and a button that puts one before them.
+private struct Weeks: View {
+    @State var weeks = [10]
+    @State var shown: Int? = 10
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button("Add") { weeks.insert(weeks[0] - 1, at: 0) }.frame(height: 50)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 10) {
+                    ForEach(weeks, id: \.self) { Text("Week \($0)").containerRelativeFrame(.horizontal, alignment: .leading) }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollPosition(id: $shown)
+        }
+    }
+}
+
 /// Cards of 200 and 10 between, in a row 300 wide.
 private struct Cards: View {
     var body: some View {
@@ -116,6 +135,17 @@ struct HeadlessScrollPositionTests {
         #expect(try #require(frame("Row 12", in: r))[1] == first)
         let begun = renderer(ByID(shown: 7))
         #expect(try #require(frame("Row 7", in: begun))[1] == first)
+    }
+
+    /// peakfit's weeks: the week before is made once a week shows, and comes before it.
+    @Test
+    func thePageShownStaysWhenOneComesBeforeIt() throws {
+        let r = renderer(Weeks())
+        settle(r)
+        #expect(frame("Week 10", in: r)?[0] == 0)
+        tapHeader(r)
+        #expect(frame("Week 10", in: r)?[0] == 0)
+        #expect(frame("Week 9", in: r)?[0] ?? 0 < 0)
     }
 
     @Test

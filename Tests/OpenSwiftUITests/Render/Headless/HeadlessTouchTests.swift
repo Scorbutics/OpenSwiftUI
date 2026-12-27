@@ -122,5 +122,38 @@ struct HeadlessTouchTests {
             #expect(renderer.render().items.contains { $0.text == "Step \(step)" })
         }
     }
+
+    /// In a list's row a button of the default style is pressed from anywhere in the row, once; one of another style, or
+    /// one that is disabled, is not (peakfit's exercises, whose names end long before the row's middle).
+    @Test
+    func aRowWithAButtonIsPressedAnywhere() {
+        final class Count { var pressed: [String] = [] }
+        let count = Count()
+        let rows = List {
+            Button("a") { count.pressed.append("a") }
+            Button("b") { count.pressed.append("b") }.buttonStyle(.borderless)
+            Button("c") { count.pressed.append("c") }.disabled(true)
+        }
+        let renderer = _HeadlessRenderer(rootView: AnyView(rows), width: 400, height: 400, touches: true)
+        renderer.enableAccessibility()
+        _ = renderer.render()
+        var id = 1
+        func press(_ x: CGFloat, _ row: Int) {
+            renderer.touch(.began, id: id, at: CGPoint(x: x, y: 57 + 44 * CGFloat(row)))
+            _ = renderer.renderFrame(after: 0.05)
+            renderer.touch(.ended, id: id, at: CGPoint(x: x, y: 57 + 44 * CGFloat(row)))
+            _ = renderer.renderFrame(after: 0.05)
+            id += 1
+        }
+        press(45, 0)
+        #expect(count.pressed == ["a"])
+        press(300, 0)
+        #expect(count.pressed == ["a", "a"])
+        press(300, 1)
+        press(300, 2)
+        #expect(count.pressed == ["a", "a"])
+        press(45, 1)
+        #expect(count.pressed == ["a", "a", "b"])
+    }
 }
 #endif

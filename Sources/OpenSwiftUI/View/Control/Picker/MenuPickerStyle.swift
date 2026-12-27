@@ -241,6 +241,9 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
     @Environment(\.tint)
     private var tint
 
+    @Environment(\.labelsVisibility)
+    private var labelsVisibility
+
     private var selected: Subview? {
         children.first { child in
             configuration.multiSelection.contains { child.base.traits.tag(for: SelectionValue.self) == $0.wrappedValue }
@@ -267,14 +270,40 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
     @ViewBuilder
     private var control: some View {
         if isInListRow {
-            LabeledContent {
-                option.foregroundStyle(isAutomatic && tint == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-            } label: {
-                configuration.label
+            StaticIf(IsInHStack.self) {
+                besideOthers
+            } else: {
+                LabeledContent {
+                    rowOption
+                } label: {
+                    configuration.label
+                }
+                .modifier(OpensOptions(isPresented: $isPresented, options: options))
             }
-            .modifier(OpensOptions(isPresented: $isPresented, options: options))
         } else {
             button.modifier(OpensOptions(isPresented: $isPresented, options: options))
+        }
+    }
+
+    private var rowOption: some View {
+        option.foregroundStyle(isAutomatic && tint == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+    }
+
+    /// Beside other things in a row, the option alone is the button, 34.33 high with its insets above, under and before: after its label, across
+    /// what is left of the row, with 2.33 more under it (so in a row 58.67 high, 1.17 over its middle); without a label, in its text's
+    /// height only (motu's Ninths, ios-apps run 52140002974: the button at 257.3 to 293.3 of a row whose next text begins
+    /// at 301.3, and 91.3 to 127.3 after a text that ends at 83.3).
+    @ViewBuilder
+    private var besideOthers: some View {
+        let isAlone = labelsVisibility == .hidden
+        let button = rowOption
+            .padding(.leading, 12)
+            .padding(.vertical, 7)
+            .modifier(OpensOptions(isPresented: $isPresented, options: options))
+        if isAlone {
+            button.padding(.vertical, -7)
+        } else {
+            LabeledContent { button.padding(.bottom, 7.0 / 3) } label: { configuration.label }
         }
     }
 
@@ -311,6 +340,13 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
 }
 
 #if !os(macOS) && !canImport(Darwin)
+/// Whether the view is laid out by a horizontal stack, with others.
+private struct IsInHStack: ViewInputPredicate {
+    static func evaluate(inputs: _GraphInputs) -> Bool {
+        inputs.options.isSuperset(of: [.viewStackOrientationIsDefined, .viewStackOrientationIsHorizontal])
+    }
+}
+
 /// What a menu's button says of an option: its words alone, in the button's own font and colour, whatever the app
 /// gave them (iOS, Counder's hours: a frame, a fill and a colour of their own, none of which its button shows). An
 /// option that is more than a text is shown as it is.

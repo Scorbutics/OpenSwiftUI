@@ -70,6 +70,30 @@ struct HeadlessPickerStyleTests {
         return Dictionary(renderer.render().items.compactMap { item in item.text.map { ($0, item.frame[0]) } }) { a, _ in a }
     }
 
+    // Among other things in a row the option alone is the button (motu's Ninths, ios-apps run 52140002974: 34.33 high
+    // from 12 before its text, in a row 58.67 high; without a label no higher than a text's row).
+    @Test
+    func aMenuPickerBesideAnotherTextInARowIsAButton() throws {
+        let view = List {
+            HStack { Text("Rest"); picker(.automatic); Text("minutes") }
+            HStack { Text("Alone"); picker(.automatic).labelsHidden() }
+            Text("plain")
+        }
+        let renderer = _HeadlessRenderer(rootView: AnyView(view), width: 402, height: 844, scale: 3)
+        renderer.enableAccessibility()
+        _ = renderer.render()
+        let nodes = renderer.accessibilityNodes()
+        func frame(_ label: String, _ n: Int = 0) throws -> CGRect {
+            let f = try #require(nodes.filter { $0.label == label }.dropFirst(n).first?.frame)
+            return CGRect(x: f[0], y: f[1], width: f[2], height: f[3])
+        }
+        let button = try frame("Pear"), alone = try frame("Pear", 1), rest = try frame("Rest"), minutes = try frame("minutes"), text = try frame("Alone")
+        #expect(abs(button.height - 34.33) < 0.4 && abs(button.maxX + 8 - minutes.minX) < 0.4)
+        #expect(abs(rest.midY - button.midY - 1.17) < 0.4)
+        #expect(abs(alone.height - 34.33) < 0.4 && abs(alone.minX - 8 - text.maxX) < 0.4)
+        #expect(abs(text.midY - rest.midY - 51.33) < 0.4)
+    }
+
     // In a row the picker is the row: its label leading, the selected option trailing.
     @Test
     func aMenuPickerInAListShowsItsLabel() throws {

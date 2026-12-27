@@ -223,7 +223,10 @@ private struct ScrollingContent<Content: View>: View {
                 // The safe area is the scroll view's: what is in it scrolls through it, and a row's
                 // background does not reach into it.
                 .modifier(_SafeAreaInsetsModifier(elements: [], nextInsets: .empty))
-                .onGeometryChange(for: CGSize.self, of: { $0.size }) { _ in tellBars() }
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { _ in
+                    tellBars()
+                    position?.contentResized?(state)
+                }
                 .modifier(ScrollIDScope(registry: registry))
                 .modifier(ScrollContentOrigin(host: requests))
                 .offset(x: -offsetX, y: -offsetY)
@@ -244,6 +247,12 @@ private struct ScrollingContent<Content: View>: View {
             tellLazy()
             reveal.show = { showField() }
             showField()
+            // A viewport that grew around the field (a low sheet over the keyboard, peakfit's "New Exercise", motu's run
+            // 52146797938) may hold what it was scrolled for.
+            if reveal.field != nil, start == nil, isVertical, offsetY > extent.upper.height {
+                offsetY = extent.upper.height
+                tellBars()
+            }
             requests.parent = outerScroll
             requests.show = { show($0, at: $1) }
             requests.move = { move(to: $0) }

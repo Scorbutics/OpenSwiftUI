@@ -353,7 +353,11 @@ private struct ListCellLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let insets = resolved(bounds.width)
-        let proposal = content(bounds.width, insets)
+        // It is offered the row's height but its insets, whatever the row was measured with: a scroll view 222 tall is 236
+        // in its row of 244 (peakfit's symbols, motu's run 52146797938).
+        let proposal = ProposedViewSize(
+            width: content(bounds.width, insets).width, height: max(0, bounds.height - insets.top - insets.bottom)
+        )
         for subview in subviews {
             let size = subview.sizeThatFits(proposal)
             let slack = bounds.height - insets.top - insets.bottom - size.height
@@ -648,7 +652,7 @@ struct ListRow: View {
             }
             .modifier(RowInsertion(action: subview[OnInsertTraitKey.self], offset: subview.base.traits[DynamicViewContentOffsetTraitKey.self]))
             .contentShape(Rectangle())
-            .gesture(TapGesture().onEnded { link.follow?() }, including: link.follow == nil || isEditing ? .subviews : .all)
+            .gesture(TapGesture().onEnded { link.press() }, including: !link.isPressable || isEditing ? .subviews : .all)
             .onPreferenceChange(ListRowLinkKey.self) { link = $0 }
             .transformPreference(ListRowLinkKey.self) { $0 = ListRowLink() }
             .onChange(of: isEditing) { _, _ in isDeleting = false }
@@ -715,15 +719,31 @@ struct ListRow: View {
 /// What touching a row does, as the navigation link in it says.
 struct ListRowLink: Equatable {
     var follow: (() -> Void)?
+    /// The row's buttons of the default style, which a touch anywhere in it presses.
+    var buttons: [ListRowButton] = []
 
-    static func == (lhs: ListRowLink, rhs: ListRowLink) -> Bool { (lhs.follow == nil) == (rhs.follow == nil) }
+    static func == (lhs: ListRowLink, rhs: ListRowLink) -> Bool {
+        (lhs.follow == nil) == (rhs.follow == nil) && lhs.buttons.map(ObjectIdentifier.init) == rhs.buttons.map(ObjectIdentifier.init)
+    }
+
+    var isPressable: Bool { follow != nil || !buttons.isEmpty }
+
+    func press() {
+        if let follow { follow() } else { for button in buttons { button.trigger() } }
+    }
+}
+
+final class ListRowButton {
+    var trigger: () -> Void = {}
 }
 
 struct ListRowLinkKey: PreferenceKey {
     static var defaultValue: ListRowLink { ListRowLink() }
 
     static func reduce(value: inout ListRowLink, nextValue: () -> ListRowLink) {
-        if value.follow == nil { value = nextValue() }
+        let next = nextValue()
+        if value.follow == nil { value.follow = next.follow }
+        value.buttons += next.buttons
     }
 }
 

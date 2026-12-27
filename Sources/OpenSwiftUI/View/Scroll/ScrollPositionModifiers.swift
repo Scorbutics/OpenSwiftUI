@@ -15,6 +15,8 @@ public import OpenSwiftUICore
 final class ScrollPositionLink {
     weak var host: ScrollHost?
     let registry = ScrollIDRegistry()
+    /// The content's size has changed: told by the scroll view, whose state does not follow what it lays out.
+    var contentResized: ((ScrollState) -> Void)?
     /// What could not be done yet.
     private var waiting: (() -> Bool)?
 
@@ -23,6 +25,21 @@ final class ScrollPositionLink {
     }
 
     func retry() { if let waiting { perform(waiting) } }
+
+    /// The view it was last scrolled to, by the app or the person.
+    var kept: AnyHashable?
+
+    /// Shows the target with `id` again where a change of the content has moved it out of `visible`, as `scrollPosition(id:)`
+    /// is documented to: what comes before the pages of a calendar moves the one shown away. A lazy container may not even
+    /// have it any more. One that never showed is not looked for. Once told nothing (`id` nil) it stays with the last (motu's Ninths, ios-apps
+    /// run 52140002974: week 10 after "nothing shown" and two more weeks before it).
+    func keep<ID: Hashable>(_ id: ID?, in visible: CGRect, anchor: UnitPoint?) {
+        guard let host, let id = id ?? kept?.base as? ID else { return }
+        let targets: [(id: ID, frame: CGRect)] = registry.targets(in: host) { $0.explicitID(for: ID.self) }
+        if let frame = targets.first(where: { $0.id == id })?.frame, frame.insetBy(dx: 0.5, dy: 0.5).intersects(visible) { return }
+        guard kept == AnyHashable(id) else { return }
+        if !registry.scrollTo(id, anchor: anchor) { kept = nil }
+    }
 
     /// The target at `anchor` in `visible`.
     func target<ID>(in visible: CGRect, anchor: UnitPoint?, id: (_ViewList_ID) -> ID?) -> ID? {
@@ -56,7 +73,6 @@ extension EnvironmentValues {
 /// What a position hears of the scroll view.
 private struct ScrollSighting: Equatable {
     var visible: CGRect
-    var content: CGSize
     /// Moved by the person: what the app asks for moves it at rest, or animating.
     var isByPerson: Bool
 
@@ -67,7 +83,6 @@ private struct ScrollSighting: Equatable {
             width: geometry.containerSize.width - insets.leading - insets.trailing,
             height: geometry.containerSize.height - insets.top - insets.bottom
         )
-        content = geometry.contentSize
         isByPerson = switch state.phase { case .tracking, .interacting, .decelerating: true; case .idle, .animating: false }
     }
 }
@@ -76,15 +91,18 @@ private struct ScrollPositionTracker: ViewModifier {
     /// The person has scrolled to what shows here.
     var scrolled: (ScrollPositionLink, CGRect) -> Void
     /// The content's size has changed.
-    var resized: (ScrollPositionLink) -> Void
+    var resized: (ScrollPositionLink, CGRect) -> Void
     var link: ScrollPositionLink
 
     func body(content: Content) -> some View {
-        content
+        link.contentResized = { [link] state in
+            let sighting = ScrollSighting(state)
+            if !sighting.isByPerson { resized(link, sighting.visible) }
+        }
+        return content
             .environment(\.scrollPositionLink, link)
             .modifier(ScrollIDScope(registry: link.registry))
             .modifier(ScrollStateReader(of: ScrollSighting.init, action: { old, new, _ in
-                if old.content != new.content { resized(link) }
                 link.retry()
                 guard old.visible.origin != new.visible.origin, old.isByPerson || new.isByPerson else { return }
                 scrolled(link, new.visible)
@@ -106,12 +124,17 @@ private struct ScrollPositionID<ID: Hashable>: ViewModifier {
                 let shown = link.target(in: visible, anchor: anchor) { $0.explicitID(for: ID.self) }
                 guard let shown, shown != id else { return }
                 told = shown
+                link.kept = AnyHashable(shown)
                 id = shown
-            }, resized: { _ in }, link: link))
+            }, resized: { link, visible in link.keep(id, in: visible, anchor: anchor) }, link: link))
             .onChange(of: id, initial: true) { _, new in
                 guard let new, new != told else { return }
                 told = new
-                link.perform { [link] in link.registry.scrollTo(new, anchor: anchor) }
+                link.perform { [link] in
+                    guard link.registry.scrollTo(new, anchor: anchor) else { return false }
+                    link.kept = AnyHashable(new)
+                    return true
+                }
             }
     }
 }
@@ -129,7 +152,7 @@ private struct ScrollPositionValue: ViewModifier {
                 var moved = position
                 moved.scrolled(to: shown)
                 if moved != position { position = moved }
-            }, resized: { _ in if position.edge != nil { ask() } }, link: link))
+            }, resized: { _, _ in if position.edge != nil { ask() } }, link: link))
             .onChange(of: position.serial, initial: true) { ask() }
     }
 
