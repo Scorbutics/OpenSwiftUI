@@ -125,6 +125,30 @@ public enum _HeadlessTabBar {
     public static var look: @MainActor (_ isAtScrollEdge: Bool) -> Look = { _ in Look() }
 }
 
+/// Whether a tab view's bar is hidden, for UIKit code in one of its tabs (`tabBarController?.tabBar.isHidden`): one bar
+/// for all the tabs, so what one of them sets stays when another is shown.
+@_spi(Headless)
+public struct _HeadlessTabBarHold {
+    let hidden: Binding<Bool>
+    public var isHidden: Bool {
+        get { hidden.wrappedValue }
+        nonmutating set { if hidden.wrappedValue != newValue { hidden.wrappedValue = newValue } }
+    }
+}
+
+private struct HeadlessTabBarHoldKey: EnvironmentKey {
+    static var defaultValue: _HeadlessTabBarHold? { nil }
+}
+
+@_spi(Headless)
+extension EnvironmentValues {
+    /// The bar of the tab view this is in, or nil.
+    public var _headlessTabBar: _HeadlessTabBarHold? {
+        get { self[HeadlessTabBarHoldKey.self] }
+        set { self[HeadlessTabBarHoldKey.self] = newValue }
+    }
+}
+
 /// What a container's content keeps clear of the keyboard, past the container's own bars of `bottom` points.
 /// `below` is how far the container ends over the window's bottom.
 struct KeyboardOverBars: ViewModifier {
@@ -184,12 +208,16 @@ private struct TabViewLayout: View {
     @State
     private var visibilities: [Int: Visibility] = [:]
 
+    /// What UIKit code in a tab made of the bar, once it did.
+    @State
+    private var held: Bool?
+
     /// Whether the bar is hidden: by the tab shown, or by the app for every tab bar.
     private var isBarHidden: Bool {
         switch visibilities[selected] ?? .automatic {
         case .hidden: true
         case .visible: false
-        case .automatic: _HeadlessTabBar.isHiddenByDefault()
+        case .automatic: held ?? _HeadlessTabBar.isHiddenByDefault()
         }
     }
 
@@ -261,6 +289,7 @@ private struct TabViewLayout: View {
             .modifier(KeyboardOverBars(bottom: barHeight, below: below))
             .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))
             .modifier(TabEnd(height: !isPaged && !isBarHidden && _HeadlessTabBar.look(true).isOpaque ? barHeight : nil))
+            .environment(\._headlessTabBar, _HeadlessTabBarHold(hidden: Binding(get: { held ?? _HeadlessTabBar.isHiddenByDefault() }, set: { held = $0 })))
             .coordinateSpace(.named(TabPage.name))
             .accessibilityElement(children: .contain)
             .modifier(TabPlace(

@@ -105,7 +105,7 @@ final public class OpenSwiftUIGlue: CoreGlue {
             }
             #else
             // The app's own is given back to it, once what asked is done.
-            DispatchQueue.main.async { completion(HeadlessOwnURLs.open(url)) }
+            onNextMainRunLoop { completion(HeadlessOwnURLs.open(url)) }
             #endif
         }
     }

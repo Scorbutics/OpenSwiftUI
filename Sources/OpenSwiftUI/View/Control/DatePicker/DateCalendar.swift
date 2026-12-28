@@ -111,7 +111,7 @@ struct DateCalendar: View {
     private func formatted(_ date: Date, _ template: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.calendar = calendar
+        formatter.use(calendar, in: locale)
         formatter.timeZone = timeZone
         formatter.setLocalizedDateFormatFromTemplate(template)
         return formatter.string(from: date)
@@ -264,7 +264,7 @@ struct CompactDateButtons: View {
     private func formatted(date: DateFormatter.Style, time: DateFormatter.Style) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.calendar = calendar
+        formatter.use(calendar, in: locale)
         formatter.timeZone = timeZone
         formatter.dateStyle = date
         formatter.timeStyle = time
@@ -290,4 +290,13 @@ struct CompactDateButtons: View {
             .accessibilityAction { isOpen.wrappedValue = true }
     }
 }
+
+extension DateFormatter {
+    /// The calendar, where it is not the locale's own: Foundation for WebAssembly (Swift 6.3.3) loses the locale's
+    /// patterns once any is set (en_US' "Dec 28, 2026" is "2026 M12 28").
+    func use(_ calendar: Calendar, in locale: Locale) {
+        if calendar.identifier != locale.calendar.identifier { self.calendar = calendar }
+    }
+}
+
 #endif

@@ -64,7 +64,7 @@ struct DateWheels: View {
     private func formatter(_ template: String) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.calendar = calendar
+        formatter.use(calendar, in: locale)
         formatter.timeZone = timeZone
         formatter.setLocalizedDateFormatFromTemplate(template)
         return formatter

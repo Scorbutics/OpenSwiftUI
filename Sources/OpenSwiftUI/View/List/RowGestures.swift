@@ -259,9 +259,12 @@ struct RowSwipe: ViewModifier {
                 withAnimation(RowActionMetrics.animation) { offset = (offset < 0 ? -1 : 1) * size.width }
                 first.trigger()
                 // A row that stays comes back.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    withAnimation(RowActionMetrics.animation) { offset = 0 }
-                }
+                let back = { withAnimation(RowActionMetrics.animation) { offset = 0 } }
+                #if os(WASI)
+                WASIMainQueue.asyncAfter(0.35, back)
+                #else
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: back)
+                #endif
                 return
             }
             let there = offset + velocity * 0.1

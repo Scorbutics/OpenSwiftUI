@@ -34,7 +34,7 @@ extension Color {
         // Linux draws iOS headlessly: the oracle's `.background` is white there (motu's
         // `ShapeStyle.background` case, capture 50570961671, and its sheet, cover and popover views'
         // backgrounds, capture 50951040719).
-        #if os(iOS) || os(visionOS) || os(Linux)
+        #if os(iOS) || os(visionOS) || !canImport(Darwin)
         switch scheme {
         case .light:
             let combined = info.groupCount + context.rawValue
