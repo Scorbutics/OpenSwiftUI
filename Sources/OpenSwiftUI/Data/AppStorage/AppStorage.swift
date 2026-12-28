@@ -3,13 +3,14 @@
 //  OpenSwiftUI
 //
 //  Written from the public interface and documentation of SwiftUI's AppStorage (MIT).
-//  Status: a value per key in UserDefaults; a write through any AppStorage updates the views that read the key.
+//  Status: a value per key in UserDefaults; a write through any AppStorage updates the views that read the key, and
+//  those of an ObservableObject that has it as a property.
 //  (A write made on the UserDefaults itself is seen at the next update: Foundation tells of none on Linux.)
 //
 
 import Foundation
 #if OPENSWIFTUI_OPENCOMBINE
-public import OpenCombine
+@_spi(ObservableObject) public import OpenCombine
 #else
 public import Combine
 #endif
@@ -38,7 +39,7 @@ public struct AppStorage<Value>: DynamicProperty {
             location.value
         }
         nonmutating set {
-            writes.objectWillChange.send()
+            writes.send()
             location.value = newValue
         }
     }
@@ -52,12 +53,42 @@ public struct AppStorage<Value>: DynamicProperty {
 @available(*, unavailable)
 extension AppStorage: Sendable {}
 
+#if OPENSWIFTUI_OPENCOMBINE
+@_spi(ObservableObject)
+extension AppStorage: _ObservableObjectProperty {
+    public var objectWillChange: ObservableObjectPublisher? {
+        get { location.publisher }
+        set {
+            location.publisher = newValue
+            if let newValue { writes.add(newValue) }
+        }
+    }
+}
+#endif
+
 /// Tells the views of every `AppStorage` of a key that it is written: one for each key, whichever store the
 /// key is in (a `UserDefaults` does not say its suite's name, and an app makes one of the same suite at each use).
 @usableFromInline
 final class AppStorageWrites: ObservableObject {
     @usableFromInline
     let objectWillChange = ObservableObjectPublisher()
+
+    private struct Holder { weak var publisher: ObservableObjectPublisher? }
+
+    /// The publishers of the objects that have the key as a property.
+    private let holders = AtomicBox<[Holder]>(wrappedValue: [])
+
+    func add(_ publisher: ObservableObjectPublisher) {
+        holders.access { holders in
+            holders.removeAll { $0.publisher == nil }
+            if !holders.contains(where: { $0.publisher === publisher }) { holders.append(Holder(publisher: publisher)) }
+        }
+    }
+
+    func send() {
+        objectWillChange.send()
+        for holder in holders.wrappedValue { holder.publisher?.send() }
+    }
 
     private static let all = AtomicBox<[String: AppStorageWrites]>(wrappedValue: [:])
 
@@ -80,6 +111,8 @@ final class AppStorageLocation<Value> {
     let defaultValue: Value
     let read: (UserDefaults, String) -> Value?
     let write: (UserDefaults, String, Value) -> Void
+    /// That of the object it is a property of.
+    var publisher: ObservableObjectPublisher?
 
     init(
         key: String,

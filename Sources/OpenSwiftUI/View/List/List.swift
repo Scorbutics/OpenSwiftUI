@@ -771,7 +771,7 @@ struct ListRow: View {
             }
             .modifier(RowHold(
                 row: hold, actions: actions, deletion: deletion,
-                movement: subview[OnMoveTraitKey.self] == nil ? nil : movement, isEditing: isEditing
+                movement: subview[OnMoveTraitKey.self] == nil ? nil : movement, isEditing: isEditing, hasMenu: menu != nil
             ))
             // A grouped section's first and last lines, from edge to edge, are the section's too (TinniPal, motu's run
             // 52068125286: `listSectionSeparator(.hidden)` leaves none).

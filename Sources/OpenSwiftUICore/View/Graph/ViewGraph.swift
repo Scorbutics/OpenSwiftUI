@@ -770,6 +770,8 @@ extension ViewGraph {
                 inheritedPhase: $inheritedPhase,
                 gesturePreferenceKeys: $gesturePreferenceKeys
             )
+            // Which of its gestures scrolls (ScrollDrag).
+            gestureInputs.preferences.add(GestureCategory.Key.self)
             let gestureOutputs = eventSubgraph!.apply {
                 if _eventDebugTriggers.contains(.gestures) {
                     gestureInputs.options = [.includeDebugOutput]

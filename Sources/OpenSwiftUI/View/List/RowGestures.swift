@@ -4,7 +4,7 @@
 //
 //  Written from the public interface and documentation of SwiftUI (MIT).
 //  Status: OpenSwiftUI addition for platforms without UICollectionView. What a finger does with a list's rows
-//  besides scrolling: across one, it shows its swipe actions; on one's handle, in edit mode, it moves it. The
+//  besides scrolling: across one, it shows its swipe actions; on one's handle, in edit mode, or once held on it, it moves it. The
 //  scroll view around the rows has the finger first, and hands it over here.
 
 @_spi(ForOpenSwiftUIOnly)
@@ -27,6 +27,8 @@ final class RowGestures {
         /// Its place among the rows of one `ForEach`, and what moves it there.
         var move: MoveInteraction?
         var offset: Int?
+        /// Its list is being edited: it has a handle at its end.
+        var hasHandle = false
         /// Where it is drawn while a row is moved, from its own place.
         var shift: (_ dy: CGFloat, _ isHeld: Bool) -> Void = { _, _ in }
 
@@ -38,6 +40,8 @@ final class RowGestures {
     private var rows: [Weak] = []
     private weak var open: Row?
     private var held: Row?
+    /// The row a finger was held on, and has not left.
+    private weak var lifted: Row?
     /// A row is being carried: where the rows are is where they were, not where they make room.
     private(set) var isMoving = false
     private var target: Int?
@@ -49,10 +53,14 @@ final class RowGestures {
 
     /// A finger that came down at `point` has gone by `translation`: true when a row takes it.
     func begin(at point: CGPoint, by translation: CGSize) -> Bool {
+        if let lifted {
+            (held, isMoving) = (lifted, true)
+            return true
+        }
         let row = rows.lazy.compactMap(\.row).first { $0.frame.contains(point) }
         if let open, open !== row { closeOpen() }
         guard let row else { return false }
-        if row.move?.onMove != nil, row.frame.maxX - point.x < Row.handleWidth {
+        if row.hasHandle, row.move?.onMove != nil, row.frame.maxX - point.x < Row.handleWidth {
             (held, isMoving) = (row, true)
             return true
         }
@@ -70,6 +78,7 @@ final class RowGestures {
     func ended(by translation: CGSize, velocity: CGSize) {
         guard let row = held else { return }
         held = nil
+        lifted = nil
         guard isMoving else { return row.slidTo(translation.width, velocity.width) }
         isMoving = false
         let to = target
@@ -78,6 +87,25 @@ final class RowGestures {
         row.shift(0, false)
         guard let move = row.move, let from = row.offset, let to, to != from else { return }
         move.move(to: to)
+    }
+
+    /// The finger waited on the row, and is `translation` from where it came down.
+    func lift(_ row: Row, to translation: CGSize) {
+        if lifted == nil, held == nil {
+            closeOpen()
+            lifted = row
+            row.shift(0, true)
+        }
+        guard lifted === row, translation != .zero else { return }
+        (held, isMoving) = (row, true)
+        carry(row, by: translation.height)
+    }
+
+    func putDown(at translation: CGSize) {
+        guard let row = lifted else { return }
+        if held === row { return ended(by: translation, velocity: .zero) }
+        lifted = nil
+        row.shift(0, false)
     }
 
     /// The row whose actions are shown.
@@ -382,6 +410,7 @@ struct RowHold: ViewModifier {
     var deletion: DeleteInteraction?
     var movement: MoveInteraction?
     var isEditing: Bool
+    var hasMenu: Bool
 
     func body(content: Content) -> some View {
         // Whether it is so does not change with the edit mode: the row stays the same view.
@@ -390,15 +419,18 @@ struct RowHold: ViewModifier {
         } else {
             content
                 .modifier(RowSwipe(row: row, actions: actions, deletion: deletion, isEnabled: !isEditing))
-                .modifier(RowCarried(row: row, movement: isEditing ? movement : nil))
+                .modifier(RowCarried(row: row, movement: movement, isEditing: isEditing, hasMenu: hasMenu))
         }
     }
 }
 
-/// A row held by its handle goes with the finger, over the others, which make room.
+/// A row held by its handle, or lifted by a finger that waits on it (motu's Files on iOS, ios-apps run 52195068758), goes with the finger, over the others, which make room.
 private struct RowCarried: ViewModifier {
     var row: RowGestures.Row
     var movement: MoveInteraction?
+    var isEditing: Bool
+    /// What a finger held on it opens instead.
+    var hasMenu: Bool
 
     @Environment(\.scrollReveal) private var list
     @State private var shift: CGFloat = 0
@@ -407,6 +439,7 @@ private struct RowCarried: ViewModifier {
     func body(content: Content) -> some View {
         row.move = movement
         row.offset = movement?.sourceOffsets.first
+        row.hasHandle = isEditing
         row.shift = { dy, held in
             if held {
                 (shift, isHeld) = (dy, true)
@@ -423,5 +456,17 @@ private struct RowCarried: ViewModifier {
             .shadow(color: .black.opacity(isHeld ? 0.2 : 0), radius: isHeld ? 8 : 0)
             .offset(y: shift)
             .zIndex(isHeld ? 1 : 0)
+            .highPriorityGesture(
+                LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                    .onChanged { [list, row] in
+                        guard case let .second(true, drag) = $0 else { return }
+                        list?.rows.lift(row, to: drag?.translation ?? .zero)
+                    }
+                    .onEnded { [list] in
+                        guard case let .second(true, drag) = $0 else { return }
+                        list?.rows.putDown(at: drag?.translation ?? .zero)
+                    },
+                including: !isEditing && !hasMenu && movement?.onMove != nil ? .all : .subviews
+            )
     }
 }

@@ -28,6 +28,9 @@ public struct GestureCategory: OptionSet {
 
     package static let longPress: GestureCategory = .init(rawValue: 1 << 4)
 
+    /// A scroll view's own drag, and nothing else.
+    package static let scroll: GestureCategory = .init(rawValue: 1 << 30)
+
     package struct Key: PreferenceKey {
         package static let _includesRemovedValues: Bool = true
 

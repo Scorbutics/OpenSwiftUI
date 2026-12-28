@@ -91,6 +91,28 @@ private struct Stored: View {
     var body: some View { VStack { Writes(); Reads() } }
 }
 
+/// An object whose only property is a stored one, and another that has the same.
+private struct Settings: View {
+    final class Model: ObservableObject { @AppStorage(Stored.key) var count = 0 }
+
+    @StateObject private var one = Model()
+    @StateObject private var other = Model()
+
+    var body: some View {
+        VStack {
+            Button("Add") { one.count += 1 }
+            Shown(model: one)
+            Shown(model: other)
+            Toggle("More", isOn: Binding(get: { other.count > 0 }, set: { other.count = $0 ? 5 : 0 }))
+        }
+    }
+
+    struct Shown: View {
+        @ObservedObject var model: Model
+        var body: some View { Text("Kept \(model.count)") }
+    }
+}
+
 private struct OwnBar: View {
     @ObservedObject var route: Route
 
@@ -442,6 +464,15 @@ struct HeadlessAppScreenTests {
         #expect(labels(r).contains("Stored 0"))
         press("Add", in: r)
         #expect(labels(r).contains("Stored 1"))
+    }
+
+    @Test
+    func aStoredValueOfAnObjectUpdatesItsViews() {
+        UserDefaults.standard.removeObject(forKey: Stored.key)
+        defer { UserDefaults.standard.removeObject(forKey: Stored.key) }
+        let r = renderer(Settings())
+        press("Add", in: r)
+        #expect(labels(r).filter { $0 == "Kept 1" }.count == 2, "\(labels(r))")
     }
 
     @Test

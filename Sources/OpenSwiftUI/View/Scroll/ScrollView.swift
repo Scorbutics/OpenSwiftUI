@@ -278,6 +278,7 @@ private struct ScrollingContent<Content: View>: View {
             // Under a navigation bar, in the window: the viewport's top moves as a large title collapses, and
             // a finger measured from it would seem to move with it.
             DragGesture(minimumDistance: 5, coordinateSpace: isVertical && navigationBar != nil ? .global : .local)
+                .scrollsContent()
                 .onChanged { value in
                     if isRowHeld {
                         reveal.rows.moved(by: value.translation)

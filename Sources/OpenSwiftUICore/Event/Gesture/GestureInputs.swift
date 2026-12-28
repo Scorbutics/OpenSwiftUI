@@ -35,6 +35,9 @@ public struct _GestureInputs {
 
         package static let active: _GestureInputs.InheritedPhase = .init(rawValue: 1 << 1)
 
+        /// Only a scroll view's drag, which has not begun, is waited for.
+        package static let scrollIsPossible: _GestureInputs.InheritedPhase = .init(rawValue: 1 << 2)
+
         package static let defaultValue: _GestureInputs.InheritedPhase = .failed
     }
 

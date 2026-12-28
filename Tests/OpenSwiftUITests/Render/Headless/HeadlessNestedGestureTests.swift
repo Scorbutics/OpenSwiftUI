@@ -74,6 +74,70 @@ struct HeadlessNestedGestureTests {
         #expect(log.said == ["long"])
     }
 
+    /// The scroll view waits for no more than a finger that moves: one held is its content's, and one that moves at once is
+    /// its own.
+    @Test
+    func aLongPressInAScrollView() {
+        let log = Log()
+        let r = rendered(ScrollView {
+            Color.red.frame(width: 402, height: 300).onLongPressGesture(minimumDuration: 0.3) { log.said.append("long") }
+            Color.blue.frame(width: 402, height: 900)
+        })
+        func top() -> Double { r.render().items.map { $0.frame[1] }.min() ?? 0 }
+        let p = CGPoint(x: 201, y: 250), start = top()
+        r.touch(.began, id: 1, at: p)
+        wait(0.4)
+        r.touch(.moved, id: 1, at: p)
+        _ = r.renderFrame(after: 0.05)
+        #expect(log.said == ["long"])
+        r.touch(.moved, id: 1, at: CGPoint(x: p.x, y: p.y - 60))
+        _ = r.renderFrame(after: 0.05)
+        #expect(top() == start)
+        r.touch(.ended, id: 1, at: CGPoint(x: p.x, y: p.y - 60))
+        for _ in 0 ..< 10 { _ = r.renderFrame(after: 0.05) }
+        r.touch(.began, id: 2, at: p)
+        for step in 1 ... 6 {
+            r.touch(.moved, id: 2, at: CGPoint(x: p.x, y: p.y - 10 * CGFloat(step)))
+            _ = r.renderFrame(after: 0.05)
+        }
+        #expect(top() < start - 40, "\(start) \(top())")
+        wait(0.4)
+        r.touch(.ended, id: 2, at: CGPoint(x: p.x, y: p.y - 60))
+        for _ in 0 ..< 10 { _ = r.renderFrame(after: 0.05) }
+        #expect(log.said == ["long"])
+    }
+
+    /// A long press, then a drag of the same finger: each is said as it goes.
+    @Test(arguments: [false, true])
+    func aDragAfterALongPressIsFollowed(inScrollView: Bool) {
+        let log = Log()
+        let view = Color.red.frame(width: 402, height: 300).gesture(
+            LongPressGesture(minimumDuration: 0.3).sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged {
+                    switch $0 {
+                    case let .first(pressed): log.said.append("first \(pressed)")
+                    case let .second(pressed, drag): log.said.append("second \(pressed) \(drag.map { "\(Int($0.translation.height))" } ?? "-")")
+                    }
+                }
+                .onEnded { _ in log.said.append("ended") }
+        )
+        let r = rendered(inScrollView ? AnyView(ScrollView { view }) : AnyView(view.frame(width: 402, height: 874, alignment: .top)))
+        let p = CGPoint(x: 201, y: 150)
+        r.touch(.began, id: 1, at: p)
+        _ = r.renderFrame(after: 0.05)
+        wait(0.4)
+        // A finger is never quite still (and the timer that ends the wait is on the main run loop, which no test runs).
+        r.touch(.moved, id: 1, at: p)
+        _ = r.renderFrame(after: 0.05)
+        for y in [20.0, 40] {
+            r.touch(.moved, id: 1, at: CGPoint(x: p.x, y: p.y + y))
+            _ = r.renderFrame(after: 0.05)
+        }
+        r.touch(.ended, id: 1, at: CGPoint(x: p.x, y: p.y + 40))
+        for _ in 0 ..< 10 { _ = r.renderFrame(after: 0.05) }
+        #expect(log.said.contains("second true 20") && log.said.last == "ended", "\(log.said)")
+    }
+
     private struct Follow: View {
         @State private var isOn = false
 

@@ -15,6 +15,8 @@ package enum GestureDependency {
     case pausedWhileActive
     case pausedUntilFailed
     case failIfActive
+    /// A finger that has waited is the view's, though the scroll view around it might still have scrolled.
+    case pausedUntilFailedOrHeld
 }
 
 extension Gesture {
@@ -58,6 +60,7 @@ extension GestureDependency {
                 .none: 0,
                 .pausedWhileActive: 1,
                 .pausedUntilFailed: 2,
+                .pausedUntilFailedOrHeld: 2,
                 .failIfActive: 3
             ]
             value = dict[value]! < dict[nextValue]! ? value : nextValue
@@ -85,6 +88,11 @@ extension GesturePhase {
         }
     }
 
+    private func held() -> GesturePhase {
+        ScrollDragHold.isHeld = true
+        return self
+    }
+
     fileprivate func applyingDependency(_ dependency: GestureDependency, inheritedPhase: _GestureInputs.InheritedPhase) -> GesturePhase {
         switch dependency {
         case .none:
@@ -98,6 +106,14 @@ extension GesturePhase {
         case .pausedUntilFailed:
             if inheritedPhase.contains(.failed) {
                 self
+            } else {
+                paused()
+            }
+        case .pausedUntilFailedOrHeld:
+            if inheritedPhase.contains(.failed) {
+                self
+            } else if inheritedPhase.contains(.scrollIsPossible), case .ended = self {
+                held()
             } else {
                 paused()
             }

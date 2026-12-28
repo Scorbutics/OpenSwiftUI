@@ -284,7 +284,7 @@ public struct DelayedLongPressGesture: PrimitiveGesture, PubliclyPrimitiveGestur
             .eventFilter(forType: MouseEvent.self) { event in
                 event.button == .primary
             }
-            .dependency(.pausedUntilFailed)
+            .dependency(.pausedUntilFailedOrHeld)
     }
 
     public typealias Body = Never
@@ -350,7 +350,7 @@ struct SingleLongPressGesture<Value, Base>: Gesture where Base: Gesture, Base.Va
             .eventFilter(forType: MouseEvent.self) { event in
                 event.button == .primary
             }
-            .dependency(.pausedUntilFailed)
+            .dependency(.pausedUntilFailedOrHeld)
     }
 }
 

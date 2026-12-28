@@ -29,13 +29,14 @@ private struct Rows: View {
 }
 
 private struct Moved: View {
+    var isEdited: Bool
     @State private var names = ["Ash", "Beech", "Cedar"]
 
     var body: some View {
         VStack(spacing: 0) {
             Text(names.joined())
             List { ForEach(names, id: \.self) { Text($0) }.onMove { names.move(fromOffsets: $0, toOffset: $1) } }
-                .environment(\.editMode, .constant(.active))
+                .environment(\.editMode, .constant(isEdited ? .active : .inactive))
         }
     }
 }
@@ -100,6 +101,8 @@ struct HeadlessPressesTests {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             _ = renderer.renderFrame(after: 0.02)
         }
+        // Nor is a finger quite still.
+        if waits > 0 { renderer.touch(.moved, id: 1, at: point) }
         var last = point
         if goes != .zero {
             for step in 1 ... 10 {
@@ -138,9 +141,22 @@ struct HeadlessPressesTests {
     /// By its handle, at the row's end.
     @Test
     func aRowIsCarriedToAnotherPlace() throws {
-        let renderer = renderer(Moved())
+        let renderer = renderer(Moved(isEdited: true))
         let row = try #require(renderer.renderFrame(after: 0).items.last { $0.text == "Ash" }).frame
         drag(from: CGPoint(x: 362, y: row[1] + row[3] / 2), goes: CGSize(width: 0, height: 60), in: renderer)
+        #expect(texts(renderer).contains("BeechAshCedar"), "\(texts(renderer))")
+    }
+
+    /// By a finger that waits on it, where the list is not edited (Files, run 52195068758).
+    @Test
+    func aRowHeldIsCarriedToo() throws {
+        let renderer = renderer(Moved(isEdited: false))
+        try finger(on: "Ash", waits: 0.8, in: renderer)
+        #expect(texts(renderer).contains("AshBeechCedar"))
+        try finger(on: "Ash", waits: 0.8, goes: CGSize(width: 0, height: 60), in: renderer)
+        #expect(texts(renderer).contains("BeechAshCedar"), "\(texts(renderer))")
+        // The next finger moves nothing.
+        try finger(on: "Ash", goes: CGSize(width: 0, height: 60), in: renderer)
         #expect(texts(renderer).contains("BeechAshCedar"), "\(texts(renderer))")
     }
 

@@ -68,7 +68,11 @@ public struct ExclusiveGesture<First, Second>: PrimitiveGesture, Gesture where F
             gesture: gesture[offset: { .of(&$0.first) }],
             inputs: inputs
         )
-        inputs.inheritedPhase = Attribute(ExclusiveState(state: inputs.inheritedPhase, phase: outputs1.phase))
+        inputs.inheritedPhase = Attribute(ExclusiveState(
+            state: inputs.inheritedPhase,
+            phase: outputs1.phase,
+            category: OptionalAttribute(outputs1.preferences.gestureCategory)
+        ))
         let outputs2 = Second.makeDebuggableGesture(
             gesture: gesture[offset: { .of(&$0.second) }],
             inputs: inputs
@@ -180,12 +184,19 @@ private struct ExclusivePhase<First, Second>: Rule where First: Gesture, Second:
 private struct ExclusiveState<V>: Rule {
     @Attribute var state: _GestureInputs.InheritedPhase
     @Attribute var phase: GesturePhase<V>
+    @OptionalAttribute var category: GestureCategory?
 
     typealias Value = _GestureInputs.InheritedPhase
 
     var value: Value {
         var result = state
         if !phase.isFailed {
+            let isScroll = if case .possible = phase { category == .scroll } else { false }
+            if isScroll, state.contains(.failed) {
+                result.insert(.scrollIsPossible)
+            } else if !isScroll {
+                result.subtract(.scrollIsPossible)
+            }
             result.subtract(.failed)
         }
         if phase.isActive {
