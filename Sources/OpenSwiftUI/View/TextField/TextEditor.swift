@@ -21,6 +21,8 @@ public struct TextEditor: View {
     var text: String
     /// Takes a new text, as typed.
     var edit: ((String) -> Void)?
+    /// The text as it is now, whichever this view was made with: the app may change it as it is edited.
+    private var bound: Binding<String>
 
     #if !canImport(Darwin)
     @State private var isEditing = false
@@ -34,6 +36,7 @@ public struct TextEditor: View {
     public init(text: Binding<String>) {
         self.text = text.wrappedValue
         edit = { text.wrappedValue = $0 }
+        bound = text
     }
 
     /// Creates a plain text editor whose selection is bound.
@@ -41,13 +44,14 @@ public struct TextEditor: View {
     public init(text: Binding<String>, selection: Binding<TextSelection?>) {
         self.text = text.wrappedValue
         edit = { text.wrappedValue = $0 }
+        bound = text
     }
 
     public var body: some View {
         #if canImport(Darwin)
         editor
         #else
-        editor.modifier(HeadlessEditing(text: Binding(get: { text }, set: { [edit] in edit?($0) }), isMultiline: true, isEditing: $isEditing))
+        editor.modifier(HeadlessEditing(text: bound, isMultiline: true, isEditing: $isEditing))
         #endif
     }
 
