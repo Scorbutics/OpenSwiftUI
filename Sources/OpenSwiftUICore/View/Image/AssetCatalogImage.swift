@@ -209,18 +209,40 @@ enum AssetCatalogImages {
         if file.pathExtension.lowercased() == "svg" { return svgSize(of: String(decoding: head, as: UTF8.self)) }
         // JPEG: the segments up to a start of frame (SOF0…SOF15 but DHT, JPG and DAC).
         guard b.count >= 4, b[0] == 0xFF, b[1] == 0xD8 else { return nil }
-        var i = 2
+        var i = 2, isTurned = false
         while i + 9 < b.count {
             guard b[i] == 0xFF else { return nil }
             let marker = b[i + 1]
             if marker == 0xFF { i += 1; continue }
             let length = be(i + 2, 2)
             if (0xC0 ... 0xCF).contains(marker), ![0xC4, 0xC8, 0xCC].contains(marker) {
-                return CGSize(width: be(i + 7, 2), height: be(i + 5, 2))
+                let width = be(i + 7, 2), height = be(i + 5, 2)
+                return isTurned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
             }
+            if marker == 0xE1 { isTurned = isOnItsSide(b[min(i + 4, b.count) ..< min(i + 2 + length, b.count)]) }
             i += 2 + length
         }
         return nil
+    }
+
+    /// Whether an APP1 segment is an Exif one whose orientation is a quarter turn (5…8): the photo is shown
+    /// with its sides exchanged, as whoever paints it turns it (motu's recording of swiftui-tab-bar, run
+    /// 52295524309: a 507 by 1140 photo tagged 8 fills 370 points at 164.7 high).
+    private static func isOnItsSide(_ segment: ArraySlice<UInt8>) -> Bool {
+        let b = Array(segment)
+        guard b.count >= 14, b[0 ..< 6].elementsEqual([0x45, 0x78, 0x69, 0x66, 0, 0]) else { return false }
+        let isLittle = b[6] == 0x49
+        func number(_ i: Int, _ n: Int) -> Int? {
+            guard i >= 0, i + n <= b.count else { return nil }
+            return (0 ..< n).reduce(0) { $0 << 8 | Int(b[i + (isLittle ? n - 1 - $1 : $1)]) }
+        }
+        guard let first = number(10, 4), let count = number(6 + first, 2) else { return false }
+        for entry in 0 ..< count {
+            let at = 6 + first + 2 + entry * 12
+            guard let tag = number(at, 2) else { return false }
+            if tag == 0x0112 { return (5 ... 8).contains(number(at + 8, 2) ?? 1) }
+        }
+        return false
     }
 
     /// An SVG's width and height in user units (CSS pixels, a point each), from its root's `width` and

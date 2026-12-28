@@ -398,7 +398,15 @@ private struct HeadlessSnapshotVisitor {
                         cover.outline = .rect
                         if !$0.clips.isEmpty { cover.clips = $0.clips }
                         $0.items.append(cover)
+                        let first = $0.items.count
                         $0.append(list: mask, transform: inner, opacity: 1)
+                        // Nothing is under a mask to be seen through a material: it covers all of its shape (motu's
+                        // recording of swiftui-tab-bar, run 52295524309: a picture masked by a bar of a material).
+                        for index in $0.items.indices[first...] where $0.items[index].kind == .backdrop {
+                            $0.items[index].kind = .fill
+                            $0.items[index].backdrop = nil
+                            $0.items[index].color = .init(Color.Resolved.black)
+                        }
                     }
                 }
             case let .filter(.colorMultiply(color)):
