@@ -76,13 +76,39 @@ public struct ContentUnavailableView<Label, Description, Actions>: View where La
             }
         }
         .multilineTextAlignment(.center)
-        .padding(Self.padding)
+        .padding(.vertical, Self.padding)
+        .modifier(ContentUnavailableMargins(narrow: Self.padding))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 @available(*, unavailable)
 extension ContentUnavailableView: Sendable {}
+
+/// Its margins across: the wider ones on a phone's whole width, where a description of 343 points takes two lines and one
+/// of 291 does not (motu's Twenty, ios-apps run 52254263390: between 30 and 44 each side of 402, not known closer).
+private struct ContentUnavailableMargins: ViewModifier, Layout {
+    var narrow: CGFloat
+    static var wide: CGFloat { 36 }
+
+    func body(content: Content) -> some View { self { content } }
+
+    private func margin(_ width: CGFloat?) -> CGFloat { (width ?? 0) >= 400 ? Self.wide : narrow }
+
+    private func inner(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        let margin = margin(proposal.width)
+        return ProposedViewSize(width: proposal.width.map { max(0, $0 - 2 * margin) }, height: proposal.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(inner(proposal)) ?? .zero
+        return CGSize(width: size.width + 2 * margin(proposal.width), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: inner(proposal))
+    }
+}
 
 /// The label of a content-unavailable view: its icon at 48 points over its title.
 private struct ContentUnavailableLabelStyle: LabelStyle {

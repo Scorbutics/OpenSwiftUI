@@ -228,7 +228,10 @@ package struct PathStroker {
             let cross = d0.x * d1.y - d0.y * d1.x
             let dot = d0.x * d1.x + d0.y * d1.y
             if abs(cross) < 1e-9, dot > 0 { continue }
-            if style.lineJoin == .round {
+            // A turn whose round corner strays less than the tolerance from its chord is cut there: most of a
+            // flattened curve's, which a circle each made most of the outline.
+            let isSlight = dot > 0 && h * (1 - ((1 + dot) / 2).squareRoot()) < tolerance
+            if style.lineJoin == .round, !isSlight {
                 pieces.append(circle(p, h))
                 continue
             }

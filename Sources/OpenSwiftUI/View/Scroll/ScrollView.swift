@@ -196,7 +196,7 @@ private struct ScrollingContent<Content: View>: View {
             axes: axes, extent: extent, anchor: configuration.defaultAnchor, isMoved: isMoved,
             collapse: isVertical && viewport.insets.top > 0 ? collapse : 0
         ) {
-            content
+            ScrolledTogether(content: content)
                 .padding(configuration.contentMargins)
                 .transformEnvironment(\.self) { [axes, outerScroll, registry, isVertical, viewport, collapse, reveal, requests] environment in
                     requests.axes = axes
@@ -697,6 +697,16 @@ private struct ScrollViewPlatformGroup: RendererEffect, PlatformGroupFactory, Pl
     }
 }
 #endif
+
+/// The content as one view: what is asked of several (a padding) is asked of the stack they make, not of each (motu's
+/// recording of grid-compositional-layout, ios-apps run 52254263390).
+private struct ScrolledTogether<Content: View>: View, UnaryView, PrimitiveView {
+    var content: Content
+
+    nonisolated static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        Content._makeView(view: view[offset: { .of(&$0.content) }], inputs: inputs)
+    }
+}
 
 /// The content at the scroll view's initial offset: unlimited along the scroll axes, pinned to the
 /// leading and top edges.

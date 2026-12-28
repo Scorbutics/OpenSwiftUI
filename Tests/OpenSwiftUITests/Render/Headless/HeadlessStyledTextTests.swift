@@ -52,5 +52,33 @@ struct HeadlessStyledTextTests {
         #expect(String(read.characters) == text)
         #expect(read.runs.count == runs)
     }
+
+    /// What a localized text says of a number agrees with it, and the addresses in it are links (motu's Twenty, ios-apps run
+    /// 52254263390).
+    @Test(arguments: [
+        ("^[0 symbol](inflect: true)", "0 symbols"), ("^[1 box](inflect: true), ^[1 city](inflect: true)", "1 box, 1 city"),
+        ("^[2 box](inflect: true), ^[2 city](inflect: true), ^[2 person](inflect: true)", "2 boxes, 2 cities, 2 people"),
+        ("^[5,296 symbol](inflect: true)", "5,296 symbols"),
+    ])
+    func whatAgreesWithItsNumber(source: String, expected: String) {
+        var environment = EnvironmentValues()
+        environment.locale = Locale(identifier: "en_US")
+        let text = LocalizedStringKey(source).resolve(in: environment, table: nil, bundle: nil)
+        #expect(text == expected)
+    }
+
+    @Test(arguments: [
+        ("write to someone@example.com today", "someone@example.com", "mailto:someone@example.com"),
+        ("see https://example.org/a_b_c.", "https://example.org/a_b_c", "https://example.org/a_b_c"),
+        ("see www.example.org now", "www.example.org", "http://www.example.org"),
+        ("see example.org or call 555 123 4567", nil, nil),
+        ("[www.example.org](https://a.b)", "www.example.org", "https://a.b"),
+    ] as [(String, String?, String?)])
+    func anAddressIsALink(source: String, words: String?, link: String?) throws {
+        let read = try AttributedString(markdown: source)
+        let found = read.runs.first { $0.link != nil }
+        #expect(found.map { String(read.characters[$0.range]) } == words)
+        #expect(found?.link?.absoluteString == link)
+    }
 }
 #endif

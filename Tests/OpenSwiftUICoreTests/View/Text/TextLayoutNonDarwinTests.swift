@@ -63,6 +63,24 @@ struct TextLayoutNonDarwinTests {
         #expect(text.lines[0].width == 122)
     }
 
+    /// A text cut in its middle keeps as much before the ellipsis as after it, one cut at its head its end
+    /// (motu's Twenty: "American Ex…al Gold Card").
+    @Test(arguments: [(NSLineBreakMode.byTruncatingMiddle, "abcd ef…o pqrst"), (.byTruncatingHead, "… ijklmno pqrst")])
+    func cutBeforeItsEnd(mode: NSLineBreakMode, expected: String) {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = mode
+        let string = NSAttributedString(string: "abcd efgh ijklmno pqrst", attributes: [.kitParagraphStyle: style])
+        let text = NonDarwinTextLayout(string, width: 155, lineLimit: 1, measure: measure)
+        #expect(text.lines[0].fragments.map(\.text).joined(separator: " ") == expected)
+        #expect(text.lines[0].width == 150)
+    }
+
+    /// A line ends after a hyphen or a slash within a word, not before a number.
+    @Test(arguments: [("ID 1A-22-A08-B77", ["ID1A-22-A08-", "B77"]), ("https://ab.org/c", ["https://", "ab.org/c"]), ("a -bcdefghijkl", ["a", "-bcdefghijkl"]), ("abcdefgh.com/0MSEU", ["abcdefgh.com/", "0MSEU"]), ("abcdefg 2026/12/28", ["abcdefg", "2026/12/28"])])
+    func linesEndWithinAWord(source: String, expected: [String]) {
+        #expect(layout(source, width: 130).lines.map { $0.fragments.map(\.text).joined() } == expected)
+    }
+
     /// A font is found by its name in any case, Courier on lines as high as its size (motu's recording of ClockApp).
     @Test(arguments: ["courier", "Courier", "Courier-Bold"])
     func courierByName(name: String) throws {

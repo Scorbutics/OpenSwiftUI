@@ -81,6 +81,9 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     /// The id of the destination this link pushed and is still pushed.
     @State private var pushed: Int?
 
+    @Environment(\.listChoosesValue)
+    private var choose
+
     @Environment(\.isInListRow)
     private var isInListRow
 
@@ -148,6 +151,8 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     }
 
     private func show(animated: Bool) {
+        // In a split view's list, a value it is selected by is chosen, which shows the next column.
+        if let value, choose?(value.value) == true { return }
         if let value { push?.append(value) }
         guard let destination, let push else { return }
         let isActive = isActive

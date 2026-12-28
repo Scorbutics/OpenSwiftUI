@@ -210,8 +210,9 @@ struct HeadlessAppBarsTests {
                     .navigationTitle("A long title indeed").navigationBarTitleDisplayMode(root)
             })
             try press("Go", in: r)
-            // Beside a title in the middle, there is no room for a long one.
-            #expect(r.render().items.contains { $0.text == "Back" } == (try frame("Pushed", in: r).height < 30))
+            // A long title has no room in the button, whether the page's own is beside it or under it (motu's Twenty, ios-apps
+            // run 52254263390).
+            #expect(r.render().items.contains { $0.text == "Back" })
             return try frame("Pushed", in: r).height
         }
         #expect(try height(root: .inline, pushed: .automatic) < 30)

@@ -14,6 +14,8 @@ import OpenSwiftUICore
 struct LazyRows<Rows: View>: View {
     var axis: Axis
     var line: LazyLine? = nil
+    /// How many are made at once at least: a line of a grid, before the next container's.
+    var least = 1
     /// How far past what shows they are made, in lengths of it (the oracle, motu's Lazies, run 52074881285: a stack or a
     /// grid, one, so its rows appear a screen before they show; a list, only the rows that show).
     var ahead: CGFloat = 1
@@ -25,7 +27,7 @@ struct LazyRows<Rows: View>: View {
 
     var body: some View {
         if let scroll = host?.along(axis) {
-            LazyRowsInScroll(axis: axis, line: line, ahead: ahead, find: find, scroll: scroll, rows: rows)
+            LazyRowsInScroll(axis: axis, line: line, least: least, ahead: ahead, find: find, scroll: scroll, rows: rows)
         } else {
             rows
         }
@@ -40,6 +42,7 @@ final class LazyLine {
 private struct LazyRowsInScroll<Rows: View>: View {
     var axis: Axis
     var line: LazyLine?
+    var least: Int
     var ahead: CGFloat
     var find: ((any Hashable) -> Int?)?
     var scroll: ScrollHost
@@ -69,7 +72,7 @@ private struct LazyRowsInScroll<Rows: View>: View {
         var isSettled: Bool
     }
 
-    private var asked: Int { scroll.beginsAtEnd ? .max : limit }
+    private var asked: Int { scroll.beginsAtEnd ? .max : max(limit, least) }
 
     var body: some View {
         let _ = scroll.add(window)

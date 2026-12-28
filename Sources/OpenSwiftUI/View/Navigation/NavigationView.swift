@@ -28,6 +28,15 @@ public struct NavigationView<Content>: View where Content: View {
     }
 }
 
+extension NavigationView {
+    /// One view, whatever its body is made of: what holds it does not read it before it shows it.
+    nonisolated public static func _makeViewList(view: _GraphValue<Self>, inputs: _ViewListInputs) -> _ViewListOutputs {
+        .unaryViewList(view: view, inputs: inputs)
+    }
+
+    nonisolated public static func _viewListCount(inputs: _ViewListCountInputs) -> Int? { 1 }
+}
+
 @available(*, unavailable)
 extension NavigationView: Sendable {}
 

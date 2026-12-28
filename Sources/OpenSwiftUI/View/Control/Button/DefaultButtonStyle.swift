@@ -153,10 +153,12 @@ struct PlatformFallbackButtonStyle: PrimitiveButtonStyle {
             Button(configuration)
                 .buttonStyle(BorderlessButtonStyle())
                 .tint(.primary)
+                .environment(\.isRowsOwnButton, true)
                 .modifier(TakesRow(trigger: configuration.trigger))
         } else if isInListRow {
             Button(configuration)
                 .buttonStyle(BorderlessButtonStyle())
+                .environment(\.isRowsOwnButton, true)
                 .modifier(TakesRow(trigger: configuration.trigger))
         } else {
             Button(configuration)
@@ -167,6 +169,16 @@ struct PlatformFallbackButtonStyle: PrimitiveButtonStyle {
 }
 
 #if !canImport(Darwin)
+private struct IsRowsOwnButtonKey: EnvironmentKey { static var defaultValue: Bool { false } }
+
+extension EnvironmentValues {
+    /// Whether a button is of the default style in a list's row.
+    var isRowsOwnButton: Bool {
+        get { self[IsRowsOwnButtonKey.self] }
+        set { self[IsRowsOwnButtonKey.self] = newValue }
+    }
+}
+
 /// In a list's row a button of the default style is the whole row's: a touch anywhere in it does what it does (as
 /// commonly documented of SwiftUI, and why a row with two buttons gives them another style).
 private struct TakesRow: ViewModifier {

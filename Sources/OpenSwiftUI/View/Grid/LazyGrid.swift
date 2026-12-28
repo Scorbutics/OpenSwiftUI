@@ -84,7 +84,7 @@ public struct LazyVGrid<Content>: View where Content: View {
     }
 
     public var body: some View {
-        LazyRows(axis: .vertical, line: line) {
+        LazyRows(axis: .vertical, line: line, least: columns.count) {
             LazyGridLayout(tracks: columns, alignment: Alignment(horizontal: alignment, vertical: .top), spacing: spacing, axis: .vertical, line: line) {
                 content
             }
@@ -121,7 +121,7 @@ public struct LazyHGrid<Content>: View where Content: View {
     }
 
     public var body: some View {
-        LazyRows(axis: .horizontal, line: line) {
+        LazyRows(axis: .horizontal, line: line, least: rows.count) {
             LazyGridLayout(tracks: rows, alignment: Alignment(horizontal: .leading, vertical: alignment), spacing: spacing, axis: .horizontal, line: line) {
                 content
             }

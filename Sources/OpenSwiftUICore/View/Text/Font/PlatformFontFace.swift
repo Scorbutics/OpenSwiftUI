@@ -99,7 +99,7 @@ package final class PlatformFontFace: @unchecked Sendable {
                 return face(path: file, weight: weight)
             }
         }
-        if let familyName, let appPath = appFont(named: familyName, weight: weight) {
+        if let familyName, let appPath = appFont(named: familyName, weight: weight, italic: italic) {
             path = appPath
         } else if italic, let italicPath = getenv("OPENSWIFTUI_FONT_ITALIC") {
             path = String(cString: italicPath)
@@ -145,6 +145,7 @@ package final class PlatformFontFace: @unchecked Sendable {
         var names: Set<String>
         var families: Set<String>
         var cssWeight: CGFloat
+        var isItalic: Bool
     }
 
     /// The app's fonts as last listed: read again when the list changes, as an app may register one as it runs.
@@ -182,18 +183,22 @@ package final class PlatformFontFace: @unchecked Sendable {
                 path: path,
                 names: Set([4, 6].compactMap(name)),
                 families: Set([1, 16].compactMap(name)),
-                cssWeight: CGFloat(hb_style_get_value(font, HB_STYLE_TAG_WEIGHT))
+                cssWeight: CGFloat(hb_style_get_value(font, HB_STYLE_TAG_WEIGHT)),
+                isItalic: hb_style_get_value(font, HB_STYLE_TAG_ITALIC) > 0
             )
         }
     }
 
-    /// The file of the app's font of this name: a font's own name, else the family's font nearest in weight.
-    package static func appFont(named name: String, weight: CGFloat) -> String? {
+    /// The file of the app's font of this name: a font's own name, else the family's font nearest in weight, of
+    /// those upright (or italic, when it is asked) if it has any (the recording of plantly, run 52244870549:
+    /// `Font.custom("Kollektif")` is the family's regular, its italic beside it).
+    package static func appFont(named name: String, weight: CGFloat, italic: Bool = false) -> String? {
         let name = NamedSystemFont.drawn(name).family
         // A regular font's full name is its family's: that is the family, any weight of it.
         if let font = appFonts.first(where: { $0.names.contains(name) && !$0.families.contains(name) }) { return font.path }
         let css = cssWeight(weight)
-        return appFonts.filter { $0.families.contains(name) }.min { abs($0.cssWeight - css) < abs($1.cssWeight - css) }?.path
+        func distance(_ font: AppFont) -> (Int, CGFloat) { (font.isItalic == italic ? 0 : 1, abs(font.cssWeight - css)) }
+        return appFonts.filter { $0.families.contains(name) }.min { distance($0) < distance($1) }?.path
     }
 
     /// Whether the font has a glyph for every scalar of `character` that needs one. An emoji (presented
@@ -300,7 +305,7 @@ package final class PlatformFontFace: @unchecked Sendable {
 
     package func pieces(of string: Substring) -> [(text: Substring, face: PlatformFontFace)] { [(string, self)] }
 
-    package static func appFont(named name: String, weight: CGFloat) -> String? { nil }
+    package static func appFont(named name: String, weight: CGFloat, italic: Bool = false) -> String? { nil }
     #endif
 }
 #endif

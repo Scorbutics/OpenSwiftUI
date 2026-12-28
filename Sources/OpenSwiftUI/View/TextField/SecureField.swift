@@ -24,6 +24,7 @@ public struct SecureField<Label>: View where Label: View {
     var committed: (() -> Void)?
 
     #if !canImport(Darwin)
+    @Environment(\.isInListRow) private var isInListRow
     @State private var isEditing = false
     /// As a text field's: what the binding says is shown after each edit.
     @State private var edits = 0
@@ -96,7 +97,8 @@ public struct SecureField<Label>: View where Label: View {
             }
         }
         .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // 21 high in a list's row, where a text field is 22 (motu's Twenty, ios-apps run 52254263390).
+        .frame(maxWidth: .infinity, minHeight: isInListRow ? 21 : nil, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text.isEmpty ? (title ?? prompt ?? Text(verbatim: "")) : Text(verbatim: bullets))

@@ -24,8 +24,7 @@ package import Foundation
 /// question mark in a circle is a 33⅔-point line, a gear 35).
 ///
 /// A word wider than a whole line is cut between characters on lines of its own, as CoreText wraps
-/// it. What it does not do yet: kern across runs, bidirectional reordering, hyphenation, and truncation at the head or in the middle (cut at the
-/// tail).
+/// it. What it does not do yet: kern across runs, bidirectional reordering, and hyphenation.
 package struct NonDarwinTextLayout {
     /// A word set in its run's font and attributes, at `x` from the start of its line.
     package struct Fragment {
@@ -116,7 +115,7 @@ package struct NonDarwinTextLayout {
         // A last line of one word is not left alone: the word before it comes down with it, as
         // long as the lines before stay as they were (the oracle's ContentUnavailableView.search
         // description in 261⅓ points: "Check the spelling or try a" / "new search.").
-        if lines.count >= 2, Self.isOrphan(lines[lines.count - 1]), lines[lines.count - 2].fragments.count >= 2 {
+        if lines.count >= 2, Self.isOrphan(lines[lines.count - 1]), Self.startsAWord(lines[lines.count - 1], of: string), lines[lines.count - 2].fragments.count >= 2 {
             let narrower = Self.breakLines(string, width: lines[lines.count - 2].width - 0.01, measure: measure)
             if narrower.count == lines.count,
                !Self.isOrphan(narrower[narrower.count - 1]),
@@ -157,6 +156,11 @@ package struct NonDarwinTextLayout {
     private static func truncatedTail(_ line: Line, in string: NSAttributedString, width maxWidth: CGFloat, measure: Measure) -> Line {
         guard let start = line.fragments.first?.location, start < string.length else { return line }
         let rest = string.attributedSubstring(from: NSRange(location: start, length: string.length - start))
+        let paragraph = string.attribute(.kitParagraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle
+        if let mode = paragraph?.lineBreakMode, mode == .byTruncatingMiddle || mode == .byTruncatingHead,
+           let cut = truncatedBefore(line, rest, isMiddle: mode == .byTruncatingMiddle, start: start, width: maxWidth, measure: measure) {
+            return cut
+        }
         guard let runOn = breakLines(rest, width: .greatestFiniteMagnitude, measure: measure).first,
               let first = runOn.fragments.first else { return line }
         func advance(_ fragment: Fragment, _ text: Substring) -> CGFloat {
@@ -194,6 +198,61 @@ package struct NonDarwinTextLayout {
         truncated.fragments.append(Fragment(x: end, text: "\u{2026}", font: style.font, attributes: style.attributes))
         truncated.width = end + advance(style, "\u{2026}")
         return truncated
+    }
+
+    /// `line` cut before its text's end: at its head, or where as much of it is before the ellipsis as after it ("American
+    /// Ex…al Gold Card", motu's Twenty, ios-apps run 52254263390).
+    private static func truncatedBefore(_ line: Line, _ rest: NSAttributedString, isMiddle: Bool, start: Int, width maxWidth: CGFloat, measure: Measure) -> Line? {
+        let paragraph = (rest.string as NSString).range(of: "\n").location
+        let whole = paragraph == NSNotFound ? rest : rest.attributedSubstring(from: NSRange(location: 0, length: paragraph))
+        let text = whole.string, ends = text.indices.map { $0.utf16Offset(in: text) } + [whole.length]
+        guard ends.count > 1 else { return nil }
+        /// The line that keeps `count` of its characters.
+        func cut(_ count: Int) -> Line? {
+            let before = isMiddle ? (count + 1) / 2 : 0, after = count - before
+            let result = NSMutableAttributedString(attributedString: whole.attributedSubstring(from: NSRange(location: 0, length: ends[before])))
+            let from = ends[ends.count - 1 - after]
+            result.append(NSAttributedString(string: "\u{2026}", attributes: whole.attributes(at: min(max(ends[before] - 1, 0), whole.length - 1), effectiveRange: nil)))
+            result.append(whole.attributedSubstring(from: NSRange(location: from, length: whole.length - from)))
+            guard var made = breakLines(result, width: .greatestFiniteMagnitude, measure: measure).first, made.width <= maxWidth else { return nil }
+            for index in made.fragments.indices {
+                let location = made.fragments[index].location
+                made.fragments[index].location = start + (location <= ends[before] ? location : location - ends[before] - 1 + from)
+            }
+            return made
+        }
+        // The most characters that fit.
+        var fits = 0, tooMany = ends.count - 1
+        guard var made = cut(0) else { return nil }
+        while tooMany - fits > 1 {
+            let count = (fits + tooMany) / 2
+            if let wider = cut(count) { fits = count; made = wider } else { tooMany = count }
+        }
+        made.gap = line.gap
+        return made
+    }
+
+    /// The line begins where a word does, not in the middle of one.
+    private static func startsAWord(_ line: Line, of string: NSAttributedString) -> Bool {
+        guard let location = line.fragments.first?.location, location > 0 else { return true }
+        let before = (string.string as NSString).character(at: location - 1)
+        return before == 0x20 || before == 0x09 || before == 0x0A
+    }
+
+    /// Where a line may end within a word: after a hyphen or a slash that letters follow ("…-A088-" / "A778…", "https://" /
+    /// "example.org/a/" / "long/path", "arcgis.com/" / "0MSE…": motu's recordings of Factory and Twenty, ios-apps run 52254263390, and of
+    /// CoronaVirusTrackerSwiftUI).
+    private static func breakWithin(_ word: Substring) -> String.Index? {
+        guard word.utf8.contains(where: { $0 == 0x2D || $0 == 0x2F }) else { return nil }
+        var index = word.startIndex
+        while let next = word.index(index, offsetBy: 1, limitedBy: word.endIndex), next < word.endIndex {
+            // Nor in a number: "12/28".
+            let isAfterNumber = index > word.startIndex && word[word.index(before: index)].isNumber
+            if word[index] == "/", word[next].isLetter || (word[next].isNumber && !isAfterNumber) { return next }
+            if word[index] == "-", index > word.startIndex, word[next].isLetter { return next }
+            index = next
+        }
+        return nil
     }
 
     /// One word, from one run, on its line.
@@ -269,7 +328,8 @@ package struct NonDarwinTextLayout {
                     rest = rest.dropFirst()
                     continue
                 }
-                let wordEnd = rest.firstIndex { $0 == " " || $0 == "\n" || $0 == "\t" } ?? rest.endIndex
+                var wordEnd = rest.firstIndex { $0 == " " || $0 == "\n" || $0 == "\t" } ?? rest.endIndex
+                if attachment == nil, tracking == 0, let part = Self.breakWithin(rest[..<wordEnd]) { wordEnd = part }
                 var word = rest[rest.startIndex ..< wordEnd]
                 let spaceEnd = rest[wordEnd...].firstIndex { $0 != " " } ?? rest.endIndex
                 let space = rest[wordEnd ..< spaceEnd]

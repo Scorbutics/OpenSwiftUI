@@ -110,6 +110,7 @@ private struct BorderlessButtonStyleBase: ButtonStyle {
     #if !canImport(Darwin)
     @Environment(\.barItemPlace) private var barItemPlace
     @Environment(\.tint) private var tint
+    @Environment(\.isRowsOwnButton) private var isRowsOwn
     #endif
 
     init() {
@@ -124,6 +125,14 @@ private struct BorderlessButtonStyleBase: ButtonStyle {
         #else
         barItemPlace != nil && tint != nil ? nil : role
         #endif
+    }
+
+    /// A row's own button has its lines at its leading edge (motu's Twenty, ios-apps run 52254263390).
+    private var alignment: TextAlignment {
+        #if !canImport(Darwin)
+        if isRowsOwn { return .leading }
+        #endif
+        return isLinkedOnOrAfter(.v3) ? .center : .leading
     }
 
     var defaultWeight: Font.Weight {
@@ -148,7 +157,7 @@ private struct BorderlessButtonStyleBase: ButtonStyle {
         }
         .contentShape(Rectangle())
         .environment(\.defaultFont, defaultFont)
-        .multilineTextAlignment(isLinkedOnOrAfter(.v3) ? .center : .leading)
+        .multilineTextAlignment(alignment)
         .buttonDefaultRenderingMode()
         .defaultForegroundStyle(BorderlessButtonLabelShapeStyle(
             role: colouring(configuration.role),

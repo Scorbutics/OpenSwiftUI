@@ -109,6 +109,35 @@ struct HeadlessNavigationPathTests {
         #expect(labels(r).contains("Toy ball"))
     }
 
+    /// The recording of memorize21 (run 52244870549): the game goes on after its information sheet is closed.
+    @Test
+    func aPushedPageKeepsTheModelMadeInItsDestinationAsASheetComesAndGoes() {
+        final class Game: ObservableObject {
+            static var made = 0
+            let number: Int
+            init() { Self.made += 1; number = Self.made }
+        }
+        struct Page: View {
+            @ObservedObject var game: Game
+            @State private var isShown = false
+            var body: some View {
+                Text("Game \(game.number)")
+                Button("Info") { isShown = true }
+                    .sheet(isPresented: $isShown) { Button("Done") { isShown = false } }
+            }
+        }
+        let r = renderer(NavigationStack {
+            NavigationLink("Play", value: 1).navigationDestination(for: Int.self) { _ in Page(game: Game()) }
+        })
+        press("Play", in: r)
+        let first = labels(r).first { $0.hasPrefix("Game") }
+        #expect(first != nil)
+        press("Info", in: r)
+        press("Done", in: r)
+        _ = r.renderFrame(after: 1)
+        #expect(labels(r).first { $0.hasPrefix("Game") } == first)
+    }
+
     @Test
     func dismissingOrGoingBackShortensTheAppsPath() {
         let model = Model()

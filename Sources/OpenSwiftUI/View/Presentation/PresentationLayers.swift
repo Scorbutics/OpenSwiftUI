@@ -157,6 +157,9 @@ struct PresentedLayerSource: View {
         environment.imageScale = .medium
         environment.isInPageSheet = false
         environment.isInNavigationLevel = false
+        environment.isNavigationSplitDetail = false
+        environment.navigationSplitNext = nil
+        environment.listChoosesValue = nil
         environment.navigationSearchAround = nil
         environment.isTintDimmed = false
         return environment

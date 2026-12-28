@@ -138,10 +138,15 @@ struct NavigationPathAccess<Path> {
 /// level's title is. The one nearest the level's root wins.
 struct NavigationDestinationsKey: PreferenceKey {
     struct Value: Equatable {
-        var views: [ObjectIdentifier: (AnyHashable) -> AnyView?] = [:]
+        var views: [ObjectIdentifier: NavigationDestinationView] = [:]
 
-        /// Closures have no equality: one said again may capture something new.
-        static func == (a: Self, b: Self) -> Bool { a.views.isEmpty && b.views.isEmpty }
+        /// Closures have no equality: one said again may capture something new. One only read again (a
+        /// preference beside it changed: a sheet over a pushed page came or went) is the same, and what it
+        /// showed stays, the model its app made in it included (the recording of memorize21, run
+        /// 52244870549: the game goes on under its information sheet).
+        static func == (a: Self, b: Self) -> Bool {
+            a.views.count == b.views.count && a.views.allSatisfy { b.views[$0]?.said === $1.said }
+        }
     }
 
     static var defaultValue: Value { Value() }
@@ -149,6 +154,14 @@ struct NavigationDestinationsKey: PreferenceKey {
     static func reduce(value: inout Value, nextValue: () -> Value) {
         value.views.merge(nextValue().views) { first, _ in first }
     }
+}
+
+/// What `navigationDestination(for:)` shows for a value, and which time it was said.
+struct NavigationDestinationView {
+    final class Said: Sendable {}
+
+    var said: Said
+    var view: (AnyHashable) -> AnyView?
 }
 
 /// What a stack shows for the values of its path: what each of its levels said, by the level's id (0 the
@@ -179,7 +192,7 @@ final class NavigationDestinations {
     func view(for model: NavigationShownValue) -> AnyView? {
         let type = ObjectIdentifier(Swift.type(of: model.value.base))
         for level in levels.keys.sorted() where level < model.id {
-            if let view = levels[level]?.views[type]?(model.value) { return view }
+            if let view = levels[level]?.views[type]?.view(model.value) { return view }
         }
         return nil
     }

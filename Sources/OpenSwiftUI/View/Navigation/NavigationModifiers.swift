@@ -10,6 +10,11 @@
 //
 
 public import Foundation
+#if OPENSWIFTUI_OPENCOMBINE
+import OpenCombine
+#elseif canImport(Combine)
+import Combine
+#endif
 public import OpenSwiftUICore
 
 // MARK: - Container background
@@ -74,9 +79,10 @@ extension View {
         for data: D.Type,
         @ViewBuilder destination: @escaping (D) -> C
     ) -> some View where D: Hashable, C: View {
-        transformPreference(NavigationDestinationsKey.self) {
+        let said = NavigationDestinationView.Said()
+        return transformPreference(NavigationDestinationsKey.self) {
             // Said outside another for the same type, this one wins.
-            $0.views[ObjectIdentifier(D.self)] = { value in (value.base as? D).map { AnyView(destination($0)) } }
+            $0.views[ObjectIdentifier(D.self)] = NavigationDestinationView(said: said) { value in (value.base as? D).map { AnyView(destination($0)) } }
         }
     }
 
@@ -317,10 +323,27 @@ struct NavigationSearchKey: PreferenceKey {
 #if !canImport(Darwin)
 @available(OpenSwiftUI_v2_0, *)
 extension View {
-    /// Registers a handler to invoke in response to a URL that your app receives. Without a scene
-    /// that receives URLs on this platform, the handler is not called.
+    /// Registers a handler to invoke in response to a URL that your app receives: here, one of its own schemes
+    /// that it opens itself.
     nonisolated public func onOpenURL(perform action: @escaping (URL) -> ()) -> some View {
-        self
+        onReceive(HeadlessOwnURLs.opened, perform: action)
+    }
+}
+
+/// The URLs the app opens that are its own: of a scheme its Info.plist says (`CFBundleURLTypes`), which iOS gives
+/// back to it (motu's recording of Voyager, run 52244870549: `openURL` of its own scheme shows the page it leads to).
+enum HeadlessOwnURLs {
+    nonisolated(unsafe) static let opened = PassthroughSubject<URL, Never>()
+
+    static func open(_ url: URL, schemes: [String] = declared) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), schemes.contains(scheme) else { return false }
+        opened.send(url)
+        return true
+    }
+
+    private static var declared: [String] {
+        let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
+        return types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }.map { $0.lowercased() }
     }
 }
 #endif

@@ -285,8 +285,11 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
         }
     }
 
+    /// A long option: on one line, cut in its middle, where the list chose the style; where the app did, on as many as it
+    /// takes, in the height of one (motu's Twenty and MyCardBook, ios-apps run 52254263390: both rows 44 high).
     private var rowOption: some View {
-        option.foregroundStyle(isAutomatic && tint == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+        OneLineHigh(isOneLine: isAutomatic) { option }
+            .foregroundStyle(isAutomatic && tint == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
     }
 
     /// Beside other things in a row, the option alone is the button, 34.33 high with its insets above, under and before: after its label, across
@@ -382,6 +385,33 @@ private struct OpensOptions<Options: View>: ViewModifier {
             .onTapGesture { isPresented = true }
             .accessibilityAction { isPresented = true }
             .opensMenu(isPresented: $isPresented) { options }
+    }
+}
+#endif
+
+#if !os(macOS) && !canImport(Darwin)
+/// As high as its content is on one line, and what is more past its top and bottom.
+private struct OneLineHigh<Content: View>: View {
+    var isOneLine: Bool
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if isOneLine {
+            content.lineLimit(1).truncationMode(.middle)
+        } else {
+            Height { content }
+        }
+    }
+
+    private struct Height: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let subview = subviews.first else { return .zero }
+            return CGSize(width: subview.sizeThatFits(proposal).width, height: subview.sizeThatFits(.unspecified).height)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
     }
 }
 #endif

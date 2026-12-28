@@ -362,7 +362,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation {
             let isAttributed = arguments.contains { if case .attributedString = $0.storage { true } else { false } }
             if isAttributed || markdown.string != localizedString || markdown.hasAttributes {
                 guard hasFormatting else {
-                    result.append(markdown, in: environment, with: options)
+                    result.append(markdown.inflected(locale: environment.locale), in: environment, with: options)
                     return
                 }
                 let inflectionArguments = getArgumentsForInflection(
@@ -376,7 +376,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation {
                     from: markdown.formatted(
                         locale: environment.locale,
                         arguments: inflectionArguments.arguments
-                    ),
+                    ).inflected(locale: environment.locale),
                     into: &result,
                     in: environment,
                     options: options,

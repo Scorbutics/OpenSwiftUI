@@ -50,6 +50,12 @@ public struct NavigationStack<Data, Root>: View where Root: View {
     @State
     private var width: CGFloat = 0
 
+    @Environment(\.isNavigationSplitDetail)
+    private var isSplitDetail
+
+    @Environment(\.navigationBackAround)
+    private var backAround
+
     public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
         self.root = root()
         _path = .constant(NavigationPath())
@@ -98,7 +104,7 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 cover: cover(depth: 0),
                 width: width,
                 isBarLeaving: isBarLeaving(depth: 0),
-                back: nil,
+                back: isSplitDetail ? backAround : nil,
                 inheritedMode: nil
             )
             .modifier(NavigationLevelDestinations(level: 0, destinations: destinations))
@@ -141,6 +147,7 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 ))
             }
         }
+        .preference(key: NavigationBarTakenKey.self, value: isSplitDetail)
         .background(GeometryReader { proxy in
             Color.clear.preference(key: NavigationStackWidthKey.self, value: proxy.size.width)
         })
@@ -611,6 +618,10 @@ private struct NavigationLevel<Content: View>: View {
     @State
     private var isBackHidden = false
 
+    /// A stack in the level shows its bar (a split view's detail).
+    @State
+    private var isBarTaken = false
+
     private var mode: ToolbarTitleDisplayMode.Role? {
         guard let role = title?.titleMode?.role, role != .automatic else { return inheritedMode }
         return role
@@ -628,6 +639,8 @@ private struct NavigationLevel<Content: View>: View {
         .onPreferenceChange(NavigationBarAppearanceKey.self) { barAppearance = $0 }
         .onPreferenceChange(NavigationSearchKey.self) { search = $0 }
         .onPreferenceChange(NavigationBackButtonHiddenKey.self) { isBackHidden = $0 }
+        .onPreferenceChange(NavigationBarTakenKey.self) { isBarTaken = $0 }
+        .transformPreference(NavigationBarTakenKey.self) { $0 = false }
         // What the level asked of its bar stays with it.
         .transformPreference(NavigationTitleKey.self) { $0 = nil }
         .transformPreference(ToolbarKey.self) { $0 = ToolbarKey.defaultValue }
@@ -649,6 +662,8 @@ private struct NavigationLevel<Content: View>: View {
     private func level(over bottom: CGFloat) -> some View {
         GeometryReader { proxy in
             let root = content.transformEnvironment(\.self) { environment in
+                environment.isNavigationSplitDetail = false
+                environment.navigationBackAround = back
                 // A pushed view is presented: dismissing it pops it.
                 guard let back else { return }
                 let pop = back.action
@@ -669,7 +684,7 @@ private struct NavigationLevel<Content: View>: View {
                     mode: mode,
                     items: NavigationBarItems(toolbar),
                     back: isBackHidden ? nil : back,
-                    isBarHidden: barAppearance[.navigationBar]?.visibility == .hidden,
+                    isBarHidden: isBarTaken || barAppearance[.navigationBar]?.visibility == .hidden,
                     search: (search ?? (back == nil && !isInAnotherLevel ? searchAround : nil)).flatMap { $0.isInDrawer ? $0 : nil },
                     isBarLeaving: isBarLeaving,
                     frame: proxy.frame(in: .global),
@@ -690,6 +705,15 @@ struct NavigationBackButtonHiddenKey: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) {
         value = value || nextValue()
     }
+}
+
+extension NavigationStack {
+    /// One view, whatever its body is made of: what holds it does not read it before it shows it.
+    nonisolated public static func _makeViewList(view: _GraphValue<Self>, inputs: _ViewListInputs) -> _ViewListOutputs {
+        .unaryViewList(view: view, inputs: inputs)
+    }
+
+    nonisolated public static func _viewListCount(inputs: _ViewListCountInputs) -> Int? { 1 }
 }
 
 @available(*, unavailable)
@@ -1089,8 +1113,9 @@ struct NavigationBar: View {
                     if let back {
                         NavigationBackRoom(margin: Self.margin) {
                             NavigationBackButton(back: back)
-                            // Measured, not seen: the title in the middle of the bar.
-                            if largeHeight == 0, let title {
+                            // Measured, not seen: the title in the middle of the bar, a large one's place there too
+                            // (motu's run 52244870549: "Data Visualization" is "Back" over "Quick start").
+                            if let title {
                                 title.font(.headline).lineLimit(1).hidden()
                             }
                         }

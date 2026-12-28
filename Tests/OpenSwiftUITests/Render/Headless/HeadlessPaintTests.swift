@@ -82,6 +82,15 @@ struct PathStrokerTests {
     }
 
     @Test
+    func aSlightTurnOfARoundLineIsNoCircle() {
+        let round = StrokeStyle(lineWidth: 2, lineJoin: .round)
+        let slight = line([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 20, y: 1)]).strokedPath(round)
+        let sharp = line([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)]).strokedPath(round)
+        #expect(points(slight).count <= 14)
+        #expect(points(sharp).count > 14)
+    }
+
+    @Test
     func aClosedPathIsJoinedAllAround() {
         let square = line([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10), CGPoint(x: 0, y: 10)], closed: true)
         let stroked = square.strokedPath(StrokeStyle(lineWidth: 2))

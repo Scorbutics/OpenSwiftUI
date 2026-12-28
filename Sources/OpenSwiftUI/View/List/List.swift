@@ -52,6 +52,15 @@ public struct List<SelectionValue, Content>: View where SelectionValue: Hashable
     }
 }
 
+extension List {
+    /// One view, whatever its body is made of: what holds it does not read it before it shows it.
+    nonisolated public static func _makeViewList(view: _GraphValue<Self>, inputs: _ViewListInputs) -> _ViewListOutputs {
+        .unaryViewList(view: view, inputs: inputs)
+    }
+
+    nonisolated public static func _viewListCount(inputs: _ViewListCountInputs) -> Int? { 1 }
+}
+
 @available(*, unavailable)
 extension List: Sendable {}
 
@@ -73,6 +82,12 @@ struct ListRowSelection {
     var select: (Subview, _ isEditing: Bool) -> Void
     /// Nothing, as when several could be chosen and editing begins or ends.
     var clear: () -> Void = {}
+    /// The one chosen, if one at a time is.
+    var chosen: () -> AnyHashable? = { nil }
+    /// None chosen any more, if that can be.
+    var leave: () -> Void = {}
+    /// Chooses a value; false when it is not what the list is selected by.
+    var choose: (AnyHashable) -> Bool = { _ in false }
 }
 
 /// A selection that can be none is of rows that say what is in it: a `ForEach`'s say their ids alone.
@@ -104,8 +119,16 @@ extension ListSelection {
         }
         switch self {
         case .none, .single(nil), .multiple(nil): return nil
-        case let .single(selection?): return rows(false, { selection.wrappedValue == $0 }) { value, _ in selection.wrappedValue = value }
-        case let .required(selection): return rows(false, { selection.wrappedValue == $0 }) { value, _ in selection.wrappedValue = value }
+        case let .single(selection?):
+            var one = rows(false, { selection.wrappedValue == $0 }) { value, _ in selection.wrappedValue = value }
+            one.chosen = { selection.wrappedValue.map { AnyHashable($0) } }
+            one.leave = { if selection.wrappedValue != nil { selection.wrappedValue = nil } }
+            one.choose = { ($0.base as? SelectionValue).map { selection.wrappedValue = $0 } != nil }
+            return one
+        case let .required(selection):
+            var one = rows(false, { selection.wrappedValue == $0 }) { value, _ in selection.wrappedValue = value }
+            one.choose = { ($0.base as? SelectionValue).map { selection.wrappedValue = $0 } != nil }
+            return one
         case let .multiple(selection?):
             // motu's Presses on iOS (run 52182320451): a tap out of edit mode is the row alone; Edit and Done leave none.
             return rows(true, { selection.wrappedValue.contains($0) }, { selection.wrappedValue = [] }) { value, isEditing in
@@ -214,7 +237,23 @@ extension List {
 /// ListStyleProbe, capture 51113133664: the same list in each style).
 struct ListBody<Content: View>: View {
     let content: Content
-    var selection: ListRowSelection?
+    var selected: ListRowSelection?
+
+    init(content: Content, selection: ListRowSelection? = nil) {
+        self.content = content
+        selected = selection
+    }
+
+    @Environment(\.navigationSplitNext) private var splitNext
+
+    /// What the selection does; in a split view, choosing a row shows the next column too.
+    private var selection: ListRowSelection? {
+        guard let splitNext, var selection = selected else { return selected }
+        let select = selection.select, choose = selection.choose
+        selection.select = { select($0, $1); if !$1 { splitNext.show(true) } }
+        selection.choose = { let isChosen = choose($0); if isChosen { splitNext.show(true) }; return isChosen }
+        return selection
+    }
 
     @Environment(\.editMode) private var editMode
     @Environment(\.pixelLength) private var pixelLength
@@ -230,7 +269,7 @@ struct ListBody<Content: View>: View {
 
     var body: some View {
         // Said before the content is split into rows: a subview keeps what its own view was given.
-        Group(sections: content.environment(\.isInListRow, true).environment(\.scrollReveal, reveal)) { sections in
+        Group(sections: content.environment(\.isInListRow, true).environment(\.scrollReveal, reveal).environment(\.listChoosesValue, splitNext == nil ? nil : selection?.choose)) { sections in
             if sections.isEmpty {
                 // No rows: nothing drawn and nothing read, 21⅓ tall beside other views (the oracle, capture
                 // 50331892333: List(_:id:rowContent:) over empty data, a 351 × 21⅓ list with no
@@ -265,6 +304,7 @@ struct ListBody<Content: View>: View {
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.top > 0 }) { isAtBar = $0 }
                 .environment(\.listReveal, reveal)
+                .background { if let splitNext, let selection { Color.clear.modifier(NavigationSplitSelection(selection: selection, next: splitNext)) } }
                 .onChange(of: editMode?.wrappedValue.isEditing == true) { _, _ in selection?.clear() }
                 .background(
                     scrollConfiguration.contentBackground == .hidden ? .clear
