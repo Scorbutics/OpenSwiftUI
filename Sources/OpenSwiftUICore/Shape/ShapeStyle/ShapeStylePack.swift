@@ -118,6 +118,11 @@ package struct _ShapeStyle_Pack: Equatable {
         }
     }
 
+    /// The style of a level, or of the last one given before it: a symbol's third part takes the second of two.
+    package func style(name: _ShapeStyle_Name, upTo level: Int) -> _ShapeStyle_Pack.Style {
+        styles.filter { $0.key.name == name && $0.key.level <= level }.max { $0.key < $1.key }?.style ?? .clear
+    }
+
     private func indices(of name: ShapeStyle.Name) -> Range<Int> {
         let count = styles.count
         guard count != 0 else { return 0 ..< 0 }

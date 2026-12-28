@@ -102,6 +102,10 @@ package struct GraphicsImage: Equatable, Sendable {
             )
         case .none:
             return .init()
+        #if !OPENSWIFTUI_LINK_COREUI
+        case let .vectorLayer(layer) where layer.contents is HeadlessSymbolContents:
+            return (layer.contents as? HeadlessSymbolContents)?.styleResolverMode ?? .init(foregroundLevels: 1)
+        #endif
         default:
             return .init(foregroundLevels: isTemplate ? 1 : 0)
         }

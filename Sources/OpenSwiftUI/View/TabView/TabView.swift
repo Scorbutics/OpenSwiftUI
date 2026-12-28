@@ -432,10 +432,12 @@ private struct TabBarItem: View {
     struct Content {
         var label: AnyView?
         var values: TabItemValues
+        var badge: Text?
 
         init(values: ContainerValues) {
             label = values.tabItemLabel
             self.values = values.tabItem
+            badge = values.tabItemBadge
         }
     }
 
@@ -459,6 +461,7 @@ private struct TabBarItem: View {
             if let label = content.label {
                 label.labelStyle(TabItemLabelStyle())
             }
+            if let badge = content.badge { GeometryReader { TabBadge(label: badge, cell: $0.size.width) } }
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.cellHeight)
@@ -471,6 +474,28 @@ private struct TabBarItem: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { if !values.isDisabled { select() } }
         .modifier(TabItemAccessibility(values: values))
+    }
+}
+
+/// A tab item's badge: white on red, over its icon's end, inside its cell (motu's Presses, run 52182320451: 11⅔ from the
+/// icon's middle; "1,234" ends with the cell).
+private struct TabBadge: View {
+    var label: Text
+    var cell: CGFloat
+
+    @State private var width: CGFloat = 18
+
+    var body: some View {
+        label
+            .font(.system(size: 13))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 18, minHeight: 18)
+            .background { Capsule().fill(Color.red) }
+            .fixedSize()
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+            .offset(x: min(cell / 2 + 11 + 2.0 / 3, cell - width), y: 2)
     }
 }
 
@@ -1022,14 +1047,14 @@ extension TabContent {
         writing(\.tabItem.menu, AnyView(menuItems()))
     }
 
-    /// Generates a badge for the tab from an integer value (not drawn yet).
+    /// Generates a badge for the tab from an integer value: none for zero.
     nonisolated public func badge(_ count: Int) -> some TabContent<Self.TabValue> {
-        ModifiedTabContent(base: self) { $0 }
+        writing(\.tabItemBadge, count == 0 ? nil : Text(count, format: .number))
     }
 
-    /// Generates a badge for the tab from a text view (not drawn yet).
+    /// Generates a badge for the tab from a text view: none for nil.
     nonisolated public func badge(_ label: Text?) -> some TabContent<Self.TabValue> {
-        ModifiedTabContent(base: self) { $0 }
+        writing(\.tabItemBadge, label)
     }
 
     nonisolated public func badge(_ key: LocalizedStringKey) -> some TabContent<Self.TabValue> {

@@ -48,7 +48,7 @@ public struct List<SelectionValue, Content>: View where SelectionValue: Hashable
     }
 
     public var body: some View {
-        ListBody(content: content)
+        ListBody(content: content, selection: selection.rows)
     }
 }
 
@@ -60,6 +60,60 @@ enum ListSelection<SelectionValue: Hashable> {
     case single(Binding<SelectionValue?>?)
     case multiple(Binding<Set<SelectionValue>>?)
     case required(Binding<SelectionValue>)
+}
+
+/// What a list's selection does with its rows, whatever the type it selects by.
+struct ListRowSelection {
+    /// Several at once.
+    var isMultiple: Bool
+    /// Whether the row says what it is selected by: an element of a `ForEach` by its id, another by its tag.
+    var isSelectable: (Subview) -> Bool
+    var isSelected: (Subview) -> Bool
+    /// A row touched: alone out of edit mode, one more or less in it.
+    var select: (Subview, _ isEditing: Bool) -> Void
+    /// Nothing, as when several could be chosen and editing begins or ends.
+    var clear: () -> Void = {}
+}
+
+/// A selection that can be none is of rows that say what is in it: a `ForEach`'s say their ids alone.
+private protocol OptionalSelection {
+    static func value(of row: Subview) -> Any?
+}
+
+extension Optional: OptionalSelection where Wrapped: Hashable {
+    fileprivate static func value(of row: Subview) -> Any? { row.base.traits.tag(for: Wrapped.self) }
+}
+
+extension ListSelection {
+    private static func value(of row: Subview) -> SelectionValue? {
+        if let tag = row.base.traits.tag(for: SelectionValue.self) { return tag }
+        // Not cast from what is not there: nothing, as an optional, is a selection.
+        guard let id = (SelectionValue.self as? any OptionalSelection.Type)?.value(of: row) else { return nil }
+        return id as? SelectionValue
+    }
+
+    var rows: ListRowSelection? {
+        func rows(_ isMultiple: Bool, _ isSelected: @escaping (SelectionValue) -> Bool, _ clear: @escaping () -> Void = {}, _ select: @escaping (SelectionValue, Bool) -> Void) -> ListRowSelection {
+            ListRowSelection(
+                isMultiple: isMultiple,
+                isSelectable: { Self.value(of: $0) != nil },
+                isSelected: { Self.value(of: $0).map(isSelected) ?? false },
+                select: { if let value = Self.value(of: $0) { select(value, $1) } },
+                clear: clear
+            )
+        }
+        switch self {
+        case .none, .single(nil), .multiple(nil): return nil
+        case let .single(selection?): return rows(false, { selection.wrappedValue == $0 }) { value, _ in selection.wrappedValue = value }
+        case let .required(selection): return rows(false, { selection.wrappedValue == $0 }) { value, _ in selection.wrappedValue = value }
+        case let .multiple(selection?):
+            // motu's Presses on iOS (run 52182320451): a tap out of edit mode is the row alone; Edit and Done leave none.
+            return rows(true, { selection.wrappedValue.contains($0) }, { selection.wrappedValue = [] }) { value, isEditing in
+                if !isEditing { selection.wrappedValue = [value] }
+                else if selection.wrappedValue.remove(value) == nil { selection.wrappedValue.insert(value) }
+            }
+        }
+    }
 }
 
 // MARK: - List without selection
@@ -160,7 +214,9 @@ extension List {
 /// ListStyleProbe, capture 51113133664: the same list in each style).
 struct ListBody<Content: View>: View {
     let content: Content
+    var selection: ListRowSelection?
 
+    @Environment(\.editMode) private var editMode
     @Environment(\.pixelLength) private var pixelLength
     @Environment(\.listStyleKind) private var style
     @Environment(\.isUnderLargeTitle) private var isUnderLargeTitle
@@ -190,6 +246,7 @@ struct ListBody<Content: View>: View {
                             ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                                 ListSectionView(
                                     section: section,
+                                    selection: selection,
                                     pixelLength: pixelLength,
                                     style: style,
                                     isFirst: index == 0,
@@ -208,6 +265,7 @@ struct ListBody<Content: View>: View {
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.top > 0 }) { isAtBar = $0 }
                 .environment(\.listReveal, reveal)
+                .onChange(of: editMode?.wrappedValue.isEditing == true) { _, _ in selection?.clear() }
                 .background(
                     scrollConfiguration.contentBackground == .hidden ? .clear
                         : style.isPlain ? ListMetrics.rowBackground : ListMetrics.groupedBackground
@@ -273,6 +331,7 @@ enum ListMetrics {
     /// The oracle's grouped background: 242, 242, 247.
     static let groupedBackground = Color(red: 242 / 255, green: 242 / 255, blue: 247 / 255)
     /// The oracle's separator: 198, 198, 200 over white.
+    static let selectedBackground = Color(red: 209 / 255, green: 209 / 255, blue: 214 / 255)
     static let separator = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255, opacity: 0.29)
     static let rowBackground = Color.white
 }
@@ -319,10 +378,13 @@ private struct ListCellLayout: Layout {
     var tallInset: CGFloat?
     /// What of the cell's width is given to the controls beside its content, while the list is edited.
     var besides: CGFloat = 0
+    /// The rest of the row's width is its badge's, as wide as it is.
+    var hasBadge = false
 
     private func resolved(_ width: CGFloat?) -> EdgeInsets {
         if let insets { return insets }
-        let margin = ListMetrics.margin(cellWidth: (width ?? 0) + besides, hasCards: hasCards)
+        // (A badge's row in a list as wide as an iPhone's of 402: no narrower one is measured.)
+        let margin = hasBadge ? ListMetrics.margin(listWidth: .infinity) : ListMetrics.margin(cellWidth: (width ?? 0) + besides, hasCards: hasCards)
         return EdgeInsets(top: top, leading: margin, bottom: bottom, trailing: margin)
     }
 
@@ -422,6 +484,7 @@ private struct ListRowLines: Layout {
 
 struct ListSectionView: View {
     let section: SectionConfiguration
+    let selection: ListRowSelection?
     let pixelLength: CGFloat
     let style: _ListStyleKind
     let isFirst: Bool
@@ -437,7 +500,7 @@ struct ListSectionView: View {
         let footerIsRow = style == .plain
         VStack(alignment: .leading, spacing: 0) {
             if !section.header.isEmpty {
-                ListSectionHeader(header: section.header, style: style)
+                ListSectionHeader(header: section.header, style: style, isProminent: (section.header.first ?? section.content.first)?[ListHeaderProminenceTraitKey.self] == .increased || section.content.first?[ListHeaderProminenceTraitKey.self] == .increased)
                     // The section before keeps a footer's room, though it has none.
                     .padding(.top, isFirst || followsFooter || style.isPlain ? 0 : max(0, ListMetrics.gapUnderCard + addedSpacing))
             } else if !style.isPlain, !isUnderLargeTitle {
@@ -449,6 +512,7 @@ struct ListSectionView: View {
                         ForEach(rows, id: \.element.id) { pair in
                             ListRow(
                                 subview: pair.element,
+                                selection: selection,
                                 style: style,
                                 top: pair.offset == 0 ? topSeparator : .none,
                                 bottom: pair.offset == rows.count - 1 ? lastSeparator : .content,
@@ -523,6 +587,7 @@ struct ListSectionFooter: View {
 struct ListSectionHeader: View {
     let header: SubviewsCollection
     let style: _ListStyleKind
+    var isProminent = false
 
     /// The label's top in the cell, and the cell's height below it (the oracle: 17, and 39 in all).
     static let top: CGFloat = 17
@@ -534,25 +599,29 @@ struct ListSectionHeader: View {
     /// 51857508525).
     @State private var hasButton = false
 
+    /// `headerProminence(.increased)`: the title of what is under it, in its own case (motu's Presses, run 52182320451: 43
+    /// tall where the others are 38⅔, 4⅓ under the section before).
+    static var prominentFont: Font { .system(size: 20, weight: .semibold) }
+
     var body: some View {
         ListCardLayout(hasCards: style.hasCards) {
             ListCellLayout(
                 hasCards: style.hasCards,
                 insets: header.first?[ListRowInsetsTraitKey.self],
-                top: style.isPlain ? Self.plainInset : Self.top,
-                bottom: style.isPlain ? Self.plainInset : Self.bottom
+                top: style.isPlain ? Self.plainInset : isProminent ? 11 : Self.top,
+                bottom: style.isPlain ? Self.plainInset : isProminent ? 8 : Self.bottom
             ) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(header) { $0 }
                 }
             }
-            .font(style.isPlain ? Self.plainFont : .footnote.inLabel)
-            .textCase(style.isPlain ? nil : .uppercase)
+            .font(isProminent ? Self.prominentFont : style.isPlain ? Self.plainFont : .footnote.inLabel)
+            .textCase(style.isPlain || isProminent ? nil : .uppercase)
             // A label in it is as anywhere, not as in a row.
             .environment(\.isInListRow, false)
             .environment(\.isInListHeader, true)
             // The label's default only: a button in a header keeps its tint.
-            .defaultForegroundStyle(HierarchicalShapeStyle.secondary)
+            .defaultForegroundStyle(isProminent ? HierarchicalShapeStyle.primary : .secondary)
             // One element, the whole cell (the oracle: the heading's frame is the header's cell).
             .contentShape(.accessibility, Rectangle())
             .accessibilityElement(children: hasButton ? .contain : .combine)
@@ -587,6 +656,7 @@ struct ListRow: View {
     enum Separator { case none, content, cell }
 
     let subview: Subview
+    var selection: ListRowSelection?
     let style: _ListStyleKind
     let top: Separator
     let bottom: Separator
@@ -595,6 +665,9 @@ struct ListRow: View {
     @Environment(\.editMode)
     private var editMode
 
+    @Environment(\.rowMenu)
+    private var rowMenu
+
     /// While editing: its delete button is shown, its red one having been touched.
     @State
     private var isDeleting = false
@@ -602,17 +675,30 @@ struct ListRow: View {
     @State
     private var link = ListRowLink()
 
+    /// What a finger that holds the row, or goes across it, does.
+    @State
+    private var hold = RowGestures.Row()
+
+    @State
+    private var isMenuOpen = false
+
     var body: some View {
+        let isSelectable = selection?.isSelectable(subview) == true
         let insets = subview[ListRowInsetsTraitKey.self]
         let isEditing = editMode?.wrappedValue.isEditing == true
         let separator = subview[ListRowSeparatorTraitKey.self]
         let tint = separator.tint ?? ListMetrics.separator
-        let isDeletable = isEditing && deletion?.onDelete != nil
+        let isTicked = isEditing && isSelectable && selection?.isMultiple == true
+        let isDeletable = isEditing && !isTicked && deletion?.onDelete != nil
+        let actions = subview[RowActionsTraitKey.self]
+        let menu = isEditing ? nil : link.menu ?? rowMenu?.menu(subview)
         let isMovable = isEditing && subview[OnMoveTraitKey.self] != nil && !subview[IsMoveDisabledTraitKey.self]
         ListRowLines {
             HStack(spacing: 0) {
                 if isDeletable {
                     deleteControl
+                } else if isTicked {
+                    tick
                 }
                 ListCellLayout(
                     hasCards: style.hasCards,
@@ -621,7 +707,8 @@ struct ListRow: View {
                     bottom: ListMetrics.rowVerticalInset,
                     minHeight: ListMetrics.minRowHeight,
                     tallInset: ListMetrics.tallRowVerticalInset,
-                    besides: (isDeletable ? Self.deleteWidth : 0) + (isMovable ? Self.moveWidth : 0)
+                    besides: (isDeletable || isTicked ? Self.deleteWidth : 0) + (isMovable ? Self.moveWidth : 0),
+                    hasBadge: link.follow == nil && link.badge != nil
                 ) {
                     subview
                 }
@@ -639,6 +726,11 @@ struct ListRow: View {
                 .contentShape(.accessibility, Rectangle())
                 .accessibilityElement(children: link.follow == nil ? .listRow : .combine)
                 .accessibilityAddTraits(link.follow == nil ? [] : .isButton)
+                if link.follow == nil, let badge = link.badge {
+                    badge
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, isMovable ? 0 : ListMetrics.margin(listWidth: .infinity))
+                }
                 if isMovable {
                     Image(systemName: "line.3.horizontal")
                         .font(.system(size: 22))
@@ -652,17 +744,35 @@ struct ListRow: View {
             }
             .modifier(RowInsertion(action: subview[OnInsertTraitKey.self], offset: subview.base.traits[DynamicViewContentOffsetTraitKey.self]))
             .contentShape(Rectangle())
-            .gesture(TapGesture().onEnded { link.press() }, including: !link.isPressable || isEditing ? .subviews : .all)
+            .gesture(TapGesture().onEnded {
+                if !isEditing {
+                    link.press()
+                    rowMenu?.action?(subview)
+                }
+                if isSelectable { selection?.select(subview, isEditing) }
+            }, including: isSelectable || (link.isPressable || rowMenu?.action != nil) && !isEditing ? .all : .subviews)
+            .highPriorityGesture(HeadlessContextMenu.press.onEnded { _ in isMenuOpen = true }, including: menu == nil ? .subviews : .all)
+            .background {
+                if let menu {
+                    Color.clear.modifier(OpensContextMenu(isPresented: $isMenuOpen, content: menu, cornerRadius: ListMetrics.cornerRadius))
+                }
+            }
             .onPreferenceChange(ListRowLinkKey.self) { link = $0 }
             .transformPreference(ListRowLinkKey.self) { $0 = ListRowLink() }
             .onChange(of: isEditing) { _, _ in isDeleting = false }
             .background {
-                if let background = subview[ListRowBackgroundTraitKey.self] {
+                if isSelectable, selection?.isSelected(subview) == true {
+                    ListMetrics.selectedBackground
+                } else if let background = subview[ListRowBackgroundTraitKey.self] {
                     background
                 } else {
                     ListMetrics.rowBackground
                 }
             }
+            .modifier(RowHold(
+                row: hold, actions: actions, deletion: deletion,
+                movement: subview[OnMoveTraitKey.self] == nil ? nil : movement, isEditing: isEditing
+            ))
             // A grouped section's first and last lines, from edge to edge, are the section's too (TinniPal, motu's run
             // 52068125286: `listSectionSeparator(.hidden)` leaves none).
             let section = subview[ListSectionSeparatorTraitKey.self]
@@ -672,6 +782,23 @@ struct ListRow: View {
     }
 
     private var deletion: DeleteInteraction? { subview.base.traits.deleteInteraction }
+
+    private var movement: MoveInteraction? {
+        let traits = subview.base.traits
+        guard let offset = traits[DynamicViewContentOffsetTraitKey.self], let id = traits[DynamicViewContentIDTraitKey.self] else { return nil }
+        return MoveInteraction(onMove: traits.onMove, clipBackground: false, sourceOffsets: IndexSet(integer: offset), contentID: id)
+    }
+
+    /// In edit mode, whether the row is one of those selected.
+    private var tick: some View {
+        let isSelected = selection?.isSelected(subview) == true
+        return Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: 22))
+            .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+            .accessibilityHidden(true)
+            .padding(.leading, 21)
+            .frame(width: Self.deleteWidth, alignment: .leading)
+    }
 
     /// How far the delete button and the grip move the row's content from the cell's edges (motu's recording of
     /// Weather, run 51463261083, a cell from 20 to 382: its text at 80, its disclosure ending 32 before where it
@@ -718,12 +845,16 @@ struct ListRow: View {
 
 /// What touching a row does, as the navigation link in it says.
 struct ListRowLink: Equatable {
+    /// What is shown when the row is held.
+    var menu: ContextMenuContent?
+    /// What the row says at its end, where a link does not say it.
+    var badge: Text?
     var follow: (() -> Void)?
     /// The row's buttons of the default style, which a touch anywhere in it presses.
     var buttons: [ListRowButton] = []
 
     static func == (lhs: ListRowLink, rhs: ListRowLink) -> Bool {
-        (lhs.follow == nil) == (rhs.follow == nil) && lhs.buttons.map(ObjectIdentifier.init) == rhs.buttons.map(ObjectIdentifier.init)
+        (lhs.follow == nil) == (rhs.follow == nil) && lhs.badge == rhs.badge && lhs.menu === rhs.menu && lhs.buttons.map(ObjectIdentifier.init) == rhs.buttons.map(ObjectIdentifier.init)
     }
 
     var isPressable: Bool { follow != nil || !buttons.isEmpty }
@@ -743,6 +874,8 @@ struct ListRowLinkKey: PreferenceKey {
     static func reduce(value: inout ListRowLink, nextValue: () -> ListRowLink) {
         let next = nextValue()
         if value.follow == nil { value.follow = next.follow }
+        if value.badge == nil { value.badge = next.badge }
+        if value.menu == nil { value.menu = next.menu }
         value.buttons += next.buttons
     }
 }

@@ -12,20 +12,6 @@
 public import Foundation
 public import OpenSwiftUICore
 
-// MARK: - Swipe actions
-
-@available(OpenSwiftUI_v3_0, *)
-extension View {
-    /// Adds custom swipe actions to a row in a list.
-    nonisolated public func swipeActions<T>(
-        edge: HorizontalEdge = .trailing,
-        allowsFullSwipe: Bool = true,
-        @ViewBuilder content: () -> T
-    ) -> some View where T: View {
-        self
-    }
-}
-
 // MARK: - Container background
 
 /// The placement of a container background.

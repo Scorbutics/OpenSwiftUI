@@ -84,6 +84,8 @@ private struct ScrollViewport: Equatable, Sendable {
 /// The edited field in a scroll view, and where both are in the window: the scroll view moves its content so that the
 /// keyboard does not cover the field.
 final class ScrollReveal {
+    /// The rows of the list the scroll view is.
+    let rows = RowGestures()
     var field: CGRect?
     var viewport: CGRect = .zero
     var show: () -> Void = {}
@@ -134,6 +136,8 @@ private struct ScrollingContent<Content: View>: View {
     @State private var offsetY: CGFloat = 0
     /// The finger moves the sheet the view is in.
     @State private var isPullingSheet = false
+    /// The finger has hold of a row of the list, not of the scroll view (RowGestures).
+    @State private var isRowHeld = false
     @Environment(\.sheetPull) private var sheetPull
     /// Where a fling or a bounce shows the content now, along each axis, while one runs.
     @State private var shownX = ScrollMotion.Shown()
@@ -275,6 +279,15 @@ private struct ScrollingContent<Content: View>: View {
             // a finger measured from it would seem to move with it.
             DragGesture(minimumDistance: 5, coordinateSpace: isVertical && navigationBar != nil ? .global : .local)
                 .onChanged { value in
+                    if isRowHeld {
+                        reveal.rows.moved(by: value.translation)
+                        return
+                    }
+                    if start == nil, listReveal != nil, reveal.rows.begin(at: inWindow(value.startLocation), by: value.translation) {
+                        isRowHeld = true
+                        reveal.rows.moved(by: value.translation)
+                        return
+                    }
                     if start == nil {
                         // A finger stops a fling or a bounce where it shows the content.
                         var stop = Transaction(animation: nil)
@@ -303,6 +316,11 @@ private struct ScrollingContent<Content: View>: View {
                     }
                 }
                 .onEnded { value in
+                    if isRowHeld {
+                        isRowHeld = false
+                        reveal.rows.ended(by: value.translation, velocity: value.velocity)
+                        return
+                    }
                     let from = start ?? CGSize(width: offsetX, height: offsetY)
                     start = nil
                     if isPullingSheet {
@@ -445,6 +463,12 @@ private struct ScrollingContent<Content: View>: View {
         axis == .horizontal
             ? ScrollMotion.Bounds(upper: extent.upper.width, viewport: extent.viewport.width)
             : ScrollMotion.Bounds(upper: extent.upper.height, viewport: extent.viewport.height)
+    }
+
+    /// Where the finger is in the window, from where the gesture says it is.
+    private func inWindow(_ point: CGPoint) -> CGPoint {
+        guard !(axes.contains(.vertical) && navigationBar != nil) else { return point }
+        return CGPoint(x: point.x + reveal.viewport.minX, y: point.y + reveal.viewport.minY)
     }
 
     /// Where a `scrollTargetBehavior` has the content come to rest, for a finger lifted as `value` after a

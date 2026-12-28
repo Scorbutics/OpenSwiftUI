@@ -7,8 +7,9 @@
 //  then trailing a button for the date ("Jan 1, 1970": medium date) and one for the time
 //  ("12:00 AM": short time), 4 apart, each its text (body, primary) 12 in from the sides and 7 from
 //  top and bottom on a rounded fill, each a button element read by its text. Dates are set in the
-//  environment's locale, calendar and time zone. Tapping (the calendar and wheels it opens) and the
-//  graphical style's own look are not implemented: it draws the compact one. The wheel style: DateWheels.swift.
+//  environment's locale, calendar and time zone. A touch on one
+//  opens its calendar or wheels on a card, and the graphical style is that calendar (DateCalendar.swift). The wheel
+//  style: DateWheels.swift.
 
 public import Foundation
 public import OpenSwiftUICore
@@ -224,7 +225,7 @@ public struct CompactDatePickerStyle: DatePickerStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         LabeledContent {
-            CompactDateButtons(configuration: configuration)
+            CompactDateButtons(configuration: configuration, components: configuration.displayedComponents)
         } label: {
             configuration.label
         }
@@ -237,15 +238,14 @@ extension DatePickerStyle where Self == CompactDatePickerStyle {
     public static var compact: CompactDatePickerStyle { .init() }
 }
 
-/// A date picker style that displays an interactive calendar or clock (not drawn yet: the compact
-/// look).
+/// A date picker style that displays an interactive calendar or clock.
 @available(OpenSwiftUI_v2_0, *)
 @available(tvOS, unavailable)
 public struct GraphicalDatePickerStyle: DatePickerStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        CompactDatePickerStyle().makeBody(configuration: configuration)
+        DateCalendar(configuration: configuration)
     }
 }
 
@@ -316,55 +316,5 @@ private struct DatePickerStyleBody: View {
         } else {
             DefaultDatePickerStyle().makeBody(configuration: configuration)
         }
-    }
-}
-
-/// The compact style's buttons: the date's, then the time's.
-private struct CompactDateButtons: View {
-    var configuration: DatePickerStyleConfiguration
-
-    @Environment(\.locale)
-    private var locale
-
-    @Environment(\.calendar)
-    private var calendar
-
-    @Environment(\.timeZone)
-    private var timeZone
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if configuration.displayedComponents.contains(.date) {
-                button(formatted(date: .medium, time: .none))
-            }
-            if configuration.displayedComponents.contains(.hourAndMinute) {
-                button(formatted(date: .none, time: .short))
-            }
-        }
-        .fixedSize()
-    }
-
-    private func formatted(date: DateFormatter.Style, time: DateFormatter.Style) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.calendar = calendar
-        formatter.timeZone = timeZone
-        formatter.dateStyle = date
-        formatter.timeStyle = time
-        return formatter.string(from: configuration.selection)
-    }
-
-    private func button(_ text: String) -> some View {
-        Text(verbatim: text)
-            // Its own colour, not a form's for its values (KnotClock's sheet on iOS, ios-apps run 51817837496).
-            .foregroundStyle(Color.primary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 8 + 1.0 / 3, style: .continuous)
-                    .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.12))
-            )
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
     }
 }

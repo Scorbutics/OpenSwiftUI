@@ -268,6 +268,11 @@ package enum HeadlessSymbols {
         let drawn = size.drawn.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
             ?? CGRect(origin: .zero, size: box)
         let contents = HeadlessSymbolContents(name: name, symbol: symbol, size: box, drawn: drawn)
+        switch context.effectiveSymbolRenderingMode?.storage {
+        case .palette: contents.split(isPalette: true)
+        case .hierarchical: contents.split(isPalette: false)
+        default: break
+        }
         if let mode = context.symbolRenderingMode ?? context.environment.symbolRenderingMode, mode.storage == .multicolor {
             contents.color = symbol.color.flatMap(ownColor)?.resolve(in: context.environment)
         }
@@ -304,7 +309,27 @@ package final class HeadlessSymbolContents: VectorImageContents {
     package let drawn: CGRect
     /// The colour of its own it is drawn in, whatever the foreground style.
     package fileprivate(set) var color: Color.Resolved?
+    /// Its parts from the back to the front and the level of the style each takes; none: it is drawn whole, in one.
+    package private(set) var parts: [(level: Int, contents: HeadlessSymbolContents)] = []
+    /// What the styles of its parts are resolved as.
+    package private(set) var styleResolverMode = ShapeStyle.ResolverMode(foregroundLevels: 1)
     private let box: CGSize
+
+    /// A part of `whole`.
+    private init(_ whole: HeadlessSymbolContents, path: Path) {
+        name = whole.name
+        box = whole.box
+        drawn = whole.drawn
+        evenOdd = whole.evenOdd
+        self.path = path
+        super.init()
+    }
+
+    fileprivate func split(isPalette: Bool) {
+        guard let parts = HeadlessSymbolParts.parts(of: name, path: path, in: drawn) else { return }
+        self.parts = parts.map { ($0.level, HeadlessSymbolContents(self, path: $0.path)) }
+        styleResolverMode = .init(foregroundLevels: 3, options: isPalette ? .foregroundPalette : [])
+    }
 
     init(name: String, symbol: HeadlessSymbols.Symbol, size: CGSize, drawn: CGRect) {
         self.name = name

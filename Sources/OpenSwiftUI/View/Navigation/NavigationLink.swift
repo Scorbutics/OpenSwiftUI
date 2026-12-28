@@ -84,6 +84,12 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     @Environment(\.isInListRow)
     private var isInListRow
 
+    @Environment(\.linkBadge)
+    private var badge
+
+    /// The badge of what its label shows.
+    @State private var labelBadge: Text?
+
     public var body: some View {
         if isInListRow {
             // A list's row: its label in the text colour, and the disclosure indicator at its end.
@@ -91,6 +97,8 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
                 HStack(spacing: ListDisclosure.gap) {
                     label
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .onPreferenceChange(ListRowLinkKey.self) { labelBadge = $0.badge }
+                    if let badge = badge ?? labelBadge { badge.foregroundStyle(.secondary) }
                     ListDisclosure()
                 }
                 // As wide as the row, with no label too (the oracle, motu's recording of its own questions, run

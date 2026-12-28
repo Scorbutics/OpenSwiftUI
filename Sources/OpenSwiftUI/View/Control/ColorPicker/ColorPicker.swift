@@ -5,8 +5,8 @@
 //  Status: WIP. The phone's color well at rest (motu oracle, ApiCases
 //  `ColorPicker.init(_:selection:supportsOpacity:)`, capture 50570961671): its label leading, then
 //  trailing a 28-point ring of the hues, a 22-point white disc in it and an 18-point disc of the
-//  selected color. The ring's hues are the capture's, read every 30 degrees. Tapping (the sheet of
-//  grids and sliders it opens) is not implemented, nor the color's spoken name ("cyan blue").
+//  selected color. The ring's hues are the capture's, read every 30 degrees. Tapping opens
+//  ColorSheet.swift's sheet. The color's spoken name ("cyan blue") is not implemented.
 
 public import Foundation
 public import OpenCoreGraphicsShims
@@ -30,9 +30,26 @@ public struct ColorPicker<Label>: View where Label: View {
         self.label = label()
     }
 
+    @State private var isChoosing = false
+
     public var body: some View {
+        #if canImport(Darwin)
+        control
+        #else
+        control
+            .accessibilityAction { isChoosing = true }
+            .sheet(isPresented: $isChoosing) {
+                ColorSheet(selection: selection, supportsOpacity: supportsOpacity, title: label) { isChoosing = false }
+                    .presentationDetents([.height(ColorSheet<Label>.height)])
+            }
+        #endif
+    }
+
+    private var control: some View {
         LabeledContent {
             ColorWell(color: selection.wrappedValue)
+                .contentShape(Circle())
+                .onTapGesture { isChoosing = true }
         } label: {
             label
         }

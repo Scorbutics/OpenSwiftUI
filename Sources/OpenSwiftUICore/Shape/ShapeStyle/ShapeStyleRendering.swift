@@ -119,6 +119,8 @@ package struct _ShapeStyle_RenderedShape {
                         styles: styles.value,
                         layers: &layers
                     )
+                } else if renderSymbolParts(of: graphicsImage, name: name, styles: styles.value, layers: &layers) {
+                    break
                 } else {
                     let style = styles.value[name, 0]
                     layers.beginLayer(
@@ -197,6 +199,31 @@ package struct _ShapeStyle_RenderedShape {
     }
 
     // MARK: - Shape Content Rendering
+
+    /// A symbol whose parts take different styles, a layer a part; false: the image is none.
+    private mutating func renderSymbolParts(
+        of image: GraphicsImage, name: ShapeStyle.Name, styles: ShapeStyle.Pack, layers: inout ShapeStyle.RenderedLayers
+    ) -> Bool {
+        #if OPENSWIFTUI_LINK_COREUI
+        return false
+        #else
+        guard case let .vectorLayer(layer) = image.contents,
+              let symbol = layer.contents as? HeadlessSymbolContents, !symbol.parts.isEmpty
+        else { return false }
+        let whole = shape
+        for (level, contents) in symbol.parts {
+            var part = image
+            part.contents = .vectorLayer(VectorImageLayer(contents))
+            shape = .image(part)
+            let style = styles.style(name: name, upTo: level)
+            layers.beginLayer(id: .styled(name, UInt16(level)), style: style, shape: &self)
+            render(style: style)
+            layers.endLayer(shape: &self)
+        }
+        shape = whole
+        return true
+        #endif
+    }
 
     private mutating func renderUnstyledImage(
         _ graphicsImage: GraphicsImage,

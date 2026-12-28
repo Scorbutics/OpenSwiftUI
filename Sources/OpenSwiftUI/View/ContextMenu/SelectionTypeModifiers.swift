@@ -127,8 +127,12 @@ extension View {
         @ViewBuilder menu: @escaping (Set<I>) -> M,
         primaryAction: ((Set<I>) -> Void)? = nil
     ) -> some View where I: Hashable, M: View {
+        #if canImport(Darwin)
         modifier(SelectionMenuModifier<I, _> { menu($0).styleContext(.menu) })
             .modifier(SelectionActionModifier<I>(action: primaryAction))
+        #else
+        modifier(RowMenuModifier(menu: menu, action: primaryAction))
+        #endif
     }
 
     @_spi(_)
@@ -137,7 +141,11 @@ extension View {
         forSelectionType itemType: I.Type = I.self,
         @ViewBuilder menu: @escaping (Set<I>) -> M
     ) -> some View where I: Hashable, M: View {
+        #if canImport(Darwin)
         modifier(SelectionMenuModifier<I, _> { menu($0).styleContext(.menu) })
+        #else
+        modifier(RowMenuModifier(menu: menu))
+        #endif
     }
 
     @_spi(_)

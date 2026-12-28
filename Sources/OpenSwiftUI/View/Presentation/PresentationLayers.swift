@@ -90,7 +90,7 @@ struct PresentationModifier: ViewModifier {
             .background {
                 // Only what a popover points at is followed: a sheet's or an alert's presenter
                 // moving (scrolled) updates nothing.
-                if kind == .popover || regularKind == .popover {
+                if [.popover, .card, .contextMenu].contains(kind) || regularKind == .popover {
                     GeometryReader { proxy in
                         Color.clear.onChange(of: proxy.frame(in: .global), initial: true) { _, frame in self.anchor = frame }
                     }

@@ -98,7 +98,8 @@ package struct ShapeStyleTriple<S1, S2, S3>: ShapeStyle where S1: ShapeStyle, S2
             if levels.upperBound > 2 {
                 shape.operation = .resolveStyle(name: name, levels: 0 ..< 1)
                 third._apply(to: &shape)
-                shape.stylePack.adjustLevelIndices(of: name, by: max(2, levels.lowerBound))
+                // The second's adjustment, when there is one, moves this too.
+                shape.stylePack.adjustLevelIndices(of: name, by: levels.lowerBound < 2 ? 1 : levels.lowerBound)
             }
             if levels.lowerBound < 2, levels.upperBound > 1 {
                 shape.operation = .resolveStyle(name: name, levels: 0 ..< 1)

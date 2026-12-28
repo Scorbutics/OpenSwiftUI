@@ -80,8 +80,7 @@ extension View {
             )
         )
         #else
-        _openSwiftUIUnimplementedWarning()
-        return self
+        modifier(HeadlessContextMenu(content: ContextMenuContent(menu: AnyView(menuItems()), preview: nil)))
         #endif
     }
 
@@ -192,7 +191,7 @@ extension View {
             )
         )
         #else
-        contextMenu(menuItems: menuItems)
+        modifier(HeadlessContextMenu(content: ContextMenuContent(menu: AnyView(menuItems()), preview: AnyView(preview()))))
         #endif
     }
 
@@ -215,7 +214,7 @@ extension View {
             )
         )
         #else
-        contextMenu(menuItems: menuItems)
+        modifier(HeadlessContextMenu(content: ContextMenuContent(menu: AnyView(menuItems()), preview: AnyView(preview()))))
         #endif
     }
 
@@ -239,7 +238,7 @@ extension View {
             )
         )
         #else
-        contextMenu(menuItems: menuItems)
+        modifier(HeadlessContextMenu(content: ContextMenuContent(menu: AnyView(menuItems()), preview: AnyView(preview()))))
         #endif
     }
 }
@@ -314,8 +313,7 @@ extension View {
             )
         )
         #else
-        _openSwiftUIUnimplementedWarning()
-        return self
+        modifier(HeadlessContextMenu(content: contextMenu.map { ContextMenuContent(menu: AnyView($0.content), preview: nil) }))
         #endif
     }
 }

@@ -2,8 +2,8 @@
 //  ShareLink.swift
 //  OpenSwiftUI
 //
-//  Status: WIP. Draws its label as a button does; activating it does nothing yet (there is no share
-//  sheet to present).
+//  Status: WIP. Draws its label as a button does; activating it opens ActivitySheet.swift's sheet. Its preview's image
+//  and icon are not shown there.
 
 public import Foundation
 public import OpenSwiftUICore
@@ -14,8 +14,18 @@ public struct ShareLink<Data, PreviewImage, PreviewIcon, Label>: View where Data
     var items: Data
     var label: Label
 
+    @State private var isPresented = false
+
     public var body: some View {
+        #if canImport(Darwin)
         Button(action: {}) { label }
+        #else
+        Button { isPresented = true } label: { label }
+            .sheet(isPresented: $isPresented) {
+                _HeadlessActivitySheet(items: Array(items)) { _ in isPresented = false }
+                    .presentationDetents([.height(_HeadlessActivitySheet.height)])
+            }
+        #endif
     }
 }
 

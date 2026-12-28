@@ -35,6 +35,8 @@ struct WheelPicker<SelectionValue>: View where SelectionValue: Hashable {
 
 /// The columns of a wheel over the band their selected rows are in.
 struct WheelBand<Columns>: View where Columns: View {
+    /// What the band keeps free at its sides.
+    var margin: CGFloat = 9
     @ViewBuilder var columns: Columns
 
     var body: some View {
@@ -42,7 +44,7 @@ struct WheelBand<Columns>: View where Columns: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.08))
                 .frame(height: 34)
-                .padding(.horizontal, 9)
+                .padding(.horizontal, margin)
             columns
         }
         .frame(height: 216)

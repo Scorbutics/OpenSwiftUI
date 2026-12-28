@@ -15,20 +15,25 @@ import OpenSwiftUICore
 /// A date's components, each a wheel, in the order the locale writes them.
 struct DateWheels: View {
     var configuration: DatePickerStyleConfiguration
+    /// The month and its year, no day: what a calendar's title opens.
+    var isMonthAlone = false
+
+    /// On the card a compact picker opens (Presses, run 52184047455).
+    var isCard = false
 
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var environmentCalendar
     @Environment(\.timeZone) private var timeZone
 
     var body: some View {
-        WheelBand {
+        WheelBand(margin: isCard ? 16 : 9) {
             HStack(spacing: 5) {
-                switch (configuration.displayedComponents.contains(.date), configuration.displayedComponents.contains(.hourAndMinute)) {
+                switch (isMonthAlone || configuration.displayedComponents.contains(.date), !isMonthAlone && configuration.displayedComponents.contains(.hourAndMinute)) {
                 case (true, false):
                     ForEach(order, id: \.self) { component in
                         switch component {
                         case "M": months
-                        case "d": days
+                        case "d": if !isMonthAlone { days }
                         default: years
                         }
                     }
@@ -44,7 +49,7 @@ struct DateWheels: View {
                 }
             }
         }
-        .frame(width: 320)
+        .frame(width: isCard ? 232 : 320)
     }
 
     private var calendar: Calendar {
@@ -114,20 +119,23 @@ struct DateWheels: View {
         .frame(width: 150)
     }
 
+    /// The width of the hours and of the minutes.
+    private var digits: CGFloat { isCard ? 66 : 56 }
+
     private var hours: some View {
         let hour = calendar.component(.hour, from: date)
         guard usesHalves else {
-            return column((0 ..< 24).map { $0 < 10 ? "0\($0)" : "\($0)" }, selected: hour, width: 56, inset: (0, 12), alignment: .trailing, isCyclic: true) {
+            return column((0 ..< 24).map { $0 < 10 ? "0\($0)" : "\($0)" }, selected: hour, width: digits, inset: (0, 12), alignment: .trailing, isCyclic: true) {
                 replacing(.hour, by: $0)
             }
         }
-        return column((0 ..< 12).map { number($0 == 0 ? 12 : $0) }, selected: hour % 12, width: 56, inset: (0, 12), alignment: .trailing, isCyclic: true) {
+        return column((0 ..< 12).map { number($0 == 0 ? 12 : $0) }, selected: hour % 12, width: digits, inset: (0, 12), alignment: .trailing, isCyclic: true) {
             replacing(.hour, by: $0 + (hour >= 12 ? 12 : 0))
         }
     }
 
     private var minutes: some View {
-        column((0 ..< 60).map { $0 < 10 ? "0\($0)" : "\($0)" }, selected: calendar.component(.minute, from: date), width: 56, inset: (0, 12), alignment: .trailing, isCyclic: true) {
+        column((0 ..< 60).map { $0 < 10 ? "0\($0)" : "\($0)" }, selected: calendar.component(.minute, from: date), width: digits, inset: (0, 12), alignment: .trailing, isCyclic: true) {
             replacing(.minute, by: $0)
         }
     }
@@ -136,7 +144,7 @@ struct DateWheels: View {
     private var halves: some View {
         if usesHalves {
             let hour = calendar.component(.hour, from: date), style = formatter("a")
-            column([style.amSymbol, style.pmSymbol], selected: hour / 12, width: 58, inset: (6, 0), alignment: .leading, side: 1) {
+            column([style.amSymbol, style.pmSymbol], selected: hour / 12, width: isCard ? 90 : 58, inset: (isCard ? 14 : 6, 0), alignment: .leading, side: 1) {
                 replacing(.hour, by: hour % 12 + 12 * $0)
             }
         }

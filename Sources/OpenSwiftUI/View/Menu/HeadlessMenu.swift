@@ -142,8 +142,176 @@ private enum MenuMetrics {
     /// From the window's edges, and from the control.
     static let clearance: CGFloat = 8
     static let controlGap: CGFloat = 1.0 / 3
+    /// Between a view held and its context menu.
+    static let contextGap: CGFloat = 16
+    /// From a view lifted to the window's safe area under it (Presses' last card goes up by 4).
+    static let liftClearance: CGFloat = 20
+    /// Between a card and the control that opened it, and from its end to the control's where it is not around its middle.
+    static let cardGap: CGFloat = 9
+    static let cardOutset: CGFloat = 3 + 1.0 / 3
+    /// What a menu with a menu in it has before its rows' titles, for that one's arrow.
+    static let arrowRoom: CGFloat = 16
     /// The width an icon is in the middle of, at the row's margin.
     static let iconWidth: CGFloat = 24
+}
+
+/// The card a menu is on. Its shadow is that of its shape alone, not drawn again for each thing on it.
+private struct MenuCard: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius, style: .continuous)
+        content
+            .clipShape(shape)
+            .background { shape.fill(Color(white: 0.97)).shadow(color: .black.opacity(0.2), radius: 32) }
+    }
+}
+
+extension View {
+    /// Presents a card of `content`, as large as it is, beside this view: what a compact date picker opens.
+    func opensCard<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
+        presenting(.card, isPresented: isPresented) { context in
+            AnyView(CardLayer(content: content(), anchor: context.anchor, dismiss: context.dismiss))
+        }
+    }
+}
+
+private struct CardLayer<Content: View>: View {
+    var content: Content
+    var anchor: CGRect
+    var dismiss: DismissAction
+
+    var body: some View {
+        GeometryReader { proxy in
+            CardPlacement(anchor: anchor, origin: proxy.frame(in: .global).origin) {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismiss() }
+                    .accessibilityHidden(true)
+                content
+                    // Not that of the value it is opened from.
+                    .foregroundStyle(Color.primary)
+                    .modifier(MenuCard())
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
+            }
+        }
+    }
+}
+
+/// A view held, sharp in the blurred window, and its menu under it, or over it where there is no room.
+struct ContextMenuLayer: View {
+    var content: ContextMenuContent
+    var anchor: CGRect
+    var cornerRadius: CGFloat
+    /// How the view held is lifted, for the view to go there; nil: it stays as it is.
+    var lift: Binding<ContextMenuLift>?
+    var dismiss: DismissAction
+
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            let there = anchor.offsetBy(dx: -origin.x, dy: -origin.y)
+            let lifted = lift == nil || content.preview != nil ? there : ContextMenuLift.rect(of: there, in: proxy.size)
+            let backdrop = ContextMenuBackdrop(hole: content.preview == nil ? lifted : .null, cornerRadius: cornerRadius)
+            ZStack(alignment: .topLeading) {
+                backdrop.fill(.ultraThinMaterial, style: FillStyle(eoFill: true))
+                    .overlay { backdrop.fill(Color.black.opacity(0.16), style: FillStyle(eoFill: true)) }
+                    .accessibilityHidden(true)
+                    .onAppear { lift?.wrappedValue = ContextMenuLift(from: there, to: lifted) }
+                ContextMenuPlacement(anchor: lifted) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { dismiss() }
+                        .accessibilityHidden(true)
+                    ScrollView(.vertical) { MenuRows(content: content.menu) }
+                        .modifier(MenuCard())
+                        .environment(\.openMenu, dismiss)
+                        .environment(\.afterButtonAction, dismiss)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAddTraits(.isModal)
+                    if let preview = content.preview {
+                        preview
+                            .background(.background)
+                            .clipShape(RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius, style: .continuous))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A view held grows by 15 %, no wider than the window but its margins, around its middle, inside those margins (motu's
+/// Presses, run 52182320451: 120 by 90 at 16 is 138⅓ by 103⅔ there; 370 by 90 stays so).
+struct ContextMenuLift: Equatable {
+    var scale: CGFloat = 1
+    var offset: CGSize = .zero
+
+    init() {}
+
+    init(from: CGRect, to: CGRect) {
+        guard from.width > 0 else { return }
+        scale = to.width / from.width
+        offset = CGSize(width: to.midX - from.midX, height: to.midY - from.midY)
+    }
+
+    static func rect(of view: CGRect, in window: CGSize) -> CGRect {
+        guard view.width > 0, view.height > 0 else { return view }
+        let margin = MenuMetrics.margin
+        let scale = max(1, min(1.15, (window.width - 2 * margin) / view.width))
+        let size = CGSize(width: view.width * scale, height: view.height * scale)
+        let x = min(max(view.midX - size.width / 2, margin), max(margin, window.width - margin - size.width))
+        let y = min(view.midY - size.height / 2, max(margin, window.height - MenuMetrics.liftClearance - size.height))
+        return CGRect(x: x, y: y, width: size.width, height: size.height)
+    }
+}
+
+/// The whole window but the view held.
+private struct ContextMenuBackdrop: Shape {
+    var hole: CGRect
+    var cornerRadius: CGFloat
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        // Past the safe area, to the window's edges.
+        var path = Path(rect.insetBy(dx: -200, dy: -200))
+        if !hole.isNull { path.addRoundedRect(in: hole, cornerSize: CGSize(width: cornerRadius, height: cornerRadius), style: .continuous) }
+        return path
+    }
+}
+
+private struct ContextMenuPlacement: Layout {
+    var anchor: CGRect
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count >= 2 else { return }
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        let gap = MenuMetrics.contextGap, clearance = MenuMetrics.clearance
+        let width = min(MenuMetrics.width, bounds.width - 2 * clearance)
+        let wanted = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        var held = anchor.offsetBy(dx: bounds.minX, dy: bounds.minY)
+        if subviews.count > 2 {
+            // A preview is around the middle of what was held, all of it in the window with the menu.
+            let size = subviews[2].sizeThatFits(ProposedViewSize(width: bounds.width - 2 * MenuMetrics.margin, height: max(0, bounds.height - wanted - gap - 2 * clearance)))
+            held = CGRect(x: held.midX - size.width / 2, y: held.midY - size.height / 2, width: size.width, height: size.height)
+            held.origin.x = min(max(held.minX, bounds.minX + MenuMetrics.margin), max(bounds.maxX - MenuMetrics.margin - size.width, bounds.minX + MenuMetrics.margin))
+            held.origin.y = min(max(held.minY, bounds.minY + clearance), max(bounds.maxY - clearance - wanted - gap - size.height, bounds.minY + clearance))
+            subviews[2].place(at: held.origin, proposal: ProposedViewSize(size))
+        }
+        let under = bounds.maxY - clearance - held.maxY - gap, over = held.minY - gap - bounds.minY - clearance
+        let isUnder = wanted <= under || under >= over
+        let height = min(wanted, max(isUnder ? under : over, MenuMetrics.rowHeight))
+        // Around its middle, inside the window's margins.
+        let margin = MenuMetrics.margin
+        subviews[1].place(
+            at: CGPoint(
+                x: min(max(held.midX - width / 2, bounds.minX + margin), max(bounds.maxX - margin - width, bounds.minX + margin)),
+                y: isUnder ? held.maxY + gap : held.minY - gap - height
+            ),
+            proposal: ProposedViewSize(width: width, height: height)
+        )
+    }
 }
 
 private struct MenuLayer<Content: View>: View {
@@ -161,9 +329,7 @@ private struct MenuLayer<Content: View>: View {
                 ScrollView(.vertical) {
                     MenuRows(content: content)
                 }
-                .background { Color(white: 0.97) }
-                .clipShape(RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius, style: .continuous))
-                .shadow(color: .black.opacity(0.2), radius: 32)
+                .modifier(MenuCard())
                 .environment(\.openMenu, dismiss)
                 .environment(\.afterButtonAction, dismiss)
                 .accessibilityElement(children: .contain)
@@ -207,11 +373,43 @@ private struct MenuPlacement: Layout {
     }
 }
 
+/// A card as large as its content, around the middle of its control or ending with it, under it where there is room
+/// (motu's Presses, run 52182320451: a calendar's, 320 wide).
+private struct CardPlacement: Layout {
+    var anchor: CGRect
+    var origin: CGPoint
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        let clearance = MenuMetrics.clearance, gap = MenuMetrics.cardGap
+        let anchor = anchor.offsetBy(dx: bounds.minX - origin.x, dy: bounds.minY - origin.y)
+        let size = subviews[1].sizeThatFits(ProposedViewSize(width: nil, height: nil))
+        var x = anchor.midX - size.width / 2
+        if x + size.width > bounds.maxX - MenuMetrics.margin { x = anchor.maxX + MenuMetrics.cardOutset - size.width }
+        if x < bounds.minX + MenuMetrics.margin { x = anchor.minX - MenuMetrics.cardOutset }
+        x = min(max(x, bounds.minX + clearance), max(bounds.maxX - clearance - size.width, bounds.minX + clearance))
+        var y = anchor.maxY + gap
+        if y + size.height > bounds.maxY - clearance {
+            // Over it, or where it fits.
+            y = anchor.minY - gap - size.height >= bounds.minY + clearance ? anchor.minY - gap - size.height : max(bounds.minY + clearance, bounds.maxY - clearance - size.height)
+        }
+        subviews[1].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+    }
+}
+
 // MARK: - MenuRows
 
 /// A menu's rows: a hairline between two, a gap between two sections, a section's header over its rows.
 private struct MenuRows<Content: View>: View {
     var content: Content
+
+    /// Whether there is a menu in it: its rows' titles leave its arrow room.
+    @State private var hasArrow = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -228,10 +426,10 @@ private struct MenuRows<Content: View>: View {
                     }
                     ForEach(section.header) { header in
                         header
-                            .font(.footnote)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, MenuMetrics.margin)
-                            .padding(.vertical, 6)
+                            .padding(EdgeInsets(top: 10, leading: 0, bottom: 8, trailing: 0))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     ForEach(section.content.enumerated(), id: \.element.id) { pair in
@@ -246,6 +444,25 @@ private struct MenuRows<Content: View>: View {
         }
         .font(.body)
         .frame(maxWidth: .infinity)
+        .environment(\.menuArrowRoom, hasArrow ? MenuMetrics.arrowRoom : 0)
+        .onPreferenceChange(MenuArrowKey.self) { hasArrow = $0 }
+        .transformPreference(MenuArrowKey.self) { $0 = false }
+    }
+}
+
+private struct MenuArrowKey: PreferenceKey {
+    static var defaultValue: Bool { false }
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+private struct MenuArrowRoomKey: EnvironmentKey {
+    static var defaultValue: CGFloat { 0 }
+}
+
+extension EnvironmentValues {
+    fileprivate var menuArrowRoom: CGFloat {
+        get { self[MenuArrowRoomKey.self] }
+        set { self[MenuArrowRoomKey.self] = newValue }
     }
 }
 
@@ -277,9 +494,14 @@ private struct MenuHairline: View {
 private struct MenuRow<Label: View, Mark: View>: View {
     var label: Label
     var mark: Mark?
+    /// A menu's in the menu: before its title.
+    var arrow: Image?
 
     @Environment(\.isEnabled)
     private var isEnabled
+
+    @Environment(\.menuArrowRoom)
+    private var arrowRoom
 
     var body: some View {
         HStack(spacing: MenuMetrics.gap) {
@@ -288,6 +510,13 @@ private struct MenuRow<Label: View, Mark: View>: View {
             if let mark {
                 mark
                     .accessibilityHidden(true)
+            }
+        }
+        .padding(.leading, arrowRoom)
+        .overlay(alignment: .leading) {
+            // Ending 8 before the title (motu's Presses, run 52182320451: from 13⅔ to 24 of the menu, the title at 32).
+            if let arrow {
+                arrow.font(.system(size: 13, weight: .semibold)).frame(width: 12).offset(x: -3).accessibilityHidden(true)
             }
         }
         .padding(.horizontal, MenuMetrics.margin)
@@ -370,11 +599,13 @@ private struct Submenu<Label: View, Content: View>: View {
             } label: {
                 MenuRow(
                     label: label,
-                    mark: Image(systemName: isOpen ? "chevron.down" : "chevron.forward").imageScale(.small)
+                    mark: EmptyView?.none,
+                    arrow: Image(systemName: isOpen ? "chevron.down" : "chevron.forward")
                 )
             }
             .buttonStyle(.plain)
             .environment(\.afterButtonAction, nil)
+            .preference(key: MenuArrowKey.self, value: true)
             if isOpen {
                 MenuHairline()
                 MenuRows(content: content)

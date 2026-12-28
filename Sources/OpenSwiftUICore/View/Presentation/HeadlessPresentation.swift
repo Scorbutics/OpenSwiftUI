@@ -27,9 +27,13 @@ package struct PresentedLayer: Identifiable, Equatable {
         /// A popover (and an iPad's confirmation dialog): it grows from its arrow's tip, under the
         /// view that presents it (`anchor`), and shrinks back to it.
         case popover
+        /// What a compact date picker opens: it comes and goes as a popover does, and what is behind it keeps its tint.
+        case card
         /// An iPhone's confirmation dialog (an action sheet): a card that slides up from the bottom edge
         /// over the dimmed presenter, which stays. Its view is as large as the card.
         case actionSheet
+        /// A context menu around the view it is of (`anchor`): it fades in and out.
+        case contextMenu
         /// The keyboard: it slides up from the bottom edge, over everything, and what is edited keeps clear of
         /// it. Its height is its `anchor`'s.
         case keyboard
@@ -278,7 +282,7 @@ package struct HeadlessPresentationRoot: View {
                 let animation: Animation
                 if moving.contains(where: { [.sheet, .formSheet, .cover, .keyboard].contains($0.kind) }) {
                     animation = PresentedLayer.sheetAnimation
-                } else if moving.contains(where: { $0.kind == .popover }) {
+                } else if moving.contains(where: { [.popover, .card].contains($0.kind) }) {
                     animation = added.isEmpty ? PresentedLayer.popoverOut : PresentedLayer.popoverIn
                 } else {
                     animation = PresentedLayer.alertAnimation
@@ -319,6 +323,8 @@ package struct HeadlessPresentationRoot: View {
             return .modifier(active: SheetSlide(offset: window.height), identity: SheetSlide(offset: 0))
         case .keyboard:
             return .identity
+        case .contextMenu:
+            return .opacity
         case .actionSheet:
             // Down by its own height and the safe area under it: its top from the window's bottom edge
             // (the oracle: from 290.67 below where it rests, 256.67 tall over a 34-point safe area).
@@ -328,7 +334,7 @@ package struct HeadlessPresentationRoot: View {
             )
         case .alert:
             return .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.2)), removal: .opacity)
-        case .popover:
+        case .popover, .card:
             let tip = layer.arrowTip
             return AnyTransition
                 .modifier(active: PopoverGrowth(scale: 0.01, tip: tip), identity: PopoverGrowth(scale: 1, tip: tip))
