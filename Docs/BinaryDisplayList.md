@@ -31,7 +31,7 @@ reference: this is the same data, field for field.
 | Offset | Type | Field |
 | --- | --- | --- |
 | 0 | 4 × u8 | magic `OSDL` (`4F 53 44 4C`) |
-| 4 | u16 | version, `2` |
+| 4 | u16 | version, `4` |
 | 6 | u16 | header size, `72` |
 | 8 | f64 | width (points) |
 | 16 | f64 | height (points) |
@@ -67,7 +67,7 @@ Each section begins where the previous one ends; a reader computes every offset 
 
 | Offset | Type | Field |
 | --- | --- | --- |
-| 0 | u8 | kind: 0 fill, 1 text, 2 image, 3 other |
+| 0 | u8 | kind: 0 fill, 1 text, 2 image, 3 other, 4 backdrop |
 | 1 | u8 | outline (when flag `outline`): 0 rect, 1 roundedRect, 2 ellipse, 3 path |
 | 2 | u16 | flags (below) |
 | 4 | f32 | opacity |
@@ -83,12 +83,28 @@ Each section begins where the previous one ends; a reader computes every offset 
 | 72 | u32, u32 | clips: first index, count (outermost first) |
 | 80 | u32 | gradient index, or `0xFFFFFFFF` |
 | 84 | u32 | shadow index, or `0xFFFFFFFF` |
-| 88 | 8 bytes | reserved, zero |
+| 88 | number list | the item's parts (below) |
 
 Flags: bit 0 `color`, 1 `cornerRadius`, 2 `text`, 3 `glyphs`, 4 `path`, 5 `evenOdd` is set,
 6 `evenOdd` value, 7 `gradient`, 8 `clips`, 9 `shadow`, 10 `symbol`, 11 `image`, 12 `outline`.
 An item with flag `glyphs` and a count of 0 has an empty list of runs; without the flag it has
 none (likewise `clips`).
+
+### Parts
+
+What few items have is in one number list, a part after another: its tag, how many numbers follow, and those
+numbers. A reader leaves out a part whose tag it does not know.
+
+| Tag | Field | Numbers |
+| --- | --- | --- |
+| 1 | placement | matrix `a b c d tx ty`, box width and height |
+| 2 | backdrop | blur, saturation, then its curve's four values when it has one |
+| 3 | tone | the 4 × 5 colour matrix |
+| 4 | isUnsmoothed | 1 or 0 |
+| 5 | projection | how many of the clips are around it, then its 3 × 3 matrix |
+| 6 | blur | id, radius, how many of the clips are around it |
+| 7 | blends | id, mode (`CGBlendMode`), clips around it: for each, outermost first |
+| 8 | a glyph run's lines | the run's index, its width or -1, then for the underline and the strikethrough `1 r g b a`, or `0` |
 
 ## Glyph run (64 bytes): a word of text
 
@@ -142,3 +158,4 @@ A reader refuses a buffer whose magic is not `OSDL`, whose version it does not k
 is not the one in its header. A change to any record is a new version.
 
 Version 2 added a glyph run's font (64-byte runs) and a shadow's own clips (40-byte shadows).
+Version 3 was a browser's only. Version 4 added the backdrop kind and the parts.

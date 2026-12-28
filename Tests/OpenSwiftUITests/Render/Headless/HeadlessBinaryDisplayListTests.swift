@@ -73,6 +73,18 @@ struct HeadlessBinaryDisplayListTests {
       {"kind": "text", "frame": [0, 0, 0, 0], "identity": 12, "opacity": 1, "text": "", "glyphs": []},
       {"kind": "image", "frame": [0, 0, 24, 24], "identity": 13, "opacity": 0.25, "image": "/assets/icon.png",
        "color": {"red": 0, "green": 0, "blue": 0, "alpha": 1}},
+      {"kind": "backdrop", "frame": [0, 0, 402, 90], "identity": 14, "opacity": 0.5,
+       "backdrop": {"blur": 20, "saturation": 1.8, "curve": [0.1, 0.2, 0.8, 0.9]}},
+      {"kind": "backdrop", "frame": [0, 0, 402, 90], "identity": 15, "opacity": 1, "backdrop": {"blur": 20, "saturation": 1}},
+      {"kind": "image", "frame": [0, 0, 24, 24], "identity": 16, "opacity": 1, "image": "/assets/icon.png", "isUnsmoothed": true,
+       "placement": {"matrix": [0, 1, -1, 0, 24, 0], "size": [24, 24]},
+       "tone": [1, 0, 0, 0, 0.5, 0, 1, 0, 0, 0.5, 0, 0, 1, 0, 0.5, 0, 0, 0, 1, 0],
+       "projection": {"matrix": [1, 0, 0.001, 0, 1, 0, 0, 0, 1], "around": 1},
+       "blur": {"id": 3, "radius": 2.5, "around": 2}, "blends": [{"id": 1, "mode": 1, "around": 0}, {"id": 2, "mode": 22, "around": 1}]},
+      {"kind": "text", "frame": [0, 0, 50, 22], "identity": 17, "opacity": 1, "text": "a b",
+       "glyphs": [{"x": 0, "baseline": 17, "text": "a", "pointSize": 17, "weight": 0, "italic": false},
+                  {"x": 20, "baseline": 17, "text": "b", "pointSize": 17, "weight": 0, "italic": false, "width": 9.5,
+                   "strikethrough": {"red": 1, "green": 0, "blue": 0, "alpha": 1}}]},
       {"kind": "other", "frame": [], "identity": 0, "opacity": 0}
     ]}
     """#
@@ -123,7 +135,7 @@ struct HeadlessBinaryDisplayListTests {
             Double(bitPattern: (0..<8).reduce(UInt64(0)) { $0 | UInt64(bytes[offset + $1]) << (8 * $1) })
         }
         #expect(Array(bytes[0..<4]) == Array("OSDL".utf8))
-        #expect(bytes[4] == 2 && bytes[5] == 0)
+        #expect(bytes[4] == 4 && bytes[5] == 0)
         #expect(f64(8) == 402 && f64(16) == 874.3333333333334 && f64(24) == 3)
         #expect(u32(32) == snapshot.items.count)
         #expect(u32(68) == bytes.count)

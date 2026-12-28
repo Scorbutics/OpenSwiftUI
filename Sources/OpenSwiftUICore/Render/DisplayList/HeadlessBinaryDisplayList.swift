@@ -15,7 +15,7 @@ extension _HeadlessSnapshot {
     /// The first four bytes of a binary snapshot: "OSDL".
     package static let binaryMagic: [UInt8] = [0x4F, 0x53, 0x44, 0x4C]
     /// The version of the layout ``binaryEncoded()`` writes.
-    package static let binaryVersion: UInt16 = 2
+    package static let binaryVersion: UInt16 = 4
 
     /// The snapshot as one contiguous buffer: a header, then tables of fixed-size records (numbers,
     /// items, glyph runs, gradients, gradient stops, shadows, clips) and the strings they name.
@@ -96,9 +96,30 @@ enum HeadlessBinaryLayout {
         static let endAngle: UInt16 = 1 << 7
     }
 
-    static let kinds: [_HeadlessSnapshot.Item.Kind] = [.fill, .text, .image, .other]
+    static let kinds: [_HeadlessSnapshot.Item.Kind] = [.fill, .text, .image, .other, .backdrop]
     static let outlines: [_HeadlessSnapshot.Outline] = [.rect, .roundedRect, .ellipse, .path]
     static let gradientKinds: [_HeadlessSnapshot.Gradient.Kind] = [.linear, .radial, .angular]
+}
+
+/// What an item has beyond its record, in one number list: each part is its tag, how many numbers it has, and those.
+/// A reader leaves out a part whose tag it does not know.
+private enum HeadlessBinaryPart: Int {
+    /// The matrix's six numbers, the box's two.
+    case placement = 1
+    /// The blur, the saturation, then the curve's four when it has one.
+    case backdrop = 2
+    /// The matrix's twenty.
+    case tone = 3
+    /// 1 or 0.
+    case isUnsmoothed = 4
+    /// The clips around it, then the matrix's nine.
+    case projection = 5
+    /// Its id, its radius, the clips around it.
+    case blur = 6
+    /// Three for each, the outermost first: its id, its mode, the clips around it.
+    case blends = 7
+    /// Of one glyph run: its index, its width (or -1), then for the underline and the line through it 1 and a colour, or 0.
+    case line = 8
 }
 
 // MARK: - Writer
@@ -280,9 +301,28 @@ private struct HeadlessBinaryEncoder {
         } else {
             record.u32(Layout.none)
         }
-        record.zeros(8)
+        numbers(parts(of: item), into: &record)
         assert(record.bytes.count == Layout.itemSize)
         items.bytes.append(contentsOf: record.bytes)
+    }
+
+    private func parts(of item: _HeadlessSnapshot.Item) -> [CGFloat] {
+        var out: [CGFloat] = []
+        func add(_ part: HeadlessBinaryPart, _ values: [CGFloat]) { out += [CGFloat(part.rawValue), CGFloat(values.count)] + values }
+        if let placement = item.placement { add(.placement, placement.matrix + placement.size) }
+        if let backdrop = item.backdrop { add(.backdrop, [backdrop.blur, backdrop.saturation] + (backdrop.curve ?? [])) }
+        if let tone = item.tone { add(.tone, tone.map { CGFloat($0) }) }
+        if let isUnsmoothed = item.isUnsmoothed { add(.isUnsmoothed, [isUnsmoothed ? 1 : 0]) }
+        if let projection = item.projection { add(.projection, [CGFloat(projection.around)] + projection.matrix) }
+        if let blur = item.blur { add(.blur, [CGFloat(blur.id), blur.radius, CGFloat(blur.around)]) }
+        if let blends = item.blends { add(.blends, blends.flatMap { [CGFloat($0.id), CGFloat($0.mode), CGFloat($0.around)] }) }
+        for (index, run) in (item.glyphs ?? []).enumerated() where run.width != nil || run.underline != nil || run.strikethrough != nil {
+            func line(_ color: _HeadlessSnapshot.RGBA?) -> [CGFloat] {
+                color.map { [1, CGFloat($0.red), CGFloat($0.green), CGFloat($0.blue), CGFloat($0.alpha)] } ?? [0]
+            }
+            add(.line, [CGFloat(index), run.width ?? -1] + line(run.underline) + line(run.strikethrough))
+        }
+        return out
     }
 
     private mutating func append(_ clip: _HeadlessSnapshot.Clip) {
@@ -510,7 +550,55 @@ private struct HeadlessBinaryDecoder {
                 clips: clipsFirst == Layout.none ? nil : try clips(first: Int(clipsFirst), count: Int(try u32(shadow + 36)))
             )
         }
+        try read(numbers(offset + 88), into: &item)
         return item
+    }
+
+    func read(_ parts: [CGFloat], into item: inout _HeadlessSnapshot.Item) throws {
+        var rest = parts[...]
+        while let tag = rest.popFirst() {
+            guard let count = rest.popFirst(), count >= 0, Int(count) <= rest.count else { throw Error.truncated }
+            var v = Array(rest.prefix(Int(count)))
+            rest.removeFirst(v.count)
+            func need(_ count: Int) throws { guard v.count >= count else { throw Error.invalidValue("part \(Int(tag))") } }
+            switch HeadlessBinaryPart(rawValue: Int(tag)) {
+            case .placement:
+                try need(8)
+                item.placement = .init(matrix: Array(v[..<6]), size: Array(v[6...]))
+            case .backdrop:
+                try need(2)
+                item.backdrop = .init(blur: v[0], saturation: v[1], curve: v.count > 2 ? Array(v[2...]) : nil)
+            case .tone: item.tone = v.map { Float($0) }
+            case .isUnsmoothed: item.isUnsmoothed = v.first == 1
+            case .projection:
+                try need(10)
+                item.projection = .init(matrix: Array(v[1...]), around: Int(v[0]))
+            case .blur:
+                try need(3)
+                item.blur = .init(id: Int(v[0]), radius: v[1], around: Int(v[2]))
+            case .blends:
+                var blends: [_HeadlessSnapshot.Blend] = []
+                for i in stride(from: 0, to: v.count - v.count % 3, by: 3) {
+                    blends.append(_HeadlessSnapshot.Blend(id: Int(v[i]), mode: Int32(v[i + 1]), around: Int(v[i + 2])))
+                }
+                item.blends = blends
+            case .line:
+                try need(4)
+                let index = Int(v[0])
+                guard item.glyphs?.indices.contains(index) == true else { throw Error.invalidValue("run \(index)") }
+                if v[1] >= 0 { item.glyphs![index].width = v[1] }
+                v.removeFirst(2)
+                func line() throws -> _HeadlessSnapshot.RGBA? {
+                    guard !v.isEmpty, v.removeFirst() == 1 else { return nil }
+                    try need(4)
+                    defer { v.removeFirst(4) }
+                    return .init(red: Float(v[0]), green: Float(v[1]), blue: Float(v[2]), alpha: Float(v[3]))
+                }
+                item.glyphs![index].underline = try line()
+                item.glyphs![index].strikethrough = try line()
+            case nil: break
+            }
+        }
     }
 
     func clips(first: Int, count: Int) throws -> [_HeadlessSnapshot.Clip] {

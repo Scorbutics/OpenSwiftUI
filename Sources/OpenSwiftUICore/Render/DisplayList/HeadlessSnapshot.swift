@@ -216,6 +216,11 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var matrix: [CGFloat]
         public var size: [CGFloat]
 
+        init(matrix: [CGFloat], size: [CGFloat]) {
+            self.matrix = matrix
+            self.size = size
+        }
+
         /// The placement of a box at `frame`, or nil when moving it there is all there is to do; an image
         /// is stretched to its frame, so its scale is in the frame already.
         init?(of frame: CGRect, transform t: CGAffineTransform, stretched: Bool) {
@@ -545,7 +550,7 @@ private struct HeadlessSnapshotVisitor {
                 case let .saturation(amount): backdrop.saturation = CGFloat(amount)
                 case let .luminanceCurve(luminance):
                     let v = luminance.curve.values
-                    backdrop.curve = [v.0, v.1, v.2, v.3].map(CGFloat.init)
+                    backdrop.curve = [v.0, v.1, v.2, v.3].map { CGFloat($0) }
                 default: break
                 }
             }
