@@ -682,6 +682,228 @@ index 7d7137e..3290614 100644
                                   void (*body)(uint32_t tag, IAGTypeID field_type, void *field_value,
                                                void *context IAG_SWIFT_CONTEXT) IAG_SWIFT_CC(swift),
                                   void *context) {
+diff --git a/Sources/ComputeCxx/Swift/Metadata.cpp b/Sources/ComputeCxx/Swift/Metadata.cpp
+index 86ff0c4..3781374 100644
+--- a/Sources/ComputeCxx/Swift/Metadata.cpp
++++ b/Sources/ComputeCxx/Swift/Metadata.cpp
+@@ -6,6 +6,7 @@
+ #include <SwiftCorelibsCoreFoundation/CFString.h>
+ #endif
+ #include <ranges>
++#include <unordered_map>
+ #include <swift/Runtime/Casting.h>
+ #include <swift/Runtime/ExistentialContainer.h>
+ #include <swift/Runtime/HeapObject.h>
+@@ -282,7 +283,201 @@ const void *metadata::signature() const {
+     return signature;
+ }
+ 
++#if defined(__wasi__)
++// Swift answers whether a type conforms by reading every conformance of the program, once for each new type:
++// about a millisecond each in a browser, and a new screen brings dozens of types, most of them not Equatable.
++// The program is one static image, so its Equatable conformances are read once, by type.
++extern "C" const ::swift::ProtocolConformanceRecord __start_swift5_protocol_conformances[];
++extern "C" const ::swift::ProtocolConformanceRecord __stop_swift5_protocol_conformances[];
++
++namespace {
++
++struct EquatableConformances {
++    // The conformance of a type that has exactly one; null for a type that has several.
++    std::unordered_map<const void *, const ::swift::ProtocolConformanceDescriptor *> by_type;
++
++    EquatableConformances() {
++        for (auto record = __start_swift5_protocol_conformances; record != __stop_swift5_protocol_conformances;
++             ++record) {
++            const ::swift::ProtocolConformanceDescriptor *conformance = *record;
++            if (!conformance || static_cast<const void *>(conformance->getProtocol()) != static_cast<const void *>(&EquatableProtocolDescriptor)) {
++                continue;
++            }
++            const void *type = nullptr;
++            switch (conformance->getTypeKind()) {
++            case ::swift::TypeReferenceKind::DirectTypeDescriptor:
++            case ::swift::TypeReferenceKind::IndirectTypeDescriptor:
++                type = conformance->getTypeDescriptor();
++                break;
++            default:
++                break;
++            }
++            if (!type) {
++                continue;
++            }
++            auto [entry, inserted] = by_type.try_emplace(type, conformance);
++            if (!inserted) {
++                entry->second = nullptr;
++            }
++        }
++    }
++
++    static const EquatableConformances &shared() {
++        static const EquatableConformances conformances;
++        return conformances;
++    }
++};
++
++const equatable_witness_table *equatable_of(const metadata *type);
++
++/// Whether `type` surely has no conformance: false when it has one, or when only Swift can tell.
++bool never_equatable(const ::swift::Metadata *type) {
++    switch (type->getKind()) {
++    case ::swift::MetadataKind::Class:
++    case ::swift::MetadataKind::Struct:
++    case ::swift::MetadataKind::Enum:
++    case ::swift::MetadataKind::Optional:
++    case ::swift::MetadataKind::Tuple:
++        return equatable_of(reinterpret_cast<const metadata *>(type)) == nullptr;
++    case ::swift::MetadataKind::Function:
++    case ::swift::MetadataKind::Metatype:
++    case ::swift::MetadataKind::ExistentialMetatype:
++        return true;
++    default:
++        return false;
++    }
++}
++
++/// The index of a type's own generic parameter from its mangled name: "x", "q_", "q0_", "q1_"…; -1 for others.
++int parameter_index(::swift::StringRef name) {
++    if (name == "x") {
++        return 0;
++    }
++    if (name.size() < 2 || name.front() != 'q' || name.back() != '_') {
++        return -1;
++    }
++    int number = -1;
++    for (char digit : name.slice(1, name.size() - 1)) {
++        if (digit < '0' || digit > '9') {
++            return -1;
++        }
++        number = (number < 0 ? 0 : number * 10) + (digit - '0');
++    }
++    return number + 2;
++}
++
++/// Whether a conditional conformance asks a parameter to be Equatable that is not, as
++/// `ModifiedContent: Equatable where Content: Equatable, Modifier: Equatable` does of most views.
++bool misses_condition(const ::swift::ProtocolConformanceDescriptor *conformance,
++                      const ::swift::TargetValueMetadata<::swift::InProcess> *type) {
++    auto generic = type->Description->getGenericContext();
++    if (!generic) {
++        return false;
++    }
++    // A parameter that takes no argument, or several, moves the others' places.
++    for (auto &param : generic->getGenericParams()) {
++        if (param.getKind() != ::swift::GenericParamKind::Type || !param.hasKeyArgument()) {
++            return false;
++        }
++    }
++    auto count = static_cast<int>(generic->getGenericParams().size());
++    auto arguments = type->getGenericArgs();
++    for (auto &requirement : conformance->getConditionalRequirements()) {
++        if (requirement.getKind() != ::swift::GenericRequirementKind::Protocol) {
++            continue;
++        }
++        if (static_cast<const void *>(requirement.getProtocol().getSwiftProtocol()) !=
++            static_cast<const void *>(&EquatableProtocolDescriptor)) {
++            continue;
++        }
++        auto index = parameter_index(requirement.getParam());
++        if (index < 0 || index >= count) {
++            continue;
++        }
++        if (never_equatable(arguments[index])) {
++            return true;
++        }
++    }
++    return false;
++}
++
++const equatable_witness_table *ask_swift(const metadata *type) {
++    return reinterpret_cast<const equatable_witness_table *>(
++        swift_conformsToProtocol(type, &EquatableProtocolDescriptor));
++}
++
++const equatable_witness_table *find_equatable(const metadata *type) {
++    auto &by_type = EquatableConformances::shared().by_type;
++    switch (type->getKind()) {
++    case ::swift::MetadataKind::Class: {
++        // Its own conformance or one it inherits.
++        auto super = static_cast<const ::swift::ClassMetadata *>(reinterpret_cast<const ::swift::Metadata *>(type));
++        for (; super; super = super->Superclass) {
++            if (!super->isTypeMetadata() || by_type.contains(super->getDescription())) {
++                return ask_swift(type);
++            }
++        }
++        return nullptr;
++    }
++    case ::swift::MetadataKind::Tuple: {
++        auto tuple = static_cast<const ::swift::TupleTypeMetadata *>(reinterpret_cast<const ::swift::Metadata *>(type));
++        for (size_t index = 0; index < tuple->NumElements; ++index) {
++            if (never_equatable(tuple->getElement(index).Type)) {
++                return nullptr;
++            }
++        }
++        return ask_swift(type);
++    }
++    default: {
++        auto value = static_cast<const ::swift::TargetValueMetadata<::swift::InProcess> *>(reinterpret_cast<const ::swift::Metadata *>(type));
++        const ::swift::TypeContextDescriptor *descriptor = value->Description;
++        // A type imported from C may have several descriptors, which Swift compares by name.
++        if (!descriptor || descriptor->hasForeignMetadataInitialization()) {
++            return ask_swift(type);
++        }
++        auto found = by_type.find(descriptor);
++        if (found == by_type.end()) {
++            return nullptr;
++        }
++        auto conformance = found->second;
++        if (!conformance) {
++            return ask_swift(type);
++        }
++        if (conformance->hasConditionalRequirements()) {
++            return misses_condition(conformance, value) ? nullptr : ask_swift(type);
++        }
++        return reinterpret_cast<const equatable_witness_table *>(
++            ::swift::swift_getWitnessTable(conformance, reinterpret_cast<const ::swift::Metadata *>(type), nullptr));
++    }
++    }
++}
++
++const equatable_witness_table *equatable_of(const metadata *type) {
++    static std::unordered_map<const metadata *, const equatable_witness_table *> known;
++    if (auto found = known.find(type); found != known.end()) {
++        return found->second;
++    }
++    auto table = find_equatable(type);
++    known.emplace(type, table);
++    return table;
++}
++
++} // namespace
++#endif
++
+ const equatable_witness_table *metadata::equatable() const {
++#if defined(__wasi__)
++    switch (getKind()) {
++    case ::swift::MetadataKind::Class:
++    case ::swift::MetadataKind::Struct:
++    case ::swift::MetadataKind::Enum:
++    case ::swift::MetadataKind::Optional:
++    case ::swift::MetadataKind::Tuple:
++        return equatable_of(this);
++    default:
++        return nullptr;
++    }
++#else
+     switch (getKind()) {
+     case ::swift::MetadataKind::Class: {
+ #if TARGET_OS_MAC
+@@ -318,6 +513,7 @@ const equatable_witness_table *metadata::equatable() const {
+     default:
+         return nullptr;
+     }
++#endif
+ }
+ 
+ #pragma mark Mutating objects
 diff --git a/Sources/ComputeCxx/include/ComputeCxx/IAGBase.h b/Sources/ComputeCxx/include/ComputeCxx/IAGBase.h
 index 7316bb1..c6e12e2 100644
 --- a/Sources/ComputeCxx/include/ComputeCxx/IAGBase.h
