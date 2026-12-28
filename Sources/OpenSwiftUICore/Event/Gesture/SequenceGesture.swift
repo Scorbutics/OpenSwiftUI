@@ -104,6 +104,8 @@ private struct SequenceEvents<V>: Rule {
 
     var value: [EventID: any EventType] {
         guard case .ended = phase else { return [:] }
+        // The finger is the second gesture's from here on, not the scroll view's around them (motu's Holds, run 52205564267).
+        ScrollDragHold.isHeld = true
         return events
     }
 }

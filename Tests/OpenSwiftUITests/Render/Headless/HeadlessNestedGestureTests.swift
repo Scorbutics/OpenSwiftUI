@@ -74,8 +74,8 @@ struct HeadlessNestedGestureTests {
         #expect(log.said == ["long"])
     }
 
-    /// The scroll view waits for no more than a finger that moves: one held is its content's, and one that moves at once is
-    /// its own.
+    /// A finger held is the content's though the scroll view might have moved, and scrolls after that; one that moves at
+    /// once only scrolls (motu's Holds, run 52205564267).
     @Test
     func aLongPressInAScrollView() {
         let log = Log()
@@ -92,9 +92,14 @@ struct HeadlessNestedGestureTests {
         #expect(log.said == ["long"])
         r.touch(.moved, id: 1, at: CGPoint(x: p.x, y: p.y - 60))
         _ = r.renderFrame(after: 0.05)
-        #expect(top() == start)
-        r.touch(.ended, id: 1, at: CGPoint(x: p.x, y: p.y - 60))
-        for _ in 0 ..< 10 { _ = r.renderFrame(after: 0.05) }
+        r.touch(.moved, id: 1, at: CGPoint(x: p.x, y: p.y - 60))
+        _ = r.renderFrame(after: 0.05)
+        #expect(top() < start - 40, "\(start) \(top())")
+        r.touch(.moved, id: 1, at: p)
+        _ = r.renderFrame(after: 0.05)
+        r.touch(.ended, id: 1, at: p)
+        for _ in 0 ..< 20 { _ = r.renderFrame(after: 0.05) }
+        #expect(abs(top() - start) < 1, "\(start) \(top())")
         r.touch(.began, id: 2, at: p)
         for step in 1 ... 6 {
             r.touch(.moved, id: 2, at: CGPoint(x: p.x, y: p.y - 10 * CGFloat(step)))

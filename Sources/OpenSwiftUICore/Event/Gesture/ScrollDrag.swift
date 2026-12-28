@@ -8,7 +8,8 @@
 import OpenAttributeGraphShims
 
 extension Gesture {
-    /// The drag that scrolls a scroll view: a long press of its content does not wait for it to fail, and then it fails.
+    /// The drag that scrolls a scroll view: a long press of its content does not wait for it to fail. The finger may scroll
+    /// after it, unless another gesture goes on from there: then it fails.
     package func scrollsContent() -> some Gesture<Value> {
         modifier(ScrollDrag()).category(.scroll, includeChildren: false)
     }
@@ -48,7 +49,7 @@ package struct ScrollDrag<Value>: GestureModifier {
     }
 }
 
-/// Whether the content took the finger, until the next: there is one at a time.
+/// Whether the content keeps the finger, until the next: there is one at a time.
 package enum ScrollDragHold {
     nonisolated(unsafe) package static var isHeld = false
 }

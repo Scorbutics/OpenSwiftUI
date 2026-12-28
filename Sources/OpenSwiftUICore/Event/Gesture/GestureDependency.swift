@@ -88,11 +88,6 @@ extension GesturePhase {
         }
     }
 
-    private func held() -> GesturePhase {
-        ScrollDragHold.isHeld = true
-        return self
-    }
-
     fileprivate func applyingDependency(_ dependency: GestureDependency, inheritedPhase: _GestureInputs.InheritedPhase) -> GesturePhase {
         switch dependency {
         case .none:
@@ -113,7 +108,7 @@ extension GesturePhase {
             if inheritedPhase.contains(.failed) {
                 self
             } else if inheritedPhase.contains(.scrollIsPossible), case .ended = self {
-                held()
+                self
             } else {
                 paused()
             }
