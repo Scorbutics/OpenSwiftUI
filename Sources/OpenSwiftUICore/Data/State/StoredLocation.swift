@@ -119,6 +119,13 @@ package class StoredLocationBase<Value>: AnyLocation<Value>, Location, @unchecke
     override final package func set(_ value: Value, transaction: Transaction) {
         guard !isUpdating else {
             Log.runtimeIssues("Modifying state during view update, this will cause undefined behavior.")
+            // The value takes once the update is over (motu's recording of Spiral, run 52295524309: a count a view's
+            // body writes through a binding shows); where one is still going on then, it does not.
+            guard !compareValues(data.currentValue, value) else { return }
+            Update.enqueueAction { [weak self] in
+                guard let self, !isUpdating else { return }
+                set(value, transaction: transaction)
+            }
             return
         }
         guard isValid else {
