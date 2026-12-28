@@ -45,7 +45,10 @@ struct ResolvedSegmentedControl: View {
     var segments: SubviewsCollection
     var selectedIndex: Binding<Int?>
     var selectedIndices: [Binding<Int?>]
+    /// What a symbol in a segment is sized by: the font around the control, not its titles'.
+    var symbolFont: Font = .body
     @Environment(\.segmentedControlStyle) private var style
+    @Environment(\.font) private var font
 
     init(selectedIndices: [Binding<Int?>], segments: SubviewsCollection) {
         self.segments = segments
@@ -60,6 +63,8 @@ struct ResolvedSegmentedControl: View {
     }
 
     var body: AnyView {
-        style.body(configuration: self)
+        var configuration = self
+        configuration.symbolFont = font ?? .body
+        return style.body(configuration: configuration)
     }
 }

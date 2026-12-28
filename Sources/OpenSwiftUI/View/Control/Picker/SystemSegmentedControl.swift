@@ -8,6 +8,7 @@
 import Foundation
 @_spi(Private)
 @_spi(ForOpenSwiftUIOnly)
+@_spi(UIFrameworks)
 @_spi(Headless) import OpenSwiftUICore
 
 // MARK: - SystemSegmentItem
@@ -154,6 +155,9 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
                     } label: {
                         segment
                             .font(.system(size: 13, weight: selected == index ? .medium : .regular))
+                            // A symbol is an image made before the control sets its titles' size (motu's recording
+                            // of SwiftUI-ToDos-App, run 52295524309: a heart 20.67 wide, as at 17 points).
+                            .symbolFont(configuration.symbolFont)
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
                             .frame(width: frames[index].width, height: Self.height)
