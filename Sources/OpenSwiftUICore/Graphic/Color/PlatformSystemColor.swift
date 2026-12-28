@@ -20,6 +20,10 @@ extension Color {
     /// for a name it does not have.
     @_spi(Headless)
     public init?(platformSystemName name: String) {
+        #if !(canImport(Darwin) && OPENSWIFTUI_LINK_COREUI)
+        // A background is a step lighter in a dark sheet.
+        if name.hasSuffix("Background"), let color = Color(_headlessSystem: name) { self = color; return }
+        #endif
         guard let value = PlatformSystemColor.values[name] else { return nil }
         self.init(provider: value)
     }

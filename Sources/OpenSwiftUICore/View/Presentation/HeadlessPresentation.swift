@@ -96,6 +96,11 @@ package struct PresentedLayer: Identifiable, Equatable {
     /// layer's opacity, and the dialog's position, on stiffness 522.35, damping 45.71 and mass 1).
     package static let actionSheetDimming: Double = 0.2
 
+    /// What an alert and an action sheet dim the window with: darker in the dark, as a sheet does (motu's Night, run
+    /// 52224904988: 28 to 15 under an alert, to 20 under a sheet).
+    package static var dimming: Color { Color(_light: .black.opacity(actionSheetDimming), dark: .black.opacity(0.48)) }
+    static var sheetDimming: Color { Color(_light: .black.opacity(0.12), dark: .black.opacity(0.29)) }
+
     /// How a popover comes and goes: its layers grow from scale 0.01 at its arrow's tip, and fade in,
     /// on a spring of stiffness 331.90, damping 29.15 and mass 1 (a response of 2π/√331.90 = 0.345 s,
     /// damping ratio 0.80); they shrink back to it and fade out on stiffness 283.97 and damping 28.65
@@ -226,7 +231,7 @@ package struct HeadlessPresentationRoot: View {
                     Color.clear.preference(key: PresenterFrameKey.self, value: proxy.frame(in: .global))
                 })
             if isDimmed {
-                Color.black.opacity(0.12)
+                PresentedLayer.sheetDimming
                     .ignoresSafeArea()
                     .transition(.opacity)
             }

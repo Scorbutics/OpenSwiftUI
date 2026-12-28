@@ -153,7 +153,7 @@ extension _HeadlessRenderer {
         let traits = node.traits
         let known: [(AccessibilityTrait, String)] = [
             (.isButton, "button"), (.isSelected, "selected"), (.isHeader, "header"), (.isImage, "image"),
-            (.isStaticText, "staticText"), (.isLink, "link"), (.isToggle, "toggle"),
+            (.isStaticText, "staticText"), (.isLink, "link"), (.isToggle, "toggle"), (.isSwitch, "toggle"),
             (.isSearchField, "searchField"),
         ]
         var names = known.filter { traits[AccessibilityTraitSet(trait: $0.0), default: false] }.map(\.1)

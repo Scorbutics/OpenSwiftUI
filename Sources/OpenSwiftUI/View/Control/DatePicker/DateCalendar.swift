@@ -8,7 +8,7 @@
 #if !canImport(Darwin)
 import Foundation
 @_spi(ForOpenSwiftUIOnly)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 /// Presses' on iOS (ios-apps run 52182320451): 324 tall alone, 366 and scrolled with a time; five weeks or six, the days
 /// have the same height together.
@@ -280,7 +280,7 @@ struct CompactDateButtons: View {
             .frame(height: height)
             .background(
                 RoundedRectangle(cornerRadius: 8 + 1.0 / 3, style: .continuous)
-                    .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.12))
+                    .fill(Color(platformSystemName: "tertiarySystemFill")!)
             )
             .contentShape(Rectangle())
             .onTapGesture { isOpen.wrappedValue = true }

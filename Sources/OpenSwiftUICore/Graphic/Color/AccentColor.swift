@@ -112,7 +112,11 @@ extension EnvironmentValues {
     @usableFromInline
     package var accentColor: Color? {
         get { self[AccentColorKey.self] }
-        set { self[AccentColorKey.self] = newValue }
+        set {
+            // `.accentColor(.accentColor)` is the default accent, whatever is around (motu's Rooms, run 52217632897:
+            // blue inside orange); kept as it is, it would be itself, for ever.
+            self[AccentColorKey.self] = newValue == .accentColor ? nil : newValue
+        }
     }
 }
 

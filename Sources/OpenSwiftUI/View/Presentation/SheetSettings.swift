@@ -7,7 +7,7 @@
 //  51548095438, a half sheet; Groups, run 51686305829, `height(220)` and `fraction(0.3)`).
 
 import Foundation
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 struct SheetSettings: Equatable {
     var detents: Set<PresentationDetent> = []
@@ -107,7 +107,7 @@ struct PageSheet<Content: View>: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if settings?.dragIndicator == .visible || (detents.count > 1 && settings?.dragIndicator != .hidden) {
                         Capsule()
-                            .fill(Color(red: 196.0 / 255, green: 196.0 / 255, blue: 198.0 / 255))
+                            .fill(Color(_light: Color(red: 196.0 / 255, green: 196.0 / 255, blue: 198.0 / 255), dark: Color(red: 98.0 / 255, green: 98.0 / 255, blue: 103.0 / 255)))
                             .frame(width: 36, height: 5)
                             .padding(.top, 5)
                             .accessibilityLabel(Text(verbatim: "Sheet Grabber"))

@@ -121,9 +121,9 @@ struct HeadlessKeyboardView: View {
             }
         }
         let edge = CGSize(width: 45.3, height: 42)
-        Key(color: shifted ? keys : others, size: edge) {
+        Key(color: !shifted ? others : scheme == .dark ? Color(white: 213 / 255) : keys, size: edge) {
             if page == .letters {
-                if shifted { ShiftArrow().fill(.primary).frame(width: 20, height: 17) } else {
+                if shifted { ShiftArrow().fill(Color.black).frame(width: 20, height: 17) } else {
                     ShiftArrow().stroke(.primary, style: StrokeStyle(lineWidth: 1.7, lineJoin: .round)).frame(width: 20, height: 17)
                 }
             } else {
@@ -149,9 +149,9 @@ struct HeadlessKeyboardView: View {
             Text(verbatim: returnTitle).font(.system(size: 16)).foregroundStyle(isReturnBlue ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.primary.opacity(isReturnOff ? 0.35 : 1)))
         } action: { if !isReturnOff { _HeadlessTextInput.submit() } }
         .offset(x: width - 97, y: 215)
-        Image(systemName: "face.smiling").font(.system(size: 26)).foregroundStyle(Color(red: 80 / 255, green: 87 / 255, blue: 93 / 255))
+        Image(systemName: "face.smiling").font(.system(size: 26)).foregroundStyle(scheme == .dark ? .white : Color(red: 80 / 255, green: 87 / 255, blue: 93 / 255))
             .position(x: 42.5, y: 296)
-        Image(systemName: "mic").font(.system(size: 25)).foregroundStyle(Color(red: 80 / 255, green: 87 / 255, blue: 93 / 255))
+        Image(systemName: "mic").font(.system(size: 25)).foregroundStyle(scheme == .dark ? .white : Color(red: 80 / 255, green: 87 / 255, blue: 93 / 255))
             .position(x: width - 42.7, y: 295)
     }
 
@@ -248,7 +248,7 @@ private struct Key<Label: View>: View {
                 RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.black.opacity(0.35)).offset(y: 1)
                 RoundedRectangle(cornerRadius: 5, style: .continuous).fill(color)
             }
-            label.foregroundStyle(.primary).lineLimit(1).fixedSize()
+            label.foregroundStyle(Color.primary).lineLimit(1).fixedSize()
         }
         .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())

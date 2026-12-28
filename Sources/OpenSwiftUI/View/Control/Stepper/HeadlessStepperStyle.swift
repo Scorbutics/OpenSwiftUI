@@ -11,7 +11,7 @@
 //  button element, read by the stepper's label and its action ("Lab, Decrement").
 
 #if !canImport(Darwin)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 struct HeadlessStepperStyle: StepperStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -42,7 +42,7 @@ private struct HeadlessStepper: View {
             }
             // A hairline, half the control's height, on the pixel right of the segments' gap.
             Rectangle()
-                .fill(Color(red: 214 / 255, green: 214 / 255, blue: 217 / 255))
+                .fill(Color(_light: Color(red: 214 / 255, green: 214 / 255, blue: 217 / 255), dark: Color(red: 74 / 255, green: 74 / 255, blue: 81 / 255)))
                 .frame(width: 1.0 / 3, height: Self.height / 2)
                 .offset(x: 1.0 / 6)
                 .frame(width: 1, height: Self.height)
@@ -56,7 +56,7 @@ private struct HeadlessStepper: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.12))
+                .fill(Color(_light: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.12), dark: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.24)))
         )
         .fixedSize()
     }

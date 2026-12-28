@@ -8,7 +8,7 @@
 import Foundation
 @_spi(Private)
 @_spi(ForOpenSwiftUIOnly)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 // MARK: - SystemSegmentItem
 
@@ -130,7 +130,7 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
             let frames = Self.segmentFrames(width: geometry.size.width, count: count)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 8.91, style: .continuous)
-                    .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.12))
+                    .fill(Color(platformSystemName: "tertiarySystemFill")!)
                 ForEach(1 ..< count, id: \.self) { index in
                     if selected != index, selected != index - 1 {
                         Rectangle()
@@ -141,7 +141,7 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
                 }
                 if let selected, selected < count {
                     RoundedRectangle(cornerRadius: 6.93, style: .continuous)
-                        .fill(Color.white)
+                        .fill(Color(_light: .white, dark: Color(red: 229 / 255, green: 229 / 255, blue: 241 / 255, opacity: 0.31)))
                         .frame(width: frames[selected].width - 2 * Self.inset, height: Self.height - 2 * Self.inset)
                         .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 3)
                         .shadow(color: Color.black.opacity(0.04), radius: 0.5, x: 0, y: 0.5)

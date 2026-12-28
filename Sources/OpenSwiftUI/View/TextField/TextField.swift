@@ -477,7 +477,8 @@ private struct RoundedBorderField: View {
         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
         inset
             .frame(minHeight: 34)
-            .background(.background, in: shape)
+            // The page's own ground, black in a dark sheet too (motu's Night, run 52224904988).
+            .background { shape.fill(.background).environment(\.backgroundInfo.layer, 0) }
             .overlay(shape.strokeBorder(Color.primary.opacity(0.2), lineWidth: pixel).allowsHitTesting(false))
     }
 

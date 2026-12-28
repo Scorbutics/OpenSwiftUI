@@ -14,7 +14,7 @@
 
 #if !canImport(Darwin)
 import Foundation
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 struct HeadlessLinearProgressView: View {
     var fractionCompleted: Double?
@@ -24,7 +24,7 @@ struct HeadlessLinearProgressView: View {
     static let height: CGFloat = 4
 
     /// The track: the system's fill (120, 120, 128) at 20%, as the slider's track.
-    static let track = Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.2)
+    static let track = Color(_light: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.2), dark: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.36))
 
     var body: some View {
         GeometryReader { geometry in
@@ -59,7 +59,7 @@ struct HeadlessCircularProgressView: View {
     static let opacities: [Double] = [0.164, 0.251, 0.338, 0.426, 0.508, 0.164, 0.164, 0.164]
 
     /// The secondary label colour, the spokes' with no tint.
-    static let color = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255)
+    static let color = Color(_light: Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255), dark: Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255))
 
     var body: some View {
         ZStack {

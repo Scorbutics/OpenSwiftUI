@@ -8,7 +8,7 @@
 //  children side by side in equal segments with a divider between them, each
 //  segment one button element.
 
-public import OpenSwiftUICore
+@_spi(Headless) public import OpenSwiftUICore
 
 // MARK: - ControlGroup
 
@@ -152,7 +152,7 @@ private struct ControlGroupSegments: _VariadicView.UnaryViewRoot {
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
                 if child.id != last {
-                    Color(red: 214 / 255, green: 214 / 255, blue: 217 / 255)
+                    Color(_light: Color(red: 214 / 255, green: 214 / 255, blue: 217 / 255), dark: Color(red: 74 / 255, green: 74 / 255, blue: 81 / 255))
                         .frame(width: 1, height: 18)
                         .accessibilityHidden(true)
                 }
@@ -161,7 +161,7 @@ private struct ControlGroupSegments: _VariadicView.UnaryViewRoot {
         .frame(height: 32)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255).opacity(0.12))
+                .fill(Color(_light: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.12), dark: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.24)))
         )
         .frame(height: 31, alignment: .top)
     }

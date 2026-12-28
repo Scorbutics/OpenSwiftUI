@@ -11,7 +11,7 @@ public import Foundation
 @_spi(Headless)
 extension Color {
     /// `UIColor.<name>` (`systemRed`, `label`, `secondarySystemFill`, `systemGroupedBackground`…), resolved
-    /// in the view's colour scheme; nil for a name that is no system colour.
+    /// in the view's colour scheme (a background, a step lighter in a dark sheet); nil for a name that is no system colour.
     public init?(_headlessSystem name: String) {
         guard let color = HeadlessSystemColor(name: name) else { return nil }
         self.init(provider: color)
@@ -64,7 +64,7 @@ private enum HeadlessSystemColor: ColorProvider {
         case let .type(type):
             return type.resolve(in: environment)
         case let .background(groups, context):
-            return Color.systemBackgroundColor(info: BackgroundInfo(layer: 0, groupCount: groups), context: context, scheme: scheme)
+            return Color.systemBackgroundColor(info: BackgroundInfo(layer: environment.backgroundInfo.layer, groupCount: groups), context: context, scheme: scheme)
         case .separator:
             return SeparatorShapeStyle.color(in: environment).resolve(in: environment)
         case let .grey(light, dark):

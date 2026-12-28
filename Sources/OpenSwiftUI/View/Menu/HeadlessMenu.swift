@@ -34,7 +34,7 @@ struct HeadlessMenu<Label: View, Content: View>: View {
             Submenu(label: label, content: content)
         } else {
             Button(action: primaryAction ?? { isPresented = true }) { label }
-                .opensMenu(isPresented: $isPresented) { content }
+                .opensMenu(isPresented: $isPresented, isAroundLabel: true) { content }
                 .modifier(NavigationBarMenuButton(isIcon: Label.self is any NavigationBarItemLabel.Type))
         }
     }
@@ -88,29 +88,35 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Presents a menu of `content` beside this view.
-    func opensMenu<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
-        modifier(OpensMenu(isPresented: isPresented, menu: content))
+    /// Presents a menu of `content` beside this view. A menu's own label (`isAroundLabel`) has room around it, and in
+    /// the window's lower half the menu is over it, its rows the other way.
+    func opensMenu<Content: View>(isPresented: Binding<Bool>, isAroundLabel: Bool = false, @ViewBuilder content: @escaping () -> Content) -> some View {
+        modifier(OpensMenu(isPresented: isPresented, isAroundLabel: isAroundLabel, menu: content))
     }
 }
 
 private struct OpensMenu<Menu: View>: ViewModifier {
     @Binding var isPresented: Bool
+    var isAroundLabel: Bool
     var menu: () -> Menu
 
     @Environment(\.barItemPlace) private var place
 
     func body(content: Content) -> some View {
         let isInBar = if case .edge? = place { true } else { false }
-        content.presenting(.popover, isPresented: $isPresented) { context in
+        // What is behind a menu keeps its tint (motu's Rooms, run 52219247254).
+        content.presenting(.card, isPresented: $isPresented) { context in
             var anchor = context.anchor
             if isInBar, anchor.height < Self.barHeight {
                 // At a navigation bar's end it hangs from the bar's own button, as tall as the bar and 8 wider at each
                 // side than what it shows (Allium's and FileManager's 34-point symbols, motu's runs 52068125286 and
                 // 52137570800: a menu from 144 to 394 whose top is at 101, as under Harbour's button from 349.33 to 394).
                 anchor = anchor.insetBy(dx: -8, dy: (anchor.height - Self.barHeight) / 2)
+            } else if !isInBar, isAroundLabel {
+                // motu's Places, run 52224904988: at sixteen places in the window.
+                anchor = anchor.insetBy(dx: -16, dy: -12)
             }
-            return AnyView(MenuLayer(content: menu(), anchor: anchor, dismiss: context.dismiss))
+            return AnyView(MenuLayer(content: menu(), anchor: anchor, mayTurn: isAroundLabel, dismiss: context.dismiss))
         }
     }
 
@@ -157,12 +163,20 @@ private enum MenuMetrics {
 
 /// The card a menu is on. Its shadow is that of its shape alone, not drawn again for each thing on it.
 private struct MenuCard: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius, style: .continuous)
         content
             .clipShape(shape)
-            .background { shape.fill(Color(white: 0.97)).shadow(color: .black.opacity(0.2), radius: 32) }
+            .background { shape.fill(scheme == .dark ? Color(red: 31 / 255, green: 33 / 255, blue: 35 / 255) : Color(white: 0.97)).shadow(color: .black.opacity(0.2), radius: 32) }
     }
+}
+
+/// What parts a menu's sections, and its rows' line.
+private struct MenuGapColor: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View { scheme == .dark ? Color.black.opacity(0.18) : Color.black.opacity(0.08) }
 }
 
 extension View {
@@ -317,17 +331,20 @@ private struct ContextMenuPlacement: Layout {
 private struct MenuLayer<Content: View>: View {
     var content: Content
     var anchor: CGRect
+    var mayTurn = false
     var dismiss: DismissAction
 
     var body: some View {
         GeometryReader { proxy in
-            MenuPlacement(anchor: anchor, safeArea: proxy.safeAreaInsets, origin: proxy.frame(in: .global).origin) {
+            let origin = proxy.frame(in: .global).origin
+            let isOver = mayTurn && anchor.midY - origin.y > proxy.size.height / 2
+            MenuPlacement(anchor: anchor, isOver: isOver, safeArea: proxy.safeAreaInsets, origin: origin) {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
                     .accessibilityHidden(true)
                 ScrollView(.vertical) {
-                    MenuRows(content: content)
+                    MenuRows(content: content, isTurned: isOver)
                 }
                 .modifier(MenuCard())
                 .environment(\.openMenu, dismiss)
@@ -343,6 +360,7 @@ private struct MenuLayer<Content: View>: View {
 /// rows, or as the room there is (it scrolls).
 private struct MenuPlacement: Layout {
     var anchor: CGRect
+    var isOver: Bool
     var safeArea: EdgeInsets
     var origin: CGPoint
 
@@ -359,10 +377,11 @@ private struct MenuPlacement: Layout {
         let wanted = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         let under = bounds.maxY - clearance - (anchor.maxY + MenuMetrics.controlGap)
         let over = anchor.minY - MenuMetrics.controlGap - (bounds.minY + clearance)
-        let isUnder = wanted <= under || under >= over
+        let isUnder = !isOver && (wanted <= under || under >= over)
         let height = min(wanted, max(isUnder ? under : over, MenuMetrics.rowHeight))
-        let isLeading = anchor.midX <= bounds.midX
-        let x = isLeading ? anchor.minX : anchor.maxX - width
+        // Around a control in the window's middle; from the near edge of any other.
+        let side = anchor.midX - bounds.midX
+        let x = abs(side) < 1 ? anchor.midX - width / 2 : side < 0 ? anchor.minX : anchor.maxX - width
         subviews[1].place(
             at: CGPoint(
                 x: min(max(x, bounds.minX + clearance), max(bounds.maxX - clearance - width, bounds.minX + clearance)),
@@ -407,6 +426,8 @@ private struct CardPlacement: Layout {
 /// A menu's rows: a hairline between two, a gap between two sections, a section's header over its rows.
 private struct MenuRows<Content: View>: View {
     var content: Content
+    /// Whether its first row is the lowest.
+    var isTurned = false
 
     /// Whether there is a menu in it: its rows' titles leave its arrow room.
     @State private var hasArrow = false
@@ -420,9 +441,9 @@ private struct MenuRows<Content: View>: View {
                 .labelStyle(MenuLabelStyle())
                 .dividerStyle(MenuDividerStyle())
             ) { sections in
-                ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                ForEach(Array(turned(sections).enumerated()), id: \.element.id) { index, section in
                     if index > 0 {
-                        Color.black.opacity(0.08).frame(height: MenuMetrics.gap)
+                        MenuGapColor().frame(height: MenuMetrics.gap)
                     }
                     ForEach(section.header) { header in
                         header
@@ -432,7 +453,7 @@ private struct MenuRows<Content: View>: View {
                             .padding(EdgeInsets(top: 10, leading: 0, bottom: 8, trailing: 0))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    ForEach(section.content.enumerated(), id: \.element.id) { pair in
+                    ForEach(Array(turned(section.content).enumerated()), id: \.element.id) { pair in
                         if pair.offset > 0 || !section.header.isEmpty {
                             MenuHairline()
                         }
@@ -448,6 +469,8 @@ private struct MenuRows<Content: View>: View {
         .onPreferenceChange(MenuArrowKey.self) { hasArrow = $0 }
         .transformPreference(MenuArrowKey.self) { $0 = false }
     }
+
+    private func turned<C: Collection>(_ all: C) -> [C.Element] { isTurned ? all.reversed() : Array(all) }
 }
 
 private struct MenuArrowKey: PreferenceKey {
@@ -476,7 +499,7 @@ private struct MenuDividerStyle: DividerStyle {
         private var pixelLength
 
         var body: some View {
-            Color.black.opacity(0.08).frame(height: MenuMetrics.gap - 2 * pixelLength)
+            MenuGapColor().frame(height: MenuMetrics.gap - 2 * pixelLength)
         }
     }
 }

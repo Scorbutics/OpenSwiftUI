@@ -6,7 +6,7 @@
 
 #if !canImport(Darwin)
 @_spi(ForOpenSwiftUIOnly)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 // MARK: - WheelPicker
 
@@ -42,7 +42,7 @@ struct WheelBand<Columns>: View where Columns: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.08))
+                .fill(Color(_light: Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.08), dark: Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.18)))
                 .frame(height: 34)
                 .padding(.horizontal, margin)
             columns

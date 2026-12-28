@@ -8,7 +8,7 @@
 //  (iOS 18): a 4-point track across the control, tinted up to the thumb, and a 28-point white thumb.
 
 #if !canImport(Darwin)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 // MARK: - PlatformSliderStyle
 
@@ -57,7 +57,7 @@ private struct HeadlessSlider: View {
             ZStack(alignment: .leading) {
                 // The track is a point in from each end of the control.
                 Capsule()
-                    .fill(Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.2))
+                    .fill(Color(_light: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.2), dark: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.36)))
                     .frame(width: max(width - 2 * Self.trackInset, 0), height: Self.track)
                     .padding(.horizontal, Self.trackInset)
                 Capsule()

@@ -10,7 +10,7 @@
 
 public import Foundation
 @_spi(ForOpenSwiftUIOnly)
-public import OpenSwiftUICore
+@_spi(Headless) public import OpenSwiftUICore
 
 // MARK: - List
 
@@ -268,7 +268,7 @@ struct ListBody<Content: View>: View {
                 .onChange(of: editMode?.wrappedValue.isEditing == true) { _, _ in selection?.clear() }
                 .background(
                     scrollConfiguration.contentBackground == .hidden ? .clear
-                        : style.isPlain ? ListMetrics.rowBackground : ListMetrics.groupedBackground
+                        : style.isPlain ? ListMetrics.plainBackground : ListMetrics.groupedBackground
                 )
                 // A container: its rows are read together, before or after what is beside the list
                 // (the oracle: a text beside a list reads after every row).
@@ -329,11 +329,13 @@ enum ListMetrics {
     }
 
     /// The oracle's grouped background: 242, 242, 247.
-    static let groupedBackground = Color(red: 242 / 255, green: 242 / 255, blue: 247 / 255)
+    static let groupedBackground = Color(_headlessSystem: "systemGroupedBackground")!
     /// The oracle's separator: 198, 198, 200 over white.
-    static let selectedBackground = Color(red: 209 / 255, green: 209 / 255, blue: 214 / 255)
-    static let separator = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255, opacity: 0.29)
-    static let rowBackground = Color.white
+    static let selectedBackground = Color(_headlessSystem: "systemGray4")!
+    static let separator = Color(_headlessSystem: "separator")!
+    /// A row's in a card, and a plain list's: the system's, for the colour scheme and a sheet.
+    static let rowBackground = Color(_headlessSystem: "secondarySystemGroupedBackground")!
+    static let plainBackground = Color(_headlessSystem: "systemBackground")!
 }
 
 /// A card's place in the list: its margin from both edges, by the list's width.
@@ -766,7 +768,7 @@ struct ListRow: View {
                 } else if let background = subview[ListRowBackgroundTraitKey.self] {
                     background
                 } else {
-                    ListMetrics.rowBackground
+                    style.isPlain ? ListMetrics.plainBackground : ListMetrics.rowBackground
                 }
             }
             .modifier(RowHold(

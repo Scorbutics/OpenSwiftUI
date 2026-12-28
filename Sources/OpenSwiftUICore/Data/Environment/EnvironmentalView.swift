@@ -52,9 +52,10 @@ struct EnvironmentalViewChild<V>: StatefulRule, AsyncAttribute, CustomStringConv
         }
         guard shouldReset else { return }
         tracker.reset()
-        tracker.initializeValues(from: env.plist)
+        // What the body reads is noted in the tracker: it is asked again when one of those changes.
+        let tracked = EnvironmentValues(env.plist, tracker: tracker)
         value = traceBody(V.self) {
-            view.body(environment: env)
+            view.body(environment: tracked)
         }
     }
     

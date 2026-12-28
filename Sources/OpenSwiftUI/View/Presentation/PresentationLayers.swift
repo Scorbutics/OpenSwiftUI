@@ -11,7 +11,7 @@
 import Foundation
 @_spi(ForOpenSwiftUIOnly)
 @_spi(Headless)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 /// What a presented layer is drawn with.
 struct PresentationContext {
@@ -32,7 +32,8 @@ extension View {
     /// What a presentation tells its content: that it is presented, and how to dismiss itself, through
     /// `dismiss` and the older `presentationMode` alike.
     func presented(_ dismiss: DismissAction) -> some View {
-        transformEnvironment(\.self) { environment in
+        // One view: several side by side are a column, as at a window's root (motu's Rooms, run 52217632897).
+        _UnaryViewAdaptor(self).transformEnvironment(\.self) { environment in
             environment.dismiss = dismiss
             environment.isPresented = true
             environment.presentationMode = Binding(
@@ -230,7 +231,8 @@ struct SheetLayer<Content: View>: View {
     static var cornerRadius: CGFloat { PresentedLayer.sheetCornerRadius }
 
     var body: some View {
-        if isForm { formSheet } else { pageSheet }
+        // In the dark a sheet and what is in it are a step lighter than the window (motu's Rooms, run 52219247254: 28 28 30).
+        Group { if isForm { formSheet } else { pageSheet } }.transformEnvironment(\.backgroundInfo) { $0.layer = 1 }
     }
 
     private var formSheet: some View {
@@ -375,6 +377,7 @@ struct PopoverLayer<Content: View>: View {
                 .accessibilityAddTraits(.isModal)
         }
         .ignoresSafeArea()
+        .transformEnvironment(\.backgroundInfo) { $0.layer = 1 }
     }
 
     private var arrow: some View {
@@ -625,7 +628,7 @@ struct ActionSheetLayer: View {
             }
             // Without a header the first action has no hairline over it: it is clipped away.
             .padding(.top, hasHeader ? 0 : -1 / max(scale, 1))
-            .background { Color(white: 0.95, opacity: 0.94) }
+            .background { Color(_light: Color(white: 0.95, opacity: 0.94), dark: Color(white: 34.0 / 255, opacity: 0.94)) }
             .clipShape(card)
             // The cancel action's place: which action it is, only the actions' own styles know.
             Color.clear
@@ -644,7 +647,7 @@ struct ActionSheetLayer: View {
             }
             .buttonStyle(DialogCancelStyle(dismiss: dismiss))
             .environment(\.afterButtonAction, dismiss)
-            .background { Color.white }
+            .background { Color(_light: .white, dark: Color(red: 44.0 / 255, green: 44.0 / 255, blue: 46.0 / 255)) }
             .clipShape(card)
         }
         .padding(.horizontal, Self.margin)
@@ -659,7 +662,7 @@ private struct ActionSheetDimming: View {
     var dismiss: DismissAction
 
     var body: some View {
-        Color.black.opacity(PresentedLayer.actionSheetDimming)
+        PresentedLayer.dimming
             .ignoresSafeArea()
             .contentShape(Rectangle())
             .onTapGesture { dismiss() }
@@ -712,7 +715,7 @@ struct AlertLayer: View {
     var body: some View {
         ZStack {
             // Dims the window, and takes every touch outside the alert.
-            Color.black.opacity(0.2)
+            PresentedLayer.dimming
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .accessibilityHidden(true)
@@ -744,7 +747,7 @@ struct AlertLayer: View {
             .background {
                 ZStack {
                     BackdropView(effect: BackdropEffect(color: .clear, filters: [.blur(BlurStyle(radius: 30, isOpaque: true))]))
-                    Color(red: 251.0 / 255, green: 251.0 / 255, blue: 251.0 / 255, opacity: 0.76)
+                    Color(_light: Color(red: 251.0 / 255, green: 251.0 / 255, blue: 251.0 / 255, opacity: 0.76), dark: Color(white: 39.0 / 255, opacity: 0.82))
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .accessibilityHidden(true)
@@ -768,8 +771,8 @@ private struct AlertFieldStyle: TextFieldStyle {
             .padding(.horizontal, 7 + 1.0 / 3)
             .frame(height: 34 + 1.0 / 3)
             .background {
-                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white)
-                RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(white: 0, opacity: 0.25), lineWidth: 1.0 / 3)
+                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(_light: .white, dark: Color(red: 28.0 / 255, green: 28.0 / 255, blue: 30.0 / 255)))
+                RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(_light: Color(white: 0, opacity: 0.25), dark: Color(white: 1, opacity: 0.2)), lineWidth: 1.0 / 3)
             }
             .padding(.horizontal, 15)
             .containerValue(\.alertAction, .field)
@@ -846,7 +849,7 @@ private struct AlertHairline: View {
 
     var body: some View {
         let width = 1 / max(scale, 1)
-        Color(white: 0, opacity: 0.2)
+        Color(_light: Color(white: 0, opacity: 0.2), dark: Color(white: 1, opacity: 0.15))
             .frame(width: axis == .vertical ? width : nil, height: axis == .horizontal ? width : nil)
     }
 }
@@ -878,7 +881,7 @@ private struct AlertButtonStyle: PrimitiveButtonStyle {
 private struct AlertButtonLook: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Color(white: 0, opacity: 0.08) : Color.clear)
+            .background(configuration.isPressed ? Color(_light: Color(white: 0, opacity: 0.08), dark: Color(white: 1, opacity: 0.1)) : Color.clear)
     }
 }
 

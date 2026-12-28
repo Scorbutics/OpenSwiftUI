@@ -173,6 +173,13 @@ private struct TabViewLayout: View {
     @Environment(\.tabViewIsPaged)
     private var isPaged
 
+    /// Whether the list of the tabs the bar has no room for is shown, in place of the tab selected.
+    @State
+    private var isMoreOpen = false
+
+    @Environment(\.horizontalSizeClass)
+    private var sizeClass
+
     /// What each tab asks of the bar (`toolbar(_:for: .tabBar)`).
     @State
     private var visibilities: [Int: Visibility] = [:]
@@ -198,9 +205,23 @@ private struct TabViewLayout: View {
         let top = max(0, window.safeArea.top - frame.minY, safeArea.top)
         let home = max(0, min(window.safeArea.bottom, frame.maxY - (window.size.height - window.safeArea.bottom)))
         let barHeight = isPaged || isBarHidden ? home : TabBar.height + home
+        let more = more
         ZStack(alignment: .bottom) {
+            if isMoreOpen, !more.isEmpty {
+                MoreTabs(items: more.map { TabBarItem.Content(values: subviews[$0].containerValues) }, top: window.statusBarHeight) { item in
+                    isMoreOpen = false
+                    if more[item] != selected { visited.insert(selected); select(more[item]) }
+                }
+            }
             ForEach(visited.union(shown).filter(subviews.indices.contains).sorted(), id: \.self) { index in
-                tab(index, top: top, barHeight: barHeight, below: window.size.height - frame.maxY)
+                let isMore = more.contains(index)
+                tab(index, top: isMore ? window.statusBarHeight + MoreTabs.barHeight : top, barHeight: barHeight, below: window.size.height - frame.maxY)
+                    .environment(\._headlessWindow, isMore ? window.lowered(by: MoreTabs.barHeight) : self.window)
+                if isMore, index == selected, !isMoreOpen {
+                    NavigationBackButton(back: NavigationBack(title: Text("More")) { isMoreOpen = true })
+                        .padding(.top, window.statusBarHeight)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
             }
             if isPaged {
                 PageIndex(count: subviews.count, selected: selected) { turn(to: $0) }
@@ -221,7 +242,10 @@ private struct TabViewLayout: View {
         }
         .frame(width: frame.width, height: frame.height)
         .modifier(TabPaging(gesture: isPaged ? paging : nil))
-        .onChange(of: selected) { old, _ in if isPaged { visited.insert(old) } }
+        .onChange(of: selected) { old, _ in
+            if isPaged { visited.insert(old) }
+            isMoreOpen = false
+        }
     }
 
     private func tab(_ index: Int, top: CGFloat, barHeight: CGFloat, below: CGFloat) -> some View {
@@ -240,23 +264,35 @@ private struct TabViewLayout: View {
             .coordinateSpace(.named(TabPage.name))
             .accessibilityElement(children: .contain)
             .modifier(TabPlace(
-                isSelected: index == selected,
+                isSelected: index == selected && !isMoreOpen,
                 // Pages are side by side.
                 page: isPaged ? CGFloat(index - selected) * frame.width + swipe : nil
             ))
-            .allowsHitTesting(index == selected)
-            .accessibilityHidden(index != selected)
+            .allowsHitTesting(index == selected && !isMoreOpen)
+            .accessibilityHidden(index != selected || isMoreOpen)
+    }
+
+    /// The tabs that are in the bar's order and not hidden.
+    private var listed: [Int] { subviews.indices.filter { !subviews[$0].containerValues.tabItem.isHidden } }
+
+    /// The tabs an iPhone's bar has no room for: past five, all but four are in a list, behind one named "More"
+    /// (motu's Rooms, run 52217632897).
+    private var more: [Int] {
+        let listed = listed
+        return isPaged || sizeClass == .regular || listed.count <= 5 ? [] : Array(listed.dropFirst(4))
     }
 
     private var bar: some View {
-        TabBar(
+        let more = more, inBar = listed.filter { !more.contains($0) }
+        return TabBar(
             unselected: _HeadlessTabBar.look(!covered.contains(selected)).unselected,
-            items: subviews.map { TabBarItem.Content(values: $0.containerValues) }.filter { !$0.values.isHidden },
-            selected: selected,
+            items: inBar.map { TabBarItem.Content(values: subviews[$0].containerValues) } + (more.isEmpty ? [] : [.more]),
+            selected: isMoreOpen || more.contains(selected) ? inBar.count : inBar.firstIndex(of: selected) ?? -1,
             select: { shown in
+                guard shown < inBar.count else { isMoreOpen = true; return }
+                isMoreOpen = false
                 visited.insert(selected)
-                // The bar leaves the hidden tabs out: the index is among those it shows.
-                select(subviews.indices.filter { !subviews[$0].containerValues.tabItem.isHidden }[shown])
+                select(inBar[shown])
             }
         )
     }
@@ -425,6 +461,67 @@ private struct TabBar: View {
     }
 }
 
+/// The tabs a bar has no room for, each a row that goes to it: 44 points tall, its icon's middle at 25⅓, its title at 50⅔,
+/// a chevron at its end, under a bar with the title "More" (motu's Rooms, run 52217632897). WIP: iOS slides to the tab.
+private struct MoreTabs: View {
+    var items: [TabBarItem.Content]
+    /// Where the bar begins.
+    var top: CGFloat
+    var select: @MainActor (Int) -> Void
+
+    static let barHeight: CGFloat = 44
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("More").font(.headline).frame(maxWidth: .infinity).frame(height: Self.barHeight).accessibilityAddTraits(.isHeader)
+            line
+            ForEach(items.indices, id: \.self) { index in
+                Button { select(index) } label: {
+                    HStack(spacing: 0) {
+                        (items[index].label ?? AnyView(EmptyView())).labelStyle(MoreTabLabelStyle())
+                        Spacer(minLength: 0)
+                        ListDisclosure().padding(.trailing, 20)
+                    }
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(items[index].values.isDisabled)
+                line
+            }
+        }
+        .padding(.top, top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var line: some View {
+        ListMetrics.separator.frame(height: 1.0 / 3).padding(.leading, 50 + 2.0 / 3).padding(.bottom, -1.0 / 3)
+    }
+}
+
+private struct MoreTabLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        ZStack(alignment: .leading) {
+            configuration.icon
+                .symbolVariant(.fill)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 50 + 2.0 / 3)
+                .accessibilityHidden(true)
+            configuration.title.padding(.leading, 50 + 2.0 / 3)
+        }
+    }
+}
+
+extension _HeadlessWindow {
+    /// The window as what is under a bar of that height in it sees it.
+    fileprivate func lowered(by height: CGFloat) -> _HeadlessWindow {
+        var window = self
+        window.statusBarHeight += height
+        window.safeArea.top = window.statusBarHeight
+        return window
+    }
+}
+
 /// One tab's item: its icon centred at the top of its cell, its title 34⅓ points down, in 10-point
 /// medium; the selected one in the accent colour. The cell is one button element, named by its
 /// title.
@@ -439,6 +536,14 @@ private struct TabBarItem: View {
             self.values = values.tabItem
             badge = values.tabItemBadge
         }
+
+        /// The item that opens the list of the others.
+        private init() {
+            label = AnyView(Label("More", systemImage: "ellipsis"))
+            values = TabItemValues()
+        }
+
+        static let more = Content()
     }
 
     var content: Content
@@ -448,6 +553,9 @@ private struct TabBarItem: View {
 
     @Environment(\.tintColor)
     private var tint
+
+    @Environment(\.colorScheme)
+    private var scheme
 
     static let cellHeight: CGFloat = 48
     static let iconTop: CGFloat = 2 + 2 / 3
@@ -465,7 +573,7 @@ private struct TabBarItem: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.cellHeight)
-        .foregroundStyle(isSelected ? tint ?? .accentColor : unselected ?? Color(red: 0.6, green: 0.6, blue: 0.6))
+        .foregroundStyle(isSelected ? tint ?? .accentColor : unselected ?? (scheme == .dark ? Color(white: 117 / 255) : Color(red: 0.6, green: 0.6, blue: 0.6)))
         .contentShape(Rectangle())
         .onTapGesture { select() }
         .disabled(values.isDisabled)

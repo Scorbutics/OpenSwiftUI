@@ -9,9 +9,9 @@
 //  New code, MIT.
 
 #if !OPENSWIFTUI_LINK_COREUI
-package import Foundation
+public import Foundation
 @_spiOnly package import OpenRenderBoxShims
-package import OpenCoreGraphicsShims
+public import OpenCoreGraphicsShims
 
 // MARK: - HeadlessBitmapContents
 
@@ -144,6 +144,20 @@ enum AssetCatalogImages {
         return result
     }
 
+    /// The size in points of the named image as a light screen of `scale` shows it.
+    fileprivate static func size(name: String, bundle: Bundle, scale: CGFloat) -> CGSize? {
+        guard let entry = (imageSet(named: name, bundle: bundle) ?? looseFile(named: name, bundle: bundle))?.entry(scale: scale, dark: false),
+              let pixels = pixelSize(of: entry.file) else { return nil }
+        return pixels * (1 / (entry.scale ?? 1))
+    }
+
+    /// Whether there is one, of a kind this platform draws or not.
+    fileprivate static func exists(name: String, bundle: Bundle) -> Bool {
+        if (imageSet(named: name, bundle: bundle) ?? looseFile(named: name, bundle: bundle)) != nil { return true }
+        if AssetCatalogs.setDirectory(named: name, kind: "imageset", bundle: bundle, read: { $0 }) != nil { return true }
+        return FileManager.default.fileExists(atPath: (bundle.resourcePath ?? bundle.bundlePath) + "/" + name)
+    }
+
     /// The named image of `bundle`'s catalogs, nil when it has none (or none this platform can draw).
     static func resolve(
         name: String,
@@ -228,5 +242,12 @@ enum AssetCatalogImages {
               width > 0, height > 0 else { return nil }
         return CGSize(width: width, height: height)
     }
+}
+
+/// An app's images by name, for what makes images of them outside SwiftUI.
+@_spi(Headless)
+public enum _HeadlessNamedImages {
+    public static func size(_ name: String, bundle: Bundle?) -> CGSize? { AssetCatalogImages.size(name: name, bundle: bundle ?? .main, scale: 3) }
+    public static func exists(_ name: String, bundle: Bundle?) -> Bool { AssetCatalogImages.exists(name: name, bundle: bundle ?? .main) }
 }
 #endif

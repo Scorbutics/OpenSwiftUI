@@ -10,7 +10,7 @@
 //  in from the end it sits at.
 
 #if !canImport(Darwin)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 struct HeadlessSwitch: View {
     @Binding var isOn: Bool
@@ -26,10 +26,10 @@ struct HeadlessSwitch: View {
     static let inset: CGFloat = 2
 
     /// The switch's colour when on, with no tint: the system's green.
-    static let on = Color(red: 52 / 255, green: 199 / 255, blue: 89 / 255)
+    static let on = Color(_light: Color(red: 52 / 255, green: 199 / 255, blue: 89 / 255), dark: Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255))
 
     /// The track when off: the system's tertiary fill.
-    static let off = Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.16)
+    static let off = Color(_light: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.16), dark: Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: 0.32))
 
     var body: some View {
         ZStack(alignment: .leading) {

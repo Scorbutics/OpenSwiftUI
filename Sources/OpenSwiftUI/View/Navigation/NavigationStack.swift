@@ -102,6 +102,7 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                 inheritedMode: nil
             )
             .modifier(NavigationLevelDestinations(level: 0, destinations: destinations))
+            .modifier(NavigationRootBackground())
             ForEach(pushed) { entry in
                 let depth = (pushed.firstIndex { $0.id == entry.id } ?? 0) + 1
                 let isTop = !entry.leaving && depth == count
@@ -887,13 +888,24 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
     }
 }
 
+/// What is behind a stack's root: a navigation controller's view has the system background, which is seen where a page
+/// is made dark by hand in a light window (motu's Rooms, run 52217632897: black, where a view that is in no stack
+/// leaves the window's white).
+private struct NavigationRootBackground: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.background { if scheme == .dark { Rectangle().fill(.background).ignoresSafeArea() } }
+    }
+}
+
 // MARK: - NavigationBackButton
 
 /// The back button a pushed level's bar leads with: a chevron, then the title of the level under it,
 /// or "Back" when it has none, in the accent colour. It is the bar's height, from its edge, its title 31 in
 /// (motu's recordings of six apps, run 51463261083: "Weather" at 0, 56.33, 94.67 × 44; the chevron drawn
 /// from 9.7 to 20.5, 19 tall).
-private struct NavigationBackButton: View {
+struct NavigationBackButton: View {
     var back: NavigationBack
 
     var body: some View {
@@ -1276,7 +1288,7 @@ private struct NavigationSearchFieldView: View {
         .frame(height: Self.height)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255, opacity: 0.12))
+                .fill(Color(platformSystemName: "tertiarySystemFill")!)
         )
         .contentShape(Rectangle())
         .contentShape(.accessibility, Rectangle())
