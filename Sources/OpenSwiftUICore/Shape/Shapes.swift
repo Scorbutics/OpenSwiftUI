@@ -294,8 +294,13 @@ extension Shape where Self == Circle {
 
 extension Circle {
     nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize {
-        let size = proposal.replacingUnspecifiedDimensions()
-        let minValue = min(size.width, size.height)
+        // As wide as it is tall: a side that is not said is as long as the other (motu's recording of SwiftUI-Kit, run
+        // 52295524309: a circle in a list's row, no taller than 64 by its frame, is 64 tall).
+        let minValue = switch (proposal.width, proposal.height) {
+        case let (width?, height?): min(width, height)
+        case let (side?, nil), let (nil, side?): side
+        case (nil, nil): proposal.replacingUnspecifiedDimensions().width
+        }
         return CGSize(width: minValue, height: minValue)
     }
 }
