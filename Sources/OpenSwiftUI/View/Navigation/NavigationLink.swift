@@ -98,7 +98,9 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
             // A list's row: its label in the text colour, and the disclosure indicator at its end.
             button {
                 HStack(spacing: ListDisclosure.gap) {
-                    label
+                    // Several things in one label stand in a row, 8 apart (motu's recording of AdvancedList, run
+                    // 52295524309: a long line 272 wide, then a text of 23, before the chevron).
+                    HStack { label }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .onPreferenceChange(ListRowLinkKey.self) { labelBadge = $0.badge }
                     if let badge = badge ?? labelBadge { badge.foregroundStyle(.secondary) }

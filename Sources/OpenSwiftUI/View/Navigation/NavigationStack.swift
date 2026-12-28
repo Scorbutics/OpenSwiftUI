@@ -123,7 +123,7 @@ public struct NavigationStack<Data, Root>: View where Root: View {
                     back: NavigationBack(title: titles[depth - 1]?.title) {
                         NavigationPushed.pop(entry.id, from: stack)
                     },
-                    inheritedMode: titles[depth - 1]?.mode
+                    inheritedMode: inheritedMode(at: depth)
                 )
                 .modifier(NavigationLevelDestinations(level: entry.id, destinations: destinations))
                 // A pushed view covers the one under it, as a view controller's view does, and slides
@@ -200,6 +200,13 @@ extension NavigationStack {
                 if let access { access.truncate(&path, index) } else { ownPath.removeLast(ownPath.count - index) }
             }
         }
+    }
+
+    /// How the level at `depth` displays its title when it does not say: as the one under it, and in the bar when that is
+    /// a root with no title to be large (motu's recording of Prism, run 52295524309: "Basic" pushed over it at 179.67, 68).
+    fileprivate func inheritedMode(at depth: Int) -> ToolbarTitleDisplayMode.Role? {
+        guard let under = titles[depth - 1] else { return nil }
+        return under.mode ?? (depth == 1 && under.title == nil ? .inline : nil)
     }
 
     /// How far a level is covered by the one over it (1 covered, 0 on top): the level under the top
@@ -366,6 +373,9 @@ private struct BackSwipeEdge: View {
             .frame(width: 20)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
+            // Below the bar: a back button of a chevron alone is mostly within 20 points of the edge, and a tap
+            // there is its own (motu's recording of SwiftUIGraphs, run 52295524309, touched at 15 points).
+            .padding(.top, NavigationBar.barHeight)
             .gesture(
                 DragGesture(minimumDistance: Self.slop, coordinateSpace: .global)
                     .onChanged { value in
@@ -950,7 +960,7 @@ struct NavigationBackButton: View {
     private func look(_ title: Text?) -> some View {
         HStack(spacing: 0) {
             Image(systemName: "chevron.backward").fontWeight(.semibold).imageScale(.large)
-                .accessibilityHidden(true)  // the oracle reads a back button by its title
+                .accessibilityHidden(title != nil)  // the oracle reads a back button by its title
                 .padding(.leading, 8)
                 .frame(width: Self.titleLeading, alignment: .leading)
             if let title {
