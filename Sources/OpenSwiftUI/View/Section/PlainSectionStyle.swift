@@ -13,8 +13,9 @@ import OpenSwiftUICore
 // MARK: - SectionContainer
 
 private struct SectionContainer: _VariadicView.MultiViewRoot {
-    var parent: SectionStyleConfiguration.Header
-    var footer: SectionStyleConfiguration.Footer
+    /// Said to be so, for a layout that gives them a line of their own (a lazy grid's).
+    var parent: ModifiedContent<SectionStyleConfiguration.Header, _TraitWritingModifier<IsSectionHeaderTraitKey>>
+    var footer: ModifiedContent<SectionStyleConfiguration.Footer, _TraitWritingModifier<IsSectionFooterTraitKey>>
 
     nonisolated static func _makeViewList(
         root: _GraphValue<Self>,
@@ -70,7 +71,10 @@ private struct SectionBody: Rule {
 
     var value: some View {
         _VariadicView.Tree(
-            SectionContainer(parent: view.configuration.header, footer: view.configuration.footer)
+            SectionContainer(
+                parent: view.configuration.header.modifier(_TraitWritingModifier<IsSectionHeaderTraitKey>(value: true)),
+                footer: view.configuration.footer.modifier(_TraitWritingModifier<IsSectionFooterTraitKey>(value: true))
+            )
         ) {
             view.configuration.content
         }

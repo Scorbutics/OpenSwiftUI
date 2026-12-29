@@ -248,13 +248,14 @@ private struct LazyGridLayout: Layout {
         }
         // Offered no height, rows are as tall as their views (ProFlix's cards in a list's row, run 51857508525: 125).
         if axis == .horizontal, !tracks.isEmpty {
+            let cells = split(subviews, tracks: tracks.count).filter { !$0.isWhole }.map(\.views)
             return tracks.indices.reduce(0) { length, track in
                 let gap = track < tracks.count - 1 ? gap(after: track) : 0
                 let (low, high): (CGFloat, CGFloat) = switch tracks[track].size {
                 case let .fixed(size): (size, size)
                 case let .flexible(minimum, maximum), let .adaptive(minimum, maximum): (minimum, maximum)
                 }
-                let tallest = low == high ? low : stride(from: track, to: subviews.count, by: tracks.count).map { subviews[$0].sizeThatFits(.unspecified).height }.max() ?? low
+                let tallest = low == high ? low : cells.compactMap { track < $0.count ? subviews[$0.lowerBound + track].sizeThatFits(.unspecified).height : nil }.max() ?? low
                 return length + gap + min(max(tallest, low), max(high, low))
             }
         }
@@ -265,39 +266,54 @@ private struct LazyGridLayout: Layout {
         axis == .vertical ? ProposedViewSize(width: minor, height: nil) : ProposedViewSize(width: nil, height: minor)
     }
 
-    /// Each line's items' sizes, and the line's major length.
-    private func lines(_ subviews: Subviews, tracks: [Track]) -> [(sizes: [CGSize], length: CGFloat)] {
-        guard !tracks.isEmpty else { return [] }
-        var lines: [(sizes: [CGSize], length: CGFloat)] = []
-        var start = 0
-        while start < subviews.count {
-            let end = min(start + tracks.count, subviews.count)
-            var sizes: [CGSize] = []
-            for index in start ..< end {
-                sizes.append(subviews[index].sizeThatFits(offer(minor: tracks[index - start].length)))
-            }
-            lines.append((sizes, sizes.map(major).max() ?? 0))
-            start = end
-        }
-        return lines
+    /// A line's views, their sizes, and its major length.
+    private struct Line {
+        var views: Range<Int>
+        /// A section's header or footer: a line of its own, across all the tracks.
+        var isWhole: Bool
+        var sizes: [CGSize] = []
+        var length: CGFloat = 0
     }
 
-    /// After each line but the last: the spacing asked for, or as far as the views of the two lines ask to be from
-    /// each other (oracle: none between texts, 8 between buttons with a picture).
-    private func gaps(_ subviews: Subviews, tracks count: Int) -> [CGFloat] {
-        guard count > 0, subviews.count > count else { return [] }
-        return stride(from: count, to: subviews.count, by: count).map { start in
+    /// Which views are on a line together (the oracle, motu's Touchdown, run 52525879179: a section's header is before its
+    /// two rows, as tall as both).
+    private func split(_ subviews: Subviews, tracks count: Int) -> [Line] {
+        guard count > 0 else { return [] }
+        var lines: [Line] = []
+        var start = 0
+        for index in subviews.indices where subviews[index]._trait(key: IsSectionHeaderTraitKey.self) || subviews[index]._trait(key: IsSectionFooterTraitKey.self) {
+            lines += stride(from: start, to: index, by: count).map { Line(views: $0 ..< min($0 + count, index), isWhole: false) }
+            lines.append(Line(views: index ..< index + 1, isWhole: true))
+            start = index + 1
+        }
+        return lines + stride(from: start, to: subviews.count, by: count).map { Line(views: $0 ..< min($0 + count, subviews.count), isWhole: false) }
+    }
+
+    private func lines(_ subviews: Subviews, tracks: [Track], length: CGFloat) -> [Line] {
+        split(subviews, tracks: tracks.count).map { line in
+            var line = line
+            line.sizes = line.views.map { subviews[$0].sizeThatFits(offer(minor: line.isWhole ? length : tracks[$0 - line.views.lowerBound].length)) }
+            line.length = line.sizes.map(major).max() ?? 0
+            return line
+        }
+    }
+
+    /// Between two lines: the spacing asked for, else the most their views prefer.
+    private func gaps(_ subviews: Subviews, lines: [Line]) -> [CGFloat] {
+        zip(lines, lines.dropFirst()).map { before, after in
             if let spacing { return spacing }
-            return (start ..< min(start + count, subviews.count)).map { index in
-                subviews[index - count].spacing.distance(to: subviews[index].spacing, along: axis)
-            }.max() ?? 0
+            let pairs = before.isWhole || after.isWhole
+                ? before.views.flatMap { a in after.views.map { (a, $0) } }
+                : Array(zip(before.views, after.views))
+            return pairs.map { subviews[$0].spacing.distance(to: subviews[$1].spacing, along: axis) }.max() ?? 0
         }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let minorLength = length(for: proposal, subviews)
         let tracks = layoutTracks(in: tracksLength(minorLength))
-        let majorLength = lines(subviews, tracks: tracks).map(\.length).reduce(0, +) + gaps(subviews, tracks: tracks.count).reduce(0, +)
+        let lines = lines(subviews, tracks: tracks, length: minorLength)
+        let majorLength = lines.map(\.length).reduce(0, +) + gaps(subviews, lines: lines).reduce(0, +)
         return axis == .vertical ? CGSize(width: minorLength, height: majorLength) : CGSize(width: majorLength, height: minorLength)
     }
 
@@ -318,10 +334,11 @@ private struct LazyGridLayout: Layout {
         let minorStart = free * guide
         var majorOrigin: CGFloat = 0
         var index = 0
-        let gaps = gaps(subviews, tracks: tracks.count)
-        for (row, line) in lines(subviews, tracks: tracks).enumerated() {
+        let lines = lines(subviews, tracks: tracks, length: minorLength)
+        let gaps = gaps(subviews, lines: lines)
+        for (row, line) in lines.enumerated() {
             for (column, size) in line.sizes.enumerated() {
-                let track = tracks[column]
+                let track = line.isWhole ? Track(origin: -minorStart, length: minorLength, alignment: alignment) : tracks[column]
                 let cellAlignment = track.alignment ?? .center
                 let fx = alignmentFraction(cellAlignment.horizontal)
                 let fy = alignmentFraction(cellAlignment.vertical)
