@@ -296,6 +296,10 @@ extension NSAttributedString {
             if widthIsFlexible {
                 width = requestedSize.width
             }
+            // Room for the least of its lines (`lineLimit(2, reservesSpace: true)`, `lineLimit(3...6)`).
+            if let lowerLineLimit, lowerLineLimit > layout.lines.count, let line = layout.lines.last {
+                height += CGFloat(lowerLineLimit - layout.lines.count) * (line.ascent + line.descent + line.gap)
+            }
             height = height.ensuringNonzeroValue()
             if isCollapsible && height > requestedSize.height {
                 width = .zero

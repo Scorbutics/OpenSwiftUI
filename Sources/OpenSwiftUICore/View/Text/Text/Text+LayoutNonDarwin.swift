@@ -14,6 +14,9 @@ package import Foundation
 /// included ("SCORE" tracked 0.8 is 4 pt wider on iOS); a word stays shaped whole (its kerning kept),
 /// and a tracked word is set one cluster a fragment, each where tracking puts it.
 ///
+/// `kerning` is spaced as tracking is, where there is none (motu's Bullseye, run 52525879179: a footnote kerned 2 in
+/// bold).
+///
 /// Text that runs out of lines (its line limit) or of height (the height offered) keeps the lines that
 /// fit, at least one, and its last line ends in "…" where the text that followed is cut, character by
 /// character, as CoreText truncates a tail (the oracle's CoreDataProbe: a memo offered 365 points and one
@@ -164,7 +167,7 @@ package struct NonDarwinTextLayout {
         guard let runOn = breakLines(rest, width: .greatestFiniteMagnitude, measure: measure).first,
               let first = runOn.fragments.first else { return line }
         func advance(_ fragment: Fragment, _ text: Substring) -> CGFloat {
-            (fragment.attachment?.graphicsImage.size.width ?? measure.advance(fragment.font, text)) + ((fragment.attributes[.kitTracking] as? CGFloat) ?? 0) * CGFloat(text.count)
+            (fragment.attachment?.graphicsImage.size.width ?? measure.advance(fragment.font, text)) + Self.tracking(fragment.attributes) * CGFloat(text.count)
         }
         var truncated = line
         truncated.fragments = []
@@ -239,6 +242,10 @@ package struct NonDarwinTextLayout {
         return before == 0x20 || before == 0x09 || before == 0x0A
     }
 
+    private static func tracking(_ attributes: [NSAttributedString.Key: Any]) -> CGFloat {
+        (attributes[.kitTracking] as? CGFloat) ?? (attributes[.kitKern] as? CGFloat) ?? 0
+    }
+
     /// Where a line may end within a word: after a hyphen or a slash that letters follow ("…-A088-" / "A778…", "https://" /
     /// "example.org/a/" / "long/path", "arcgis.com/" / "0MSE…": motu's recordings of Factory and Twenty, ios-apps run 52254263390, and of
     /// CoronaVirusTrackerSwiftUI).
@@ -296,7 +303,7 @@ package struct NonDarwinTextLayout {
             options: []
         ) { attributes, range, _ in
             let font = (attributes[.kitFont] as? CTFont) ?? Self.defaultFont
-            let tracking = (attributes[.kitTracking] as? CGFloat) ?? 0
+            let tracking = Self.tracking(attributes)
             let shift = (attributes[.kitBaselineOffset] as? CGFloat) ?? 0
             let paragraph = attributes[.kitParagraphStyle] as? NSParagraphStyle
             let charWrapping = paragraph?.lineBreakMode == .byCharWrapping
