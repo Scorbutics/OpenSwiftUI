@@ -81,9 +81,11 @@ public struct LazyHStack<Content>: View where Content: View {
         self.content = content()
     }
 
+    @Environment(\.scrollHost) private var host
+
     public var body: some View {
         LazyRows(axis: .horizontal) {
-            HStack(alignment: alignment, spacing: spacing) {
+            LazyLineLayout(stack: HStackLayout(alignment: alignment, spacing: spacing), scroll: host?.along(.horizontal)) {
                 content
             }
         }
@@ -95,3 +97,54 @@ public struct LazyHStack<Content>: View where Content: View {
 
 @available(*, unavailable)
 extension LazyHStack: Sendable {}
+
+/// A row that is offered no height has that of the views that show first: one further on takes no more, and is laid out
+/// in it (the oracle, motu's recording of cronica, run 52423495380: a row of cards 368 tall, the third, past the
+/// screen's edge, 388 by its two-line title; it is 352, on one line, and what is under the row is not pushed down).
+private struct LazyLineLayout: Layout {
+    var stack: HStackLayout
+    var scroll: ScrollHost?
+
+    typealias Cache = HStackLayout.Cache
+
+    func makeCache(subviews: Subviews) -> Cache { stack.makeCache(subviews: subviews) }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) { stack.updateCache(&cache, subviews: subviews) }
+
+    private func offer(_ proposal: ProposedViewSize, _ subviews: Subviews) -> ProposedViewSize {
+        guard proposal.height == nil, let shown = scroll?.viewport.width, shown > 0 else { return proposal }
+        var x: CGFloat = 0, height: CGFloat = 0
+        for (index, subview) in subviews.enumerated() {
+            guard x < shown else { return ProposedViewSize(width: proposal.width, height: height) }
+            let size = subview.sizeThatFits(.unspecified)
+            height = max(height, size.height)
+            x += size.width
+            if index + 1 < subviews.count {
+                x += stack.spacing ?? subview.spacing.distance(to: subviews[index + 1].spacing, along: .horizontal)
+            }
+        }
+        return proposal
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        stack.sizeThatFits(proposal: offer(proposal, subviews), subviews: subviews, cache: &cache)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        stack.placeSubviews(in: bounds, proposal: offer(proposal, subviews), subviews: subviews, cache: &cache)
+    }
+
+    func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing { stack.spacing(subviews: subviews, cache: &cache) }
+
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? {
+        stack.explicitAlignment(of: guide, in: bounds, proposal: offer(proposal, subviews), subviews: subviews, cache: &cache)
+    }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? {
+        stack.explicitAlignment(of: guide, in: bounds, proposal: offer(proposal, subviews), subviews: subviews, cache: &cache)
+    }
+}

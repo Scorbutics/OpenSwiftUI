@@ -20,6 +20,14 @@ package struct HeadlessPathData {
         Cache.shared.data(for: path).svg(transform: transform)
     }
 
+    /// The bounds of a `path` of more than some hundreds of elements, worked out once; nil for any other.
+    package static func longBounds(_ path: Path) -> CGRect? {
+        guard case .path = path.storage else { return nil }
+        return Cache.shared.data(for: path).longBounds
+    }
+
+    private var longBounds: CGRect?
+
     private init(_ path: Path) {
         if case let .rect(rect) = path.storage, !rect.isNull, !rect.isInfinite {
             verbs = [UInt8(ascii: "M"), UInt8(ascii: "L"), UInt8(ascii: "L"), UInt8(ascii: "L"), UInt8(ascii: "Z")]
@@ -53,6 +61,7 @@ package struct HeadlessPathData {
             }
         }
         self.verbs = verbs
+        longBounds = verbs.count > 512 ? path.boundingRect : nil
         self.points = points
     }
 

@@ -236,5 +236,60 @@ struct HeadlessSeenAppsTests {
         defer { try? FileManager.default.removeItem(at: file) }
         #expect(_HeadlessNamedImages.size(file.path, bundle: nil) == size)
     }
+
+    /// Cronica's row of films, and its film's page.
+    @Test
+    func aLazyRowIsAsTallAsWhatShowsFirst() throws {
+        let r = phone(ScrollView {
+            VStack(spacing: 0) {
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 16) {
+                        ForEach(0 ..< 3) { index in
+                            VStack(spacing: 0) {
+                                Color.red.frame(width: 200, height: 300)
+                                Text(index == 2 ? "A title that is much longer than its card is wide" : "Short").lineLimit(2)
+                            }
+                            .frame(width: 200)
+                        }
+                    }
+                }
+                Color.blue.frame(height: 10)
+            }
+        })
+        settle(r)
+        let items = r.render().items
+        let short = try #require(items.first { $0.text == "Short" }).frame
+        let under = try #require(items.first { $0.frame[3] == 10 }).frame
+        #expect(abs(under[1] - (short[1] + short[3])) < 1, "\(under), \(short)")
+    }
+
+    @Test
+    func anEmptyPrincipalItemLeavesTheBackButtonItsTitle() throws {
+        let r = phone(NavigationStack {
+            NavigationLink("Open") {
+                Text("Film").navigationTitle("A film's title that is as wide as the bar").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .principal) { VStack {} } }
+            }
+            .navigationTitle("Home")
+        })
+        let open = try #require(r.accessibilityNodes().first { $0.label == "Open" })
+        #expect(r.performAccessibilityAction(on: open.id))
+        settle(r)
+        let texts = r.render().items.filter { $0.opacity > 0 }.compactMap(\.text)
+        #expect(texts.contains("Home") && texts.contains("Film"), "\(texts)")
+    }
+
+    /// An outline is kept for the path it was made of, not for what that path becomes.
+    @Test
+    func aPathStrokedAgainAfterItGrewIsStrokedAnew() {
+        var line = Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: 10, y: 0)); $0.addLine(to: CGPoint(x: 10, y: 10)) }
+        let style = StrokeStyle(lineWidth: 2)
+        let first = line.strokedPath(style).boundingRect
+        #expect(line.strokedPath(style).boundingRect == first)
+        #expect(line.strokedPath(StrokeStyle(lineWidth: 6)).boundingRect.height > first.height)
+        line.addLine(to: CGPoint(x: 10, y: 50))
+        #expect(line.strokedPath(style).boundingRect.height > 40)
+        #expect(first.height < 20)
+    }
 }
 #endif

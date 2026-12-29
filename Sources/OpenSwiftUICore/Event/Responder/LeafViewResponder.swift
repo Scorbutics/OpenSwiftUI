@@ -217,6 +217,13 @@ package struct ContentResponderHelper<Data> where Data: ContentResponder {
         guard !contentPath.isEmpty else {
             return
         }
+        #if !canImport(Darwin)
+        // Of a long outline (a chart's line), its box: only the bounds are read of what one is asked for, and all its
+        // points are not taken through every space and copied for that.
+        if let bounds = HeadlessPathData.longBounds(contentPath) {
+            contentPath = Path(bounds)
+        }
+        #endif
         contentPath.convert(to: space, transform: transform)
         path.formTrivialUnion(contentPath)
     }

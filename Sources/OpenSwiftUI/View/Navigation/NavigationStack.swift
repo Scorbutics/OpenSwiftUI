@@ -1063,6 +1063,9 @@ struct NavigationBar: View {
     /// How wide the items at the bar's leading edge are.
     @State
     private var itemsWidth: CGFloat = 0
+    /// How wide what is in the bar's middle in the title's place is.
+    @State
+    private var principalWidth: CGFloat = 0
 
     /// Whether the items leave no room for a title between them: it is not shown (motu's recording of PostDemo, run
     /// 51474481705, whose leading item is as wide as the screen).
@@ -1115,6 +1118,7 @@ struct NavigationBar: View {
             }
             if !items.principal.isEmpty {
                 row(items.principal, at: nil)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { principalWidth = $0 }
                     .frame(maxWidth: .infinity)
                     .frame(height: barHeight)
             }
@@ -1125,7 +1129,11 @@ struct NavigationBar: View {
                             NavigationBackButton(back: back)
                             // Measured, not seen: the title in the middle of the bar, a large one's place there too
                             // (motu's run 52244870549: "Data Visualization" is "Back" over "Quick start").
-                            if let title {
+                            // An item in the title's place is what the button makes room for (motu's recording of
+                            // cronica, run 52423495380: an empty one, "Home" beside the chevron, whatever the title).
+                            if !items.principal.isEmpty {
+                                Color.clear.frame(width: principalWidth, height: 0)
+                            } else if let title {
                                 title.font(.headline).lineLimit(1).hidden()
                             }
                         }

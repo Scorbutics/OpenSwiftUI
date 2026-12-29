@@ -732,7 +732,7 @@ public struct Path: Equatable, LosslessStringConvertible, @unchecked Sendable {
         guard !isEmpty else { return Path() }
         #if !canImport(CoreGraphics)
         // OpenRenderBox converts a recorded stroke with CoreGraphics only.
-        return PathStroker(style: style).stroke(self)
+        return StrokedPaths.shared.path(self, style)
         #else
         let rbPath = retainRBPath()
         defer { rbPath.release() }
