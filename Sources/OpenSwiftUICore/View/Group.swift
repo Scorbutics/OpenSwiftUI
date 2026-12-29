@@ -91,7 +91,7 @@ public struct Group<Content> {
 
     @_disfavoredOverload
     @_alwaysEmitIntoClient
-    internal init(_content: Content) {
+    package init(_content: Content) {
         self.content = _content
     }
 }

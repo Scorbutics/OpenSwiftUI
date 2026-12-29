@@ -1010,6 +1010,80 @@ extension Optional: TabContent where Wrapped: TabContent {
     public var body: Optional<Wrapped> { return self }
 }
 
+// MARK: - Tabs from other content
+
+/// A type-erased tab content.
+@available(OpenSwiftUI_v6_0, *)
+public struct AnyTabContent<SelectionValue>: TabContent where SelectionValue: Hashable {
+    public typealias TabValue = SelectionValue
+
+    public let _identifiedView: AnyView
+
+    public init<T>(_ tabContent: T) where SelectionValue == T.TabValue, T: TabContent {
+        _identifiedView = AnyView(tabContent._identifiedView)
+    }
+
+    public var body: AnyTabContent<SelectionValue> { return self }
+}
+
+@available(*, unavailable)
+extension AnyTabContent: Sendable {}
+
+@available(OpenSwiftUI_v6_0, *)
+extension _ConditionalContent: TabContent where TrueContent: TabContent, FalseContent: TabContent, TrueContent.TabValue == FalseContent.TabValue {
+    public typealias TabValue = TrueContent.TabValue
+
+    public var _identifiedView: _ConditionalContent<TrueContent._IdentifiedView, FalseContent._IdentifiedView> {
+        switch storage {
+        case let .trueContent(content): .init(__storage: .trueContent(content._identifiedView))
+        case let .falseContent(content): .init(__storage: .falseContent(content._identifiedView))
+        }
+    }
+
+    public var body: _ConditionalContent<TrueContent, FalseContent> { return self }
+}
+
+/// A group of tabs is its tabs to the builder, not a tab content itself: `Group.Body` is `Never`, which is a tab content
+/// too, and the compiler does not choose between that and the group's own.
+@available(OpenSwiftUI_v6_0, *)
+extension Group where Content: TabContent {
+    public init<V>(@TabContentBuilder<V> content: () -> Content) where V == Content.TabValue {
+        self.init(_content: content())
+    }
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension ForEach: TabContent where Content: TabContent {
+    public typealias TabValue = Content.TabValue
+
+    nonisolated public init<V>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content
+    ) where V == Content.TabValue {
+        self.init(data, idGenerator: .keyPath(id), content: content)
+    }
+
+    public var _identifiedView: ForEach<Data, ID, Content._IdentifiedView> {
+        ForEach<Data, ID, Content._IdentifiedView>(self) { $0._identifiedView }
+    }
+
+    public var body: ForEach<Data, ID, Content> { return self }
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension ForEach where ID == Data.Element.ID, Content: TabContent, Data.Element: Identifiable {
+    public init<V>(_ data: Data, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TabValue {
+        self.init(data, idGenerator: .keyPath(\.id), content: content)
+    }
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension ForEach where Data == Range<Int>, ID == Int, Content: TabContent {
+    @_semantics("swiftui.requires_constant_range")
+    public init<V>(_ data: Range<Int>, @TabContentBuilder<V> content: @escaping (Int) -> Content) where V == Content.TabValue {
+        self.init(data, idGenerator: .offset, content: content)
+    }
+}
+
 // MARK: - TabContentBuilder
 
 /// A result builder that constructs tabs for a tab view.
@@ -1029,6 +1103,10 @@ public struct TabContentBuilder<TabValue> where TabValue: Hashable {
         content
     }
 
+    public static func buildExpression<C>(_ group: Group<C>) -> C where C: TabContent, C.TabValue == TabValue {
+        group.content
+    }
+
     public static func buildBlock(_ content: some TabContent<TabValue>) -> some TabContent<TabValue> {
         content
     }
@@ -1037,6 +1115,19 @@ public struct TabContentBuilder<TabValue> where TabValue: Hashable {
         content
     }
 
+    public static func buildEither<T, F>(first: T) -> _ConditionalContent<T, F>
+    where T: TabContent, F: TabContent, TabValue == T.TabValue, T.TabValue == F.TabValue {
+        .init(__storage: .trueContent(first))
+    }
+
+    public static func buildEither<T, F>(second: F) -> _ConditionalContent<T, F>
+    where T: TabContent, F: TabContent, TabValue == T.TabValue, T.TabValue == F.TabValue {
+        .init(__storage: .falseContent(second))
+    }
+
+    public static func buildLimitedAvailability<T>(_ content: T) -> AnyTabContent<T.TabValue> where T: TabContent {
+        AnyTabContent(content)
+    }
 }
 
 @available(*, unavailable)

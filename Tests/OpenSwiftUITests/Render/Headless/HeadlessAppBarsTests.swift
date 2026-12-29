@@ -250,6 +250,28 @@ struct HeadlessAppBarsTests {
     }
 
     @Test
+    func aTabViewsTabsComeFromLoopsBranchesAndGroups() throws {
+        let extra = true
+        let r = renderer(TabView(selection: .constant("One")) {
+            ForEach(["One", "Two"], id: \.self) { name in
+                Tab(name, systemImage: "circle", value: name) { Text("Page \(name)") }
+            }
+            if extra {
+                Tab("Three", systemImage: "circle", value: "Three") { Text("Page Three") }
+            } else {
+                Tab("Other", systemImage: "circle", value: "Other") { Text("Page Other") }
+            }
+            if #available(iOS 18, macOS 15, *) {
+                Group { Tab("Four", systemImage: "circle", value: "Four") { Text("Page Four") } }
+            }
+        })
+        let x = try ["One", "Two", "Three", "Four"].map { try frame($0, in: r).midX }
+        #expect(x == x.sorted() && Set(x).count == 4)
+        #expect(!r.accessibilityNodes().contains { $0.label == "Other" })
+        _ = try text("Page One", in: r)
+    }
+
+    @Test
     func anAlertsFieldIsOverItsButtonsAndTheCancellingOneComesFirst() throws {
         let r = renderer(Asking())
         for _ in 0 ..< 60 { _ = r.renderFrame(after: 1.0 / 60) }

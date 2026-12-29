@@ -24,7 +24,7 @@ struct HeadlessAccessibilityTests {
     func textAndButtonsAreFramedNodes() throws {
         let nodes = renderer(VStack(spacing: 0) {
             Text("Title")
-            Text("Hi").accessibilityLabel("Greeting")
+            (Text("Hi").accessibilityLabel("Greeting") as Text)
             Button("Go") {}
         }).accessibilityNodes()
         #expect(nodes.map(\.label) == ["Title", "Greeting", "Go"])
