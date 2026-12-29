@@ -128,6 +128,7 @@ struct HeadlessEditing: ViewModifier {
     @Environment(\.headlessEditsAtOnce) private var editsAtOnce
     @Environment(\.scrollReveal) private var reveal
     @Environment(\.headlessKeyboardItems) private var toolbars
+    @Environment(\.isInCoveredLevel) private var isCovered
     private var items: [ToolbarStorage.Item] { toolbars?.all ?? [] }
 
     func body(content: Content) -> some View {
@@ -169,6 +170,9 @@ struct HeadlessEditing: ViewModifier {
             .onChange(of: isEditing) { _, isEditing in
                 if isEditing { begin() } else { end() }
             }
+            // Its page pushed under another, neither (the oracle's keyboard goes as the page comes: ios-apps run
+            // 52427408436, Cronica's search and the film opened from it).
+            .onChange(of: isCovered) { _, isCovered in if isCovered { end() } }
             // Gone from the screen, it is not edited any more.
             .onDisappear { end() }
     }

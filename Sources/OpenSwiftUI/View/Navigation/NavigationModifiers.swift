@@ -279,6 +279,8 @@ extension EnvironmentValues {
     @Entry var navigationSearchAround: NavigationSearchField?
     /// Whether a view is in a stack's screen, whose bar is its own.
     @Entry var isInNavigationLevel = false
+    /// Whether another level of its stack is over the view's, or slides over it.
+    @Entry var isInCoveredLevel = false
 }
 
 /// What `searchable` asks of the navigation stack around it: a field, with its text and prompt, where

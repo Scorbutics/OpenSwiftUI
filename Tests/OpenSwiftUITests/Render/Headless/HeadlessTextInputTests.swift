@@ -291,6 +291,26 @@ struct HeadlessTextInputTests {
         #expect(abs(try y("apple", r) - row) < 0.5)
     }
 
+    /// The oracle's keyboard goes as a page comes over the field it is for (ios-apps run 52427408436, Cronica).
+    @Test
+    func aPageOverTheFieldPutsTheKeyboardAway() throws {
+        defer { _HeadlessTextInput.showsKeyboard = false; _HeadlessTextInput.reset() }
+        let r = phone(NavigationStack {
+            VStack {
+                TextField("Name", text: .constant(""))
+                NavigationLink("Go") { Text("There") }
+            }
+        })
+        try edit("Name", r)
+        settle(r)
+        #expect(_HeadlessTextInput.isEditing)
+        try edit("Go", r)
+        settle(r)
+        #expect(r.accessibilityNodes().contains { $0.label == "There" })
+        #expect(!_HeadlessTextInput.isEditing)
+        #expect(!r.accessibilityNodes().contains { $0.label == "space" })
+    }
+
     @Test
     func aRowOpensItsLinkUnlessTheLinkIsHidden() throws {
         let r = phone(NavigationStack {

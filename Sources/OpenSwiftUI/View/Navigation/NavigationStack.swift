@@ -666,6 +666,7 @@ private struct NavigationLevel<Content: View>: View {
         .opacity(isShown ? 1 : 0)
         .allowsHitTesting(isTop)
         .accessibilityHidden(!isTop)
+        .environment(\.isInCoveredLevel, !isTop)
     }
 
     /// The level, over a safe area it was given at its bottom: a tab bar's, besides the window's.
