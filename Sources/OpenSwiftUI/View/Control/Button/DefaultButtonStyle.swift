@@ -93,7 +93,9 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle {
         // One view, made where it is placed: a toolbar's item is in the bar's environment there only.
         _UnaryViewAdaptor(
             Button(role: configuration.role, action: configuration.trigger) {
-                configuration.label.modifier(NavigationBarButtonRoom())
+                // Around the stack a label is, not each of its views: a spacer beside a text stays one (motu's Touchdown,
+                // run 52525879179: "ADD TO CART" on one line).
+                HStack { configuration.label }.modifier(NavigationBarButtonRoom())
             }
             .buttonStyle(PlatformFallbackButtonStyle())
             .modifier(NavigationBarButtonMargin())
