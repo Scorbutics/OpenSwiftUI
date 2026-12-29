@@ -227,11 +227,12 @@ struct HeadlessNavigationPushTests {
         let id = try #require(r.accessibilityNodes().first { $0.label == "Open" && $0.actionable }?.id)
         #expect(r.performAccessibilityAction(on: id))
         for _ in 0 ..< 90 { _ = r.renderFrame(after: 0.016) }
-        let covered = try #require(x("Root"))
-        #expect(abs(covered - (rootRest - 0.3 * 390)) < 0.5)
+        // At rest the covered level is not drawn (the oracle's is out of the window, capture 50748798611).
+        #expect(x("Root") == nil)
+        let covered = rootRest - 0.3 * 390
         #expect(_HeadlessNavigation.back())
         var began = r.currentTime
-        while x("Root") == covered, r.currentTime < 3 {
+        while x("Root") == nil, r.currentTime < 3 {
             began = r.currentTime
             _ = r.renderFrame(after: 0.004)
         }
@@ -287,7 +288,7 @@ struct HeadlessNavigationPushTests {
         // At rest nothing dims.
         #expect(!r.renderFrame(after: 0).items.contains { $0.color.map { $0.red == 0 && $0.green == 0 && $0.blue == 0 && $0.alpha < 0.5 } ?? false })
         #expect(x("Details") == 0)
-        #expect(abs((try #require(x("Root"))) - (rootRest - 0.3 * 390)) < 0.5)
+        #expect(x("Root") == nil)
         #expect(start >= 389)
     }
 
@@ -527,7 +528,7 @@ struct HeadlessNavigationPushTests {
         edgeSwipe(r, to: 120)
         for _ in 0 ..< 90 { _ = r.renderFrame(after: 0.016) }
         #expect(x("Details") == 0)
-        #expect(abs((try #require(x("Root"))) - (rootRest - 0.3 * 390)) < 0.5)
+        #expect(x("Root") == nil)
         #expect(_HeadlessNavigation.back())
     }
 

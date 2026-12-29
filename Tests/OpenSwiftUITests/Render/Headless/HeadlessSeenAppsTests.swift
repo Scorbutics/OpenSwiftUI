@@ -172,6 +172,24 @@ struct HeadlessSeenAppsTests {
         #expect(labels(r).contains("Open") && !labels(r).contains("Pushed"), "\(labels(r))")
     }
 
+    /// At rest, the level under the top one is not drawn (iOS takes it out of the window), and it is again once uncovered.
+    @Test
+    func aCoveredLevelIsNotDrawn() {
+        let r = phone(Opened(title: "Short"), touches: true)
+        settle(r)
+        let texts = { r.render().items.filter { $0.opacity > 0 }.compactMap(\.text) }
+        #expect(texts().contains("Pushed") && !texts().contains("Open"), "\(texts())")
+        let finger = CGPoint(x: 15, y: 79), time = r.currentTime
+        r.touch(.began, id: 0, at: finger, time: time)
+        _ = r.renderFrame(after: 0.05)
+        r.touch(.ended, id: 0, at: finger, time: time + 0.05)
+        // While it moves, both are.
+        let moving = (0 ..< 3).map { _ in r.renderFrame(after: 0.03).items.filter { $0.opacity > 0 }.compactMap(\.text) }
+        #expect(moving.contains { $0.contains("Pushed") && $0.contains("Open") }, "\(moving)")
+        settle(r)
+        #expect(!texts().contains("Pushed") && texts().contains("Open"), "\(texts())")
+    }
+
     @Test
     func aRowsLongTextLeavesWhatIsBesideItItsWidth() throws {
         let long = "This is a really long and annoying advertisement I want to get rid off."

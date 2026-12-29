@@ -1492,6 +1492,7 @@ struct NavigationDimming: AnimatableModifier {
                     .accessibilityHidden(true)
             }
         }
+        .opacity(cover < 0.999 ? 1 : 0)
     }
 }
 
