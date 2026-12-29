@@ -416,6 +416,11 @@ private struct HeadlessSnapshotVisitor {
                 for index in items.indices[start...] {
                     items[index].multiply(by: color)
                 }
+            case .filter(.luminanceToAlpha):
+                // Black, as opaque as what was drawn is bright.
+                let start = items.count
+                append(list: list, transform: inner, opacity: opacity)
+                for index in items.indices[start...] { items[index].recolor { $0.luminanceAsAlpha } }
             case let .filter(filter) where _ColorMatrix(filter) != nil:
                 let start = items.count
                 append(list: list, transform: inner, opacity: opacity)
@@ -653,6 +658,13 @@ extension _HeadlessSnapshot.RGBA {
     }
 
     /// This colour multiplied by `color`, component by component in linear light.
+    /// Black at the opacity its luminance in linear light is.
+    var luminanceAsAlpha: Self {
+        let own = Color.Resolved(red: red, green: green, blue: blue, opacity: alpha)
+        let luminance = 0.2126 * own.linearRed + 0.7152 * own.linearGreen + 0.0722 * own.linearBlue
+        return Self(Color.Resolved(linearRed: 0, linearGreen: 0, linearBlue: 0, opacity: luminance * own.opacity))
+    }
+
     func multiplied(by color: Color.Resolved) -> Self {
         var own = Color.Resolved(red: red, green: green, blue: blue, opacity: alpha)
         own.linearRed *= color.linearRed
@@ -705,21 +717,24 @@ extension _HeadlessSnapshot.Item {
     }
 
     /// Multiplies every colour the item draws with by `color` (`colorMultiply(_:)`).
-    mutating func multiply(by color: Color.Resolved) {
-        self.color = self.color?.multiplied(by: color)
+    mutating func multiply(by color: Color.Resolved) { recolor { $0.multiplied(by: color) } }
+
+    /// Every colour the item draws with, as `change` makes it.
+    mutating func recolor(_ change: (_HeadlessSnapshot.RGBA) -> _HeadlessSnapshot.RGBA) {
+        self.color = self.color.map(change)
         if var gradient {
-            gradient.stops = gradient.stops.map { .init(location: $0.location, color: $0.color.multiplied(by: color)) }
+            gradient.stops = gradient.stops.map { .init(location: $0.location, color: change($0.color)) }
             self.gradient = gradient
         }
         if let glyphs {
             self.glyphs = glyphs.map { run in
                 var run = run
-                run.color = run.color?.multiplied(by: color)
+                run.color = run.color.map(change)
                 return run
             }
         }
         if var shadow {
-            shadow.color = shadow.color.multiplied(by: color)
+            shadow.color = change(shadow.color)
             self.shadow = shadow
         }
     }
