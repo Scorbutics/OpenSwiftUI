@@ -421,6 +421,8 @@ package struct NonDarwinTextLayout {
                 pendingSpace = advance(space)
             }
         }
+        // A text's own last spaces count too: SwiftUIWebSockets' "Connect " is 69 wide on iOS (motu's run 52525879179).
+        if lineHasContent { line.trailingSpace = max(0, min(pendingSpace, maxWidth - line.width)) }
         lines.append(line)
         return lines
     }

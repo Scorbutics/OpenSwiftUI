@@ -55,6 +55,22 @@ struct HeadlessUnseenAppsTests {
         return CGRect(x: f[0], y: f[1], width: f[2], height: f[3])
     }
 
+    /// SwiftUIWebSockets: "Connect " is a space wider than "Connect" (69 points beside 64⅔).
+    @Test
+    func textsLastSpaceCounts() throws {
+        let r = renderer(VStack { Text("Connect "); Text("Connect") })
+        let (wide, bare) = (try frame("Connect ", in: r).width, try frame("Connect", in: r).width)
+        #expect(wide > bare + 3 && wide < bare + 6)
+    }
+
+    /// As documented: what is dark becomes clear, and what is bright opaque.
+    @Test
+    func luminanceBecomesOpacity() throws {
+        let r = renderer(HStack(spacing: 0) { Color.white; Color.black }.luminanceToAlpha().frame(width: 100, height: 50))
+        let fills = r.render().items.compactMap { $0.color }
+        #expect(fills.map { (Double($0.alpha) * 100).rounded() } == [100, 0])
+    }
+
     /// Touchdown: a header before its section's two rows and a footer after them, each as tall as both.
     @Test
     func sectionInHorizontalGridHasLinesOfItsOwn() throws {
