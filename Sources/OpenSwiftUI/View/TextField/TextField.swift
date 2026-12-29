@@ -45,6 +45,15 @@ public struct TextField<Label>: View where Label: View {
     /// TextField(_:text:axis:) with Axis.vertical, 21⅓).
     static var verticalLineHeight: CGFloat { 21 + 1.0 / 3 }
 
+    @Environment(\.lowerLineLimit) private var linesKept
+
+    /// How tall it is before it grows: its line, and those its line limit keeps for it (motu's ReActAgent, run
+    /// 52525879179: 64⅓ of `lineLimit(3...6)`).
+    private var least: CGFloat {
+        guard axis == .vertical else { return Self.lineHeight }
+        return Self.verticalLineHeight + CGFloat(max(1, linesKept ?? 1) - 1) * (21 + 1.0 / 2)
+    }
+
     #if !canImport(Darwin)
     @State private var isEditingItself = false
     /// Whether it is edited, when its owner has a say (a UIKit field's first responder).
@@ -140,8 +149,9 @@ public struct TextField<Label>: View where Label: View {
             #endif
         }
         // A field that grows vertically wraps its text; the other keeps it on one line.
-        .lineLimit(axis == .vertical ? nil : 1)
-        .frame(maxWidth: .infinity, minHeight: axis == .vertical ? Self.verticalLineHeight : Self.lineHeight, alignment: alignment)
+        .transformEnvironment(\.lineLimit) { if axis == .horizontal { $0 = 1 } }
+        .transformEnvironment(\.lowerLineLimit) { $0 = nil }
+        .frame(maxWidth: .infinity, minHeight: least, alignment: (linesKept ?? 1) > 1 && axis == .vertical ? Alignment(horizontal: alignment.horizontal, vertical: .top) : alignment)
         #if !canImport(Darwin)
         .padding(insets)
         #endif
@@ -476,7 +486,7 @@ private struct RoundedBorderField: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
         inset
-            .frame(minHeight: 34)
+            .frame(minHeight: field.axis == .vertical ? 30 : 34)
             // The page's own ground, black in a dark sheet too (motu's Night, run 52224904988).
             .background { shape.fill(.background).environment(\.backgroundInfo.layer, 0) }
             .overlay(shape.strokeBorder(Color.primary.opacity(0.2), lineWidth: pixel).allowsHitTesting(false))
@@ -487,9 +497,12 @@ private struct RoundedBorderField: View {
         field.padding(.horizontal, 7)
         #else
         var field = field
-        let vertical = (34 - (field.axis == .vertical ? TextField<Label>.verticalLineHeight : TextField<Label>.lineHeight)) / 2
-        field.insets = EdgeInsets(top: vertical, leading: 7, bottom: vertical, trailing: 7)
-        return field
+        // One that grows is the text alone, 6 in and 4 under the line (motu's SignatureStudio, run 52545438402: 358 by 22
+        // in 370 by 30).
+        let vertical = field.axis == .vertical ? 0 : (34 - TextField<Label>.lineHeight) / 2
+        let side: CGFloat = field.axis == .vertical ? 0 : 7
+        field.insets = EdgeInsets(top: vertical, leading: side, bottom: vertical, trailing: side)
+        return field.padding(field.axis == .vertical ? EdgeInsets(top: 4 + 1.0 / 3, leading: 6, bottom: 4 + 1.0 / 3, trailing: 6) : EdgeInsets())
         #endif
     }
 
