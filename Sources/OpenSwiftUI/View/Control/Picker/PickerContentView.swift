@@ -17,13 +17,26 @@ struct PickerContentView<SelectionValue>: View where SelectionValue: Hashable {
     var selection: [Binding<SelectionValue>]
     var items: SubviewsCollection
 
+    #if !canImport(Darwin)
+    /// Where none is chosen, a menu marks the first (motu's PathMapper, run 52525879179).
+    private var marked: Subview.ID? {
+        items.contains { isItemSelected($0).contains(where: { $0.wrappedValue }) } ? nil : items.first { !$0.base.traits.isAuxiliaryContent }?.id
+    }
+    #endif
+
     var body: some View {
+        #if !canImport(Darwin)
+        let marked = marked
+        #endif
         ForEach(items) { item in
             PickerItemView(
                 isSelected: isItemSelected(item),
                 isAuxiliary: item.base.traits.isAuxiliaryContent,
                 content: item
             )
+            #if !canImport(Darwin)
+            .environment(\.menuMarksAnyway, item.id == marked)
+            #endif
             .disabled(!item[IsSelectionEnabledTraitKey.self])
             .keyboardShortcut(item[KeyboardShortcutPickerOptionTraitKey.self])
             .transformEnvironment(\.symbolVariants) { variants in

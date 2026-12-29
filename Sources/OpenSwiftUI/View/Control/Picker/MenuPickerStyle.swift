@@ -281,7 +281,8 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
                 .modifier(OpensOptions(isPresented: $isPresented, options: options))
             }
         } else {
-            button.modifier(OpensOptions(isPresented: $isPresented, options: options))
+            // Its menu ends 16 past it (motu's PathMapper, run 52525879179: a control to 366, its menu to 382).
+            button.modifier(OpensOptions(isPresented: $isPresented, options: options, aside: 16))
         }
     }
 
@@ -322,6 +323,9 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
                 .imageScale(.small)
                 .accessibilityHidden(true)
         }
+        // With none chosen, the arrows alone (motu's PathMapper, run 52525879179: a button of 40⅓ by 28⅔).
+        .padding(.leading, selected == nil ? 1 : 0)
+        .frame(height: selected == nil ? 14 + 2.0 / 3 : nil)
     }
 
     /// The phone's menu button at rest, as the oracle measures it: the selected option in the
@@ -375,6 +379,7 @@ private struct OpensOptions<Options: View>: ViewModifier {
     @Binding
     var isPresented: Bool
     var options: Options
+    var aside: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
@@ -384,7 +389,7 @@ private struct OpensOptions<Options: View>: ViewModifier {
             .contentShape(Rectangle())
             .onTapGesture { isPresented = true }
             .accessibilityAction { isPresented = true }
-            .opensMenu(isPresented: $isPresented) { options }
+            .opensMenu(isPresented: $isPresented, aside: aside) { options }
     }
 }
 #endif

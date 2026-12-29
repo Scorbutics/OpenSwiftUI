@@ -90,14 +90,16 @@ extension EnvironmentValues {
 extension View {
     /// Presents a menu of `content` beside this view. A menu's own label (`isAroundLabel`) has room around it, and in
     /// the window's lower half the menu is over it, its rows the other way.
-    func opensMenu<Content: View>(isPresented: Binding<Bool>, isAroundLabel: Bool = false, @ViewBuilder content: @escaping () -> Content) -> some View {
-        modifier(OpensMenu(isPresented: isPresented, isAroundLabel: isAroundLabel, menu: content))
+    func opensMenu<Content: View>(isPresented: Binding<Bool>, isAroundLabel: Bool = false, aside: CGFloat = 0, @ViewBuilder content: @escaping () -> Content) -> some View {
+        modifier(OpensMenu(isPresented: isPresented, isAroundLabel: isAroundLabel, aside: aside, menu: content))
     }
 }
 
 private struct OpensMenu<Menu: View>: ViewModifier {
     @Binding var isPresented: Bool
     var isAroundLabel: Bool
+    /// How far past the control's sides it may be.
+    var aside: CGFloat
     var menu: () -> Menu
 
     @Environment(\.barItemPlace) private var place
@@ -115,6 +117,8 @@ private struct OpensMenu<Menu: View>: ViewModifier {
             } else if !isInBar, isAroundLabel {
                 // motu's Places, run 52224904988: at sixteen places in the window.
                 anchor = anchor.insetBy(dx: -16, dy: -12)
+            } else {
+                anchor = anchor.insetBy(dx: -aside, dy: 0)
             }
             return AnyView(MenuLayer(content: menu(), anchor: anchor, mayTurn: isAroundLabel, dismiss: context.dismiss))
         }
@@ -124,6 +128,18 @@ private struct OpensMenu<Menu: View>: ViewModifier {
 }
 
 // MARK: - OpenMenuKey
+
+private struct MenuMarksAnywayKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+
+extension EnvironmentValues {
+    /// Whether a menu's row has a mark though it is not chosen.
+    var menuMarksAnyway: Bool {
+        get { self[MenuMarksAnywayKey.self] }
+        set { self[MenuMarksAnywayKey.self] = newValue }
+    }
+}
 
 private struct OpenMenuKey: EnvironmentKey {
     static var defaultValue: DismissAction? { nil }
@@ -377,15 +393,18 @@ private struct MenuPlacement: Layout {
         let wanted = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         let under = bounds.maxY - clearance - (anchor.maxY + MenuMetrics.controlGap)
         let over = anchor.minY - MenuMetrics.controlGap - (bounds.minY + clearance)
-        let isUnder = !isOver && (wanted <= under || under >= over)
-        let height = min(wanted, max(isUnder ? under : over, MenuMetrics.rowHeight))
+        // Where it fits neither under nor over, it is over the control too, as long as the window but for the control's
+        // height (motu's PathMapper, run 52525879179: 25 rows from the safe area's top, 749⅓ of 778, a control of 28⅔).
+        let covers = wanted > under && wanted > over
+        let isUnder = !covers && !isOver && (wanted <= under || under >= over)
+        let height = min(wanted, max(covers ? bounds.height - anchor.height : isUnder ? under : over, MenuMetrics.rowHeight))
         // Around a control in the window's middle; from the near edge of any other.
         let side = anchor.midX - bounds.midX
         let x = abs(side) < 1 ? anchor.midX - width / 2 : side < 0 ? anchor.minX : anchor.maxX - width
         subviews[1].place(
             at: CGPoint(
                 x: min(max(x, bounds.minX + clearance), max(bounds.maxX - clearance - width, bounds.minX + clearance)),
-                y: isUnder ? anchor.maxY + MenuMetrics.controlGap : anchor.minY - MenuMetrics.controlGap - height
+                y: isUnder ? anchor.maxY + MenuMetrics.controlGap : max(anchor.minY - MenuMetrics.controlGap - height, covers ? bounds.minY : -.infinity)
             ),
             proposal: ProposedViewSize(width: width, height: height)
         )
@@ -530,13 +549,14 @@ private struct MenuRow<Label: View, Mark: View>: View {
         HStack(spacing: MenuMetrics.gap) {
             label
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let mark {
-                mark
-                    .accessibilityHidden(true)
-            }
         }
         .padding(.leading, arrowRoom)
         .overlay(alignment: .leading) {
+            // Before the titles, which all leave it room (motu's PathMapper, run 52525879179: from 11 to 26⅓ of the menu).
+            if let mark {
+                mark.font(.system(size: 15, weight: .semibold)).frame(width: 15 + 1.0 / 3).offset(x: -5).accessibilityHidden(true)
+                    .preference(key: MenuArrowKey.self, value: true)
+            }
             // Ending 8 before the title (motu's Presses, run 52182320451: from 13⅔ to 24 of the menu, the title at 32).
             if let arrow {
                 arrow.font(.system(size: 13, weight: .semibold)).frame(width: 12).offset(x: -3).accessibilityHidden(true)
@@ -584,11 +604,13 @@ private struct MenuRowButton<Label: View>: View {
 
 /// A toggle in a menu, and a picker's option: its row, marked while it is on.
 struct MenuToggleStyle: ToggleStyle {
+    @Environment(\.menuMarksAnyway) private var marksAnyway
+
     func makeBody(configuration: Configuration) -> some View {
         MenuRowButton(role: nil, trigger: { configuration.isOn.toggle() }) {
             MenuRow(
                 label: configuration.label,
-                mark: configuration.isOn ? Image(systemName: "checkmark") : nil
+                mark: configuration.isOn || marksAnyway ? Image(systemName: "checkmark") : nil
             )
         }
         .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
