@@ -361,5 +361,30 @@ struct HeadlessUnseenAppsTests {
             }
         }
     }
+
+    /// InshortsCloneApp: a stack in a page has its bar under the whole safe area, 5⅔ lower than one that fills the window.
+    @Test
+    func aStacksBarInAPageIsUnderTheSafeArea() throws {
+        let stack = NavigationStack { Text("Story").navigationTitle("Top Stories").navigationBarTitleDisplayMode(.inline) }
+        let alone = try frame("Top Stories", in: renderer(stack)).midY
+        let paged = try frame("Top Stories", in: renderer(TabView { stack }.tabViewStyle(.page(indexDisplayMode: .never)))).midY
+        #expect(abs(paged - alone - (62 - 56 - 1.0 / 3)) < 0.1, "\(alone) \(paged)")
+    }
+
+    /// CaffeinePal: what a sideways scroll view leaves past its safe area shows there, and answers.
+    @Test
+    func theNextCardShowsInTheSidesSafeArea() throws {
+        var pressed: [Int] = []
+        let cards = ScrollView(.horizontal) {
+            HStack(spacing: 10) { ForEach(0 ..< 3) { i in Button { pressed.append(i) } label: { Color.red.frame(width: 370, height: 200) } } }
+        }
+        let r = renderer(cards.safeAreaPadding(.horizontal, 16))
+        for x in [399.0, 200] {
+            r.touch(.began, id: 1, at: CGPoint(x: x, y: 450), time: r.currentTime); _ = r.renderFrame(after: 0.05)
+            r.touch(.ended, id: 1, at: CGPoint(x: x, y: 450), time: r.currentTime)
+            for _ in 0 ..< 10 { _ = r.renderFrame(after: 0.05) }
+        }
+        #expect(pressed == [1, 0])
+    }
 }
 #endif

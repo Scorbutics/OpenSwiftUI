@@ -186,9 +186,15 @@ private struct ScrollingContent<Content: View>: View {
 
     private var isVertical: Bool { axes.contains(.vertical) }
 
-    /// How far past the viewport the content shows: under the bars it touches.
+    /// How far past the viewport the content shows: under the bars it touches, and sideways as far as the safe area
+    /// goes (the coffees of CaffeinePal, `safeAreaPadding(.horizontal, 16)`, motu's ios-apps run 52742219291: the next
+    /// one's first 6 points show at the screen's edge).
     private var outsets: EdgeInsets {
-        isVertical ? EdgeInsets(top: viewport.insets.top, leading: 0, bottom: viewport.insets.bottom, trailing: 0) : EdgeInsets()
+        let isHorizontal = axes.contains(.horizontal)
+        return EdgeInsets(
+            top: isVertical ? viewport.insets.top : 0, leading: isHorizontal ? viewport.insets.leading : 0,
+            bottom: isVertical ? viewport.insets.bottom : 0, trailing: isHorizontal ? viewport.insets.trailing : 0
+        )
     }
 
     var body: some View {
@@ -444,7 +450,8 @@ private struct ScrollingContent<Content: View>: View {
         let frame = reveal.viewport, insets = outsets
         guard !frame.isEmpty else { return }
         requests.viewport = CGRect(
-            x: frame.minX, y: frame.minY - insets.top, width: frame.width, height: frame.height + insets.top + insets.bottom
+            x: frame.minX - insets.leading, y: frame.minY - insets.top,
+            width: frame.width + insets.leading + insets.trailing, height: frame.height + insets.top + insets.bottom
         )
     }
 

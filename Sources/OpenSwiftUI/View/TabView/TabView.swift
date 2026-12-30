@@ -243,8 +243,10 @@ private struct TabViewLayout: View {
             }
             ForEach(visited.union(shown).filter(subviews.indices.contains).sorted(), id: \.self) { index in
                 let isMore = more.contains(index)
+                // A stack in a page has its bar under the whole safe area, not where the status bar ends (InshortsCloneApp,
+                // motu's ios-apps run 52742219291: its title 5⅓ points lower than a stack's elsewhere).
                 tab(index, top: isMore ? window.statusBarHeight + MoreTabs.barHeight : top, barHeight: barHeight, below: window.size.height - frame.maxY)
-                    .environment(\._headlessWindow, isMore ? window.lowered(by: MoreTabs.barHeight) : self.window)
+                    .environment(\._headlessWindow, isMore ? window.lowered(by: MoreTabs.barHeight) : isPaged ? self.window?.lowered(by: window.safeArea.top - window.statusBarHeight) : self.window)
                 if isMore, index == selected, !isMoreOpen {
                     NavigationBackButton(back: NavigationBack(title: Text("More")) { isMoreOpen = true })
                         .padding(.top, window.statusBarHeight)

@@ -74,7 +74,7 @@ struct AssetImageSet {
                 name += isPicture ? ".png" : ".svg"
                 if isPicture { scale = 3 }
             }
-            guard ["png", "jpg", "jpeg", "svg"].contains((name as NSString).pathExtension.lowercased())
+            guard ["png", "jpg", "jpeg", "svg", "webp", "gif", "bmp"].contains((name as NSString).pathExtension.lowercased())
             else { return nil }
             let luminosity = (image["appearances"] as? [[String: Any]] ?? [])
                 .first { $0["appearance"] as? String == "luminosity" }?["value"] as? String
@@ -188,7 +188,7 @@ enum AssetCatalogImages {
 
     private static let sizes = AtomicBox<[URL: CGSize]>(wrappedValue: [:])
 
-    /// A PNG's or a JPEG's width and height in pixels, read once for each file (as its set is).
+    /// A picture's width and height in pixels, read once for each file (as its set is).
     static func pixelSize(of file: URL) -> CGSize? {
         if let known = sizes.wrappedValue[file] { return known }
         let size = headerSize(of: file)
@@ -207,6 +207,22 @@ enum AssetCatalogImages {
             return CGSize(width: be(16, 4), height: be(20, 4))
         }
         if file.pathExtension.lowercased() == "svg" { return svgSize(of: String(decoding: head, as: UTF8.self)) }
+        func le(_ i: Int, _ n: Int) -> Int { (0 ..< n).reduce(0) { $0 | Int(b[i + $1]) << (8 * $1) } }
+        // GIF: the screen's size.
+        if b.count >= 10, b[0 ..< 4].elementsEqual(Array("GIF8".utf8)) { return CGSize(width: le(6, 2), height: le(8, 2)) }
+        // WebP (iOS reads it since 14): its first chunk's, a lossy frame's, a lossless one's or the canvas's.
+        if b.count >= 30, b[0 ..< 4].elementsEqual(Array("RIFF".utf8)), b[8 ..< 12].elementsEqual(Array("WEBP".utf8)) {
+            switch String(decoding: b[12 ..< 16], as: UTF8.self) {
+            case "VP8 ": return CGSize(width: le(26, 2) & 0x3FFF, height: le(28, 2) & 0x3FFF)
+            case "VP8L": return CGSize(width: (le(21, 4) & 0x3FFF) + 1, height: (le(21, 4) >> 14 & 0x3FFF) + 1)
+            case "VP8X": return CGSize(width: le(24, 3) + 1, height: le(27, 3) + 1)
+            default: return nil
+            }
+        }
+        // BMP: its height is below zero when its first row is the top one.
+        if b.count >= 26, b[0 ..< 2].elementsEqual(Array("BM".utf8)) {
+            return CGSize(width: le(18, 4), height: abs(Int(Int32(truncatingIfNeeded: le(22, 4)))))
+        }
         // JPEG: the segments up to a start of frame (SOF0…SOF15 but DHT, JPG and DAC).
         guard b.count >= 4, b[0] == 0xFF, b[1] == 0xD8 else { return nil }
         var i = 2, isTurned = false
