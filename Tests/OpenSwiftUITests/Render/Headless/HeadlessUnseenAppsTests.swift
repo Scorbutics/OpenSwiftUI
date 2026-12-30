@@ -386,5 +386,22 @@ struct HeadlessUnseenAppsTests {
         }
         #expect(pressed == [1, 0])
     }
+
+    /// motu's Paged: pages told to ignore the safe area in a navigation stack are in the middle of what is left without.
+    @Test
+    func pagesThatIgnoreTheSafeAreaInAStackAreInItsMiddle() throws {
+        let rows = ScrollView { VStack(spacing: 0) { ForEach(0 ..< 40) { Text("Row \($0)").frame(height: 30) } } }
+        let pages = TabView { rows; Text("two") }.tabViewStyle(.page(indexDisplayMode: .never))
+        func first(_ view: some View) throws -> CGFloat { try frame("Row 0", in: renderer(view)).minY }
+        let inline = try first(NavigationStack { pages.ignoresSafeArea().navigationTitle("T").navigationBarTitleDisplayMode(.inline) })
+        let clear = try first(NavigationStack { pages.navigationTitle("T").navigationBarTitleDisplayMode(.inline) })
+        let end = try first(NavigationStack { pages.ignoresSafeArea(edges: .bottom).navigationTitle("T").navigationBarTitleDisplayMode(.inline) })
+        let large = try first(NavigationStack { pages.ignoresSafeArea().navigationTitle("T") })
+        let alone = try first(pages.ignoresSafeArea())
+        let tabs = try first(NavigationStack { TabView { rows.tabItem { Text("One") } }.ignoresSafeArea().navigationTitle("T").navigationBarTitleDisplayMode(.inline) })
+        for (found, asked) in [(tabs, 105.2), (inline, 37.8), (clear, 105.2), (end, 88.2), (large, 63.8), (alone, 66.8)] {
+            #expect(abs(found - asked) < 0.6, "\(found) \(asked)")
+        }
+    }
 }
 #endif

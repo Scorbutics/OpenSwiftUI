@@ -341,5 +341,41 @@ struct HeadlessScrollTests {
         #expect(frame[3] < 40, "\(frame)")
         #expect(frame[2] < 100, "\(frame)")
     }
+
+    private struct Shelf: View {
+        var name: String
+        var body: some View {
+            ScrollView(.horizontal) { HStack { ForEach(0 ..< 9) { Text("\(name)\($0)").frame(width: 90, height: 60) } } }.frame(height: 60)
+        }
+    }
+
+    /// Snappable (motu's ios-apps run 52749864338): a carousel in a page or a list is moved by a finger that goes
+    /// sideways, the page by one that goes up.
+    @Test(arguments: [false, true])
+    func aCarouselInAPageIsMovedSideways(inList: Bool) throws {
+        let rows = ForEach(0 ..< 30) { Text("Row \($0)").frame(height: 40) }
+        let page = inList ? AnyView(List { Shelf(name: "a"); rows }.listStyle(.plain)) : AnyView(ScrollView { Shelf(name: "a"); rows })
+        let r = _HeadlessRenderer(rootView: page, width: 300, height: 500, scale: 1, touches: true)
+        _ = r.render()
+        func place(_ text: String) -> [CGFloat]? { r.render().items.first { $0.text == text }?.frame }
+        func drag(by dx: CGFloat, _ dy: CGFloat) {
+            for i in 0 ... 10 {
+                _ = r.renderFrame(after: 0.05)
+                let k = CGFloat(i) / 10
+                r.touch(i == 0 ? .began : .moved, id: 1, at: CGPoint(x: 200 + dx * k, y: 40 + dy * k), time: r.currentTime)
+            }
+            _ = r.renderFrame(after: 0.3)
+            r.touch(.ended, id: 1, at: CGPoint(x: 200 + dx, y: 40 + dy), time: r.currentTime)
+            for _ in 0 ..< 60 { _ = r.renderFrame(after: 0.05) }
+        }
+        let card = try #require(place("a2")), row = try #require(place("Row 3"))
+        drag(by: -100, 0)
+        let moved = try #require(place("a2"))
+        #expect(moved[0] < card[0] - 80 && moved[1] == card[1], "\(card) \(moved)")
+        #expect(place("Row 3") == row)
+        drag(by: 0, -30)
+        #expect(try #require(place("Row 3"))[1] < row[1] - 15)
+        #expect(place("a2")?[0] == moved[0])
+    }
 }
 #endif

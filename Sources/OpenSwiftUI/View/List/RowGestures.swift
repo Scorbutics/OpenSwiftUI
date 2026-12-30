@@ -51,6 +51,13 @@ final class RowGestures {
         if !rows.contains(where: { $0.row === row }) { rows.append(Weak(row: row)) }
     }
 
+    /// Whether a finger that goes sideways from `point` moves a row, or closes the open one.
+    func takes(_ translation: CGSize, at point: CGPoint) -> Bool {
+        if lifted != nil || open != nil { return true }
+        guard let row = rows.lazy.compactMap(\.row).first(where: { $0.frame.contains(point) }) else { return false }
+        return row.takes(translation.width) || row.hasHandle && row.move?.onMove != nil && row.frame.maxX - point.x < Row.handleWidth
+    }
+
     /// A finger that came down at `point` has gone by `translation`: true when a row takes it.
     func begin(at point: CGPoint, by translation: CGSize) -> Bool {
         if let lifted {

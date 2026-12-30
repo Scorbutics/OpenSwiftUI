@@ -286,7 +286,7 @@ private struct ScrollingContent<Content: View>: View {
             // Under a navigation bar, in the window: the viewport's top moves as a large title collapses, and
             // a finger measured from it would seem to move with it.
             DragGesture(minimumDistance: 5, coordinateSpace: isVertical && navigationBar != nil ? .global : .local)
-                .scrollsContent()
+                .scrollsContent(if: { value in MainActor.assumeIsolated { isAlong(value) } })
                 .onChanged { value in
                     if isRowHeld {
                         reveal.rows.moved(by: value.translation)
@@ -348,6 +348,15 @@ private struct ScrollingContent<Content: View>: View {
                     }
                 }
         )
+    }
+
+    /// Whether a finger goes where this scrolls: a carousel in a page is moved sideways, and the page up and down. A row
+    /// of a list may slide aside.
+    private func isAlong(_ value: DragGesture.Value) -> Bool {
+        let across = abs(value.translation.width), down = abs(value.translation.height)
+        if axes == .horizontal { return across >= down }
+        guard axes == .vertical, across > down else { return true }
+        return listReveal != nil && reveal.rows.takes(value.translation, at: inWindow(value.startLocation))
     }
 
     /// How far the content follows a finger that has gone `distance` (ScrollDragHold).

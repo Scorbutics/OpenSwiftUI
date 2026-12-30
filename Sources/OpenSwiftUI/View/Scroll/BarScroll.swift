@@ -24,6 +24,10 @@ private struct IsUnderLargeTitleKey: EnvironmentKey {
     static var defaultValue: Bool { false }
 }
 
+private struct NavigationSpanKey: EnvironmentKey {
+    static var defaultValue: ClosedRange<CGFloat>? { nil }
+}
+
 private struct IsInNavigationPageKey: EnvironmentKey {
     static var defaultValue: Bool { false }
 }
@@ -55,6 +59,12 @@ extension EnvironmentValues {
     var isUnderLargeTitle: Bool {
         get { self[IsUnderLargeTitleKey.self] }
         set { self[IsUnderLargeTitleKey.self] = newValue }
+    }
+
+    /// From where to where in the window a navigation stack's page keeps clear of its bars.
+    var navigationSpan: ClosedRange<CGFloat>? {
+        get { self[NavigationSpanKey.self] }
+        set { self[NavigationSpanKey.self] = newValue }
     }
 
     /// Whether this view is in a navigation stack's page.

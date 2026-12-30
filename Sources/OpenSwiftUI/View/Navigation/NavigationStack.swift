@@ -871,6 +871,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                 .environment(\.navigationBarCollapse, collapse)
                 .environment(\.isUnderLargeTitle, hasBar && (isLarge || isSearching))
                 .environment(\.isInNavigationPage, true)
+                .environment(\.navigationSpan, frame.minY + top ... max(frame.minY + top, frame.maxY - bottom))
                 .environment(\.isSearching, isSearching)
                 .environment(\.dismissSearch, DismissSearchAction(search: dismissal))
                 .onAppear { dismissal.dismiss = { search(false) } }

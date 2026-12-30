@@ -223,5 +223,44 @@ struct HeadlessSymbolTests {
         #expect(whole["two"]?.label == "One")
         #expect(throws: (any Error).self) { try HeadlessSymbols.Table(json: Data("{}".utf8)) }
     }
+
+    /// A filled circle and a symbol 17 in a box of 20, for what is drawn in place of another.
+    private static let circles = try! HeadlessSymbols.Table(json: Data("""
+    {"symbols": {
+      "circle.fill": {"viewBox": [0, 0, 17, 17], "path": "M0 0 Q17 0 17 17 Z", "sizes": [[17, 0, "medium", 19.667, 19, 15.667, 11.74, 1.333, 1, 17, 17], [17, 0, "large", 25.667, 25.667, 19, 11.74, 2, 2, 21.667, 21.667]]},
+      "star": {"viewBox": [0, 0, 17, 17], "path": "M0 0 L17 17 Z", "sizes": [[17, 0, "medium", 21, 20, 16, 11.74, 1, 1, 19, 18], [17, 0, "large", 26, 25, 19, 11.74, 2, 2, 22, 21]]}
+    }}
+    """.utf8))
+
+    /// Shortcuts-Example-iOS14 (motu's ios-apps run 52749864338): beside two texts, a list label's icon is in their
+    /// middle, and does not make the row taller.
+    @Test
+    func aListLabelsIconIsInTheMiddleOfAStack() throws {
+        _ = renderer(Text(""))
+        HeadlessSymbols.table = Self.circles
+        defer { HeadlessSymbols.table = Self.table }
+        let list = List { Label { VStack(alignment: .leading) { Text("Joe Bloggs"); Text("Artist").font(.caption) } } icon: { Image(systemName: "star") } }
+        let r = _HeadlessRenderer(rootView: AnyView(list), width: 402, height: 874, scale: 3)
+        let items = r.render().items
+        let star = try #require(items.first { $0.symbol == "star" }).frame
+        let texts = items.filter { $0.kind == .text }.map(\.frame)
+        let middle = try #require(texts.map { $0[1] }.min()) + #require(texts.map { $0[1] + $0[3] }.max())
+        #expect(abs(star[1] + star[3] / 2 - middle / 2) < 1.5, "\(star) \(texts)")
+    }
+
+    /// redactable-ios (the same run): a placeholder's text is a bar of 16 % of its colour, and its symbol a box.
+    @Test
+    func placeholdersAreBarsAndBoxes() throws {
+        _ = renderer(Text(""))
+        HeadlessSymbols.table = Self.circles
+        defer { HeadlessSymbols.table = Self.table }
+        let view = HStack { Image(systemName: "star"); Text("Placeholder") }.redacted(reason: .placeholder)
+        let items = _HeadlessRenderer(rootView: AnyView(view), width: 402, height: nil, scale: 3).render().items
+        let fills = items.filter { $0.kind == .fill }
+        #expect(fills.count == 2 && fills.allSatisfy { abs(($0.color?.alpha ?? 0) - 0.16) < 0.01 }, "\(fills.map(\.color))")
+        let box = try #require(fills.first { $0.symbol != nil })
+        #expect(abs(box.frame[2] - 17) < 0.01 && abs(box.frame[3] - 17) < 0.01)
+        #expect(box.path?.contains("Q") == false, "\(box.path ?? "none")")
+    }
 }
 #endif

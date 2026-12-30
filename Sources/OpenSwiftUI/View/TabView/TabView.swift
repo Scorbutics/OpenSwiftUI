@@ -197,6 +197,9 @@ private struct TabViewLayout: View {
     @Environment(\.tabViewIsPaged)
     private var isPaged
 
+    @Environment(\.navigationSpan)
+    private var navigationSpan
+
     /// Whether the list of the tabs the bar has no room for is shown, in place of the tab selected.
     @State
     private var isMoreOpen = false
@@ -230,8 +233,16 @@ private struct TabViewLayout: View {
         )
         // The content's safe area: the window's below the status bar, as far as the view reaches
         // into it (the oracle centres a tab's text in the frame below it), and the bar's.
-        let top = max(0, window.safeArea.top - frame.minY, safeArea.top)
-        let home = max(0, min(window.safeArea.bottom, frame.maxY - (window.size.height - window.safeArea.bottom)))
+        // Pages in a navigation stack have only the safe area they were given. Told to ignore it, they are as large as the
+        // room there is with it, and in the middle of what is left without: 33⅙ points down under an inline title, 59⅙
+        // under a large one, 17 up when only the end is ignored (motu's Paged, ios-apps run 52749864338, on both Macs).
+        let span = isPaged ? navigationSpan : nil
+        // (Tabs with a bar keep clear of the navigation bar over them all the same: the same recording.)
+        let top = span != nil ? safeArea.top
+            : max(0, window.safeArea.top - frame.minY, safeArea.top, (navigationSpan?.lowerBound ?? 0) - frame.minY)
+        let home = span != nil ? safeArea.bottom
+            : max(0, min(window.safeArea.bottom, frame.maxY - (window.size.height - window.safeArea.bottom)))
+        let shift = span.map { max(0, $0.lowerBound - frame.minY - safeArea.top) - max(0, frame.maxY - $0.upperBound - safeArea.bottom) } ?? 0
         let barHeight = isPaged || isBarHidden ? home : TabBar.height + home
         let more = more
         ZStack(alignment: .bottom) {
@@ -247,6 +258,8 @@ private struct TabViewLayout: View {
                 // motu's ios-apps run 52742219291: its title 5⅓ points lower than a stack's elsewhere).
                 tab(index, top: isMore ? window.statusBarHeight + MoreTabs.barHeight : top, barHeight: barHeight, below: window.size.height - frame.maxY)
                     .environment(\._headlessWindow, isMore ? window.lowered(by: MoreTabs.barHeight) : isPaged ? self.window?.lowered(by: window.safeArea.top - window.statusBarHeight) : self.window)
+                    .environment(\.navigationSpan, isPaged ? nil : navigationSpan)
+                    .offset(y: shift / 2)
                 if isMore, index == selected, !isMoreOpen {
                     NavigationBackButton(back: NavigationBack(title: Text("More")) { isMoreOpen = true })
                         .padding(.top, window.statusBarHeight)

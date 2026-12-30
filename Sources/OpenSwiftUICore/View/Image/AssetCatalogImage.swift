@@ -173,14 +173,16 @@ enum AssetCatalogImages {
         else { return nil }
         let scale = entry.scale ?? 1
         let contents = HeadlessBitmapContents(name: name, file: entry.file, size: pixels * (1 / scale))
+        var image = GraphicsImage(
+            contents: .vectorLayer(VectorImageLayer(contents)),
+            scale: scale,
+            unrotatedPixelSize: pixels,
+            orientation: .up,
+            isTemplate: environment.imageIsTemplate(renderingMode: set.renderingMode)
+        )
+        if environment.shouldRedactContent { image.redact(in: environment) }
         return Image.Resolved(
-            image: GraphicsImage(
-                contents: .vectorLayer(VectorImageLayer(contents)),
-                scale: scale,
-                unrotatedPixelSize: pixels,
-                orientation: .up,
-                isTemplate: environment.imageIsTemplate(renderingMode: set.renderingMode)
-            ),
+            image: image,
             decorative: decorative,
             label: label
         )

@@ -948,9 +948,8 @@ extension HeadlessSnapshotVisitor {
                 identity: entry.identity,
                 opacity: entry.opacity
             )
-            var color = run.color ?? .init(red: 0, green: 0, blue: 0, alpha: 1)
-            color.alpha *= RedactionGlyph.opacity
-            bar.color = color
+            // Its colour is the text's, already as faint as a placeholder's (Text.Style.nsAttributes).
+            bar.color = run.color ?? .init(red: 0, green: 0, blue: 0, alpha: RedactionGlyph.opacity)
             bar.outline = .path
             bar.path = path.headlessSVG(transform: transform)
             return bar

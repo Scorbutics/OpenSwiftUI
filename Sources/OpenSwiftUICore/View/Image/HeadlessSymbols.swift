@@ -372,6 +372,10 @@ package enum HeadlessSymbols {
         decorative: Bool,
         in context: ImageResolutionContext
     ) -> Image.Resolved? {
+        // A placeholder has the room of a filled circle, and is a box around it (redactable-ios, motu's ios-apps run
+        // 52749864338: 17 by 17 in the 19⅔ of the symbol).
+        let isRedacted = context.environment.shouldRedactSymbolImages
+        let symbol = isRedacted ? table["circle.fill"] ?? symbol : symbol
         let key = NamedImage.VectorKey(
             name: name,
             location: location,
@@ -385,13 +389,14 @@ package enum HeadlessSymbols {
         let box = CGSize(width: size.width, height: size.height)
         let drawn = size.drawn.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
             ?? CGRect(origin: .zero, size: box)
-        let contents = HeadlessSymbolContents(name: name, symbol: symbol, size: box, drawn: drawn)
-        switch context.effectiveSymbolRenderingMode?.storage {
+        let contents = HeadlessSymbolContents(name: name, symbol: symbol, size: box, drawn: drawn, path: isRedacted ? Path(drawn) : nil)
+        if isRedacted { contents.color = Color.foreground.resolve(in: context.environment).multiplyingOpacity(by: RedactionGlyph.opacity) }
+        switch isRedacted ? nil : context.effectiveSymbolRenderingMode?.storage {
         case .palette: contents.split(isPalette: true)
         case .hierarchical: contents.split(isPalette: false)
         default: break
         }
-        if let mode = context.symbolRenderingMode ?? context.environment.symbolRenderingMode, mode.storage == .multicolor {
+        if let mode = context.symbolRenderingMode ?? context.environment.symbolRenderingMode, mode.storage == .multicolor, !isRedacted {
             contents.color = symbol.color.flatMap(ownColor)?.resolve(in: context.environment)
             if symbol.color == nil { contents.whitenEnclosed() }
         }
@@ -459,7 +464,7 @@ package final class HeadlessSymbolContents: VectorImageContents {
         self.parts[1].contents.color = Color.white.resolve(in: EnvironmentValues())
     }
 
-    init(name: String, symbol: HeadlessSymbols.Symbol, size: CGSize, drawn: CGRect) {
+    init(name: String, symbol: HeadlessSymbols.Symbol, size: CGSize, drawn: CGRect, path: Path? = nil) {
         self.name = name
         self.box = size
         self.drawn = drawn
@@ -467,7 +472,7 @@ package final class HeadlessSymbolContents: VectorImageContents {
         let viewBox = symbol.viewBox.count == 4
             ? CGRect(x: symbol.viewBox[0], y: symbol.viewBox[1], width: symbol.viewBox[2], height: symbol.viewBox[3])
             : CGRect(origin: .zero, size: size)
-        self.path = Self.parse(symbol.path, from: viewBox, to: drawn)
+        self.path = path ?? Self.parse(symbol.path, from: viewBox, to: drawn)
         super.init()
     }
 

@@ -36,6 +36,7 @@ extension View {
         _UnaryViewAdaptor(self).transformEnvironment(\.self) { environment in
             environment.dismiss = dismiss
             environment.isPresented = true
+            environment.navigationSpan = nil
             environment.presentationMode = Binding(
                 get: { PresentationMode(isPresented: true) },
                 set: { mode in if !mode.isPresented { MainActor.assumeIsolated { dismiss() } } }

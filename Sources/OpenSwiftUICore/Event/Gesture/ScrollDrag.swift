@@ -9,14 +9,17 @@ import OpenAttributeGraphShims
 
 extension Gesture {
     /// The drag that scrolls a scroll view: a long press of its content does not wait for it to fail. The finger may scroll
-    /// after it, unless another gesture goes on from there: then it fails.
-    package func scrollsContent() -> some Gesture<Value> {
-        modifier(ScrollDrag()).category(.scroll, includeChildren: false)
+    /// after it, unless another gesture goes on from there: then it fails. So does one that begins as `isTaken` says it does
+    /// not scroll: across the scroll view, whose content or container may scroll that way.
+    package func scrollsContent(if isTaken: @escaping (Value) -> Bool = { _ in true }) -> some Gesture<Value> {
+        modifier(ScrollDrag(isTaken: isTaken)).category(.scroll, includeChildren: false)
     }
 }
 
 package struct ScrollDrag<Value>: GestureModifier {
     package typealias BodyValue = Value
+
+    var isTaken: (Value) -> Bool
 
     package static func _makeGesture(
         modifier: _GraphValue<Self>,
@@ -24,18 +27,23 @@ package struct ScrollDrag<Value>: GestureModifier {
         body: (_GestureInputs) -> _GestureOutputs<Value>
     ) -> _GestureOutputs<Value> {
         let outputs = body(inputs)
-        return outputs.withPhase(Attribute(Phase(phase: outputs.phase, resetSeed: inputs.resetSeed, lastResetSeed: .zero)))
+        return outputs.withPhase(Attribute(Phase(modifier: modifier.value, phase: outputs.phase, resetSeed: inputs.resetSeed, lastResetSeed: .zero)))
     }
 
     private struct Phase: ResettableGestureRule {
+        @Attribute var modifier: ScrollDrag
         @Attribute var phase: GesturePhase<Self.PhaseValue>
         @Attribute var resetSeed: UInt32
         var lastResetSeed: UInt32
+        var isRefused = false
 
         typealias PhaseValue = ScrollDrag.Value
         typealias Value = GesturePhase<PhaseValue>
 
-        mutating func resetPhase() { ScrollDragHold.isHeld = false }
+        mutating func resetPhase() {
+            ScrollDragHold.isHeld = false
+            isRefused = false
+        }
 
         mutating func updateValue() {
             // The first finger of a host resets nothing.
@@ -44,7 +52,8 @@ package struct ScrollDrag<Value>: GestureModifier {
             let next = phase
             // One that scrolls already goes on.
             let isScrolling = hasValue && value.isActive
-            value = ScrollDragHold.isHeld && !isScrolling ? .failed : next
+            if !isScrolling, case let .active(first) = next, !modifier.isTaken(first) { isRefused = true }
+            value = isRefused || ScrollDragHold.isHeld && !isScrolling ? .failed : next
         }
     }
 }

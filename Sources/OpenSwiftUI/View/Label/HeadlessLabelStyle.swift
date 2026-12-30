@@ -60,6 +60,12 @@ private struct ListRowLabel: View {
                 // Disabled, only the icon is dimmed (XiaoWaiStudio's settings, run 51857508525).
                 .transformEnvironment(\.foregroundStyle) { if !isEnabled { $0 = AnyShapeStyle(.primary) } }
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                // Beside a stack of texts the icon is in the middle of it, not of one of its lines (Shortcuts-Example-iOS14's
+                // people, motu's ios-apps run 52749864338: rows of 58⅔, not of 63⅔).
+                .alignmentGuide(._firstTextLineCenter) { d in
+                    let line = d[VerticalAlignment._firstTextLineCenter]
+                    return line > d[.firstTextBaseline] ? d[VerticalAlignment.center] : line
+                }
         }
     }
 }
