@@ -106,6 +106,30 @@ extension TabViewStyle where Self == PageTabViewStyle {
     }
 }
 
+// MARK: - AdaptableTabBarPlacement
+
+/// Where an adaptable tab view has its tabs first: in a bar, or beside its content.
+@available(OpenSwiftUI_v6_0, *)
+public struct AdaptableTabBarPlacement: Hashable, Sendable {
+    enum Role: Hashable { case automatic, tabBar, sidebar }
+    var role: Role
+
+    /// Where the system has them.
+    public static let automatic = AdaptableTabBarPlacement(role: .automatic)
+    /// In a tab bar.
+    public static let tabBar = AdaptableTabBarPlacement(role: .tabBar)
+    /// In a sidebar.
+    public static let sidebar = AdaptableTabBarPlacement(role: .sidebar)
+}
+
+@available(OpenSwiftUI_v6_0, *)
+extension View {
+    /// The tabs' first place where a tab view can have them in a sidebar. A phone, and the bar shown here, have the bar only.
+    nonisolated public func defaultAdaptableTabBarPlacement(_ defaultPlacement: AdaptableTabBarPlacement = .automatic) -> some View {
+        self
+    }
+}
+
 // MARK: - View + tabViewStyle
 
 private struct TabViewIsPagedKey: EnvironmentKey {

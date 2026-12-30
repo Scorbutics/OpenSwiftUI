@@ -1353,7 +1353,7 @@ private struct NavigationSearchFieldView: View {
         }
         #endif
         .overlay(alignment: .trailing) {
-            if searching?.isOn == true, !field.text.isEmpty {
+            if !field.text.isEmpty {
                 Button { field.binding.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)

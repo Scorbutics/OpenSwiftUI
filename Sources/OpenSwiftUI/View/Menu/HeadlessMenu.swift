@@ -89,20 +89,22 @@ extension EnvironmentValues {
 
 extension View {
     /// Presents a menu of `content` beside this view. A menu's own label (`isAroundLabel`) has room around it, and in
-    /// the window's lower half the menu is over it, its rows the other way.
-    func opensMenu<Content: View>(isPresented: Binding<Bool>, isAroundLabel: Bool = false, aside: CGFloat = 0, @ViewBuilder content: @escaping () -> Content) -> some View {
-        modifier(OpensMenu(isPresented: isPresented, isAroundLabel: isAroundLabel, aside: aside, menu: content))
+    /// the window's lower half the menu is over it, its rows the other way. `outsets` are how far past the control's sides
+    /// the menu may be; one that `mayBeOver` is over it in the lower half too, its rows as they are.
+    func opensMenu<Content: View>(isPresented: Binding<Bool>, isAroundLabel: Bool = false, mayBeOver: Bool = false, outsets: EdgeInsets = EdgeInsets(), @ViewBuilder content: @escaping () -> Content) -> some View {
+        modifier(OpensMenu(isPresented: isPresented, isAroundLabel: isAroundLabel, mayBeOver: mayBeOver, outsets: outsets, menu: content))
     }
 }
 
 private struct OpensMenu<Menu: View>: ViewModifier {
     @Binding var isPresented: Bool
     var isAroundLabel: Bool
-    /// How far past the control's sides it may be.
-    var aside: CGFloat
+    var mayBeOver: Bool
+    var outsets: EdgeInsets
     var menu: () -> Menu
 
     @Environment(\.barItemPlace) private var place
+    @Environment(\.layoutDirection) private var direction
 
     func body(content: Content) -> some View {
         let isInBar = if case .edge? = place { true } else { false }
@@ -118,9 +120,10 @@ private struct OpensMenu<Menu: View>: ViewModifier {
                 // motu's Places, run 52224904988: at sixteen places in the window.
                 anchor = anchor.insetBy(dx: -16, dy: -12)
             } else {
-                anchor = anchor.insetBy(dx: -aside, dy: 0)
+                let (left, right) = direction == .leftToRight ? (outsets.leading, outsets.trailing) : (outsets.trailing, outsets.leading)
+                anchor = CGRect(x: anchor.minX - left, y: anchor.minY - outsets.top, width: anchor.width + left + right, height: anchor.height + outsets.top + outsets.bottom)
             }
-            return AnyView(MenuLayer(content: menu(), anchor: anchor, mayTurn: isAroundLabel, dismiss: context.dismiss))
+            return AnyView(MenuLayer(content: menu(), anchor: anchor, mayBeOver: isAroundLabel || (mayBeOver && !isInBar), mayTurn: isAroundLabel, dismiss: context.dismiss))
         }
     }
 
@@ -347,20 +350,22 @@ private struct ContextMenuPlacement: Layout {
 private struct MenuLayer<Content: View>: View {
     var content: Content
     var anchor: CGRect
+    /// Whether it is over a control in the window's lower half, and its rows then the other way.
+    var mayBeOver = false
     var mayTurn = false
     var dismiss: DismissAction
 
     var body: some View {
         GeometryReader { proxy in
             let origin = proxy.frame(in: .global).origin
-            let isOver = mayTurn && anchor.midY - origin.y > proxy.size.height / 2
+            let isOver = mayBeOver && anchor.midY - origin.y > proxy.size.height / 2
             MenuPlacement(anchor: anchor, isOver: isOver, safeArea: proxy.safeAreaInsets, origin: origin) {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
                     .accessibilityHidden(true)
                 ScrollView(.vertical) {
-                    MenuRows(content: content, isTurned: isOver)
+                    MenuRows(content: content, isTurned: isOver && mayTurn)
                 }
                 .modifier(MenuCard())
                 .environment(\.openMenu, dismiss)

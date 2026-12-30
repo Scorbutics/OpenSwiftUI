@@ -30,6 +30,41 @@ private struct Choosing: View {
     }
 }
 
+private final class Toasts: ObservableObject {
+    @Published var said: String?
+    @Published var tries = 0
+
+    /// Said and unsaid at once, the second change delayed: as Wordle games show what they say.
+    func say(_ text: String) {
+        withAnimation { tries += 1 }
+        withAnimation { said = text }
+        withAnimation(.linear(duration: 0.2).delay(3)) { said = nil }
+        tries = 0
+    }
+}
+
+private struct ToastWords: View {
+    let words: String
+
+    var body: some View {
+        if words != "" { Text("Toast \(words)") } else { Spacer() }
+    }
+}
+
+private struct Toasting: View {
+    @StateObject private var toasts = Toasts()
+
+    var body: some View {
+        VStack {
+            Button("Say") { toasts.say("Not a word") }
+            NavigationView {
+                Color.yellow.overlay(ToastWords(words: toasts.said ?? "").offset(y: 20), alignment: .top)
+            }
+            .navigationViewStyle(.stack)
+        }
+    }
+}
+
 @MainActor
 @Suite(.disabled(if: attributeGraphVendor == .oag), .serialized)
 struct HeadlessUnseenAppsTests {
@@ -194,6 +229,77 @@ struct HeadlessUnseenAppsTests {
         #expect(abs(first.minY - 62) < 0.4, "\(first)")
         #expect(abs(second.minY - 106) < 0.4, "\(second)")
         #expect(abs(first.maxX - 382) < 0.4, "\(first)")
+    }
+
+    /// swipe-select-swiftui (run 52689017566): a segmented control in a bar is as wide as its symbols ask.
+    @Test
+    func segmentsInABarAreAsWideAsTheirWidest() throws {
+        let r = renderer(NavigationStack {
+            Text("Mail").navigationBarTitleDisplayMode(.inline).toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Picker("Strip", selection: .constant(0)) { Text("One").tag(0); Text("Longer").tag(1) }.pickerStyle(.segmented)
+                }
+            }
+        })
+        let one = try frame("One", in: r), longer = try frame("Longer", in: r)
+        #expect(abs(one.width - longer.width) < 1.1 && one.width > 45, "\(one) \(longer)")
+        #expect(abs(one.minX - 16) < 0.5, "\(one)")
+    }
+
+    /// SlidingPuzzle: what stretches in a lazy grid's row is as tall as the row.
+    @Test
+    func stretchingCellsAreAsTallAsTheirRow() throws {
+        let r = renderer(LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
+            Color.red.frame(height: 100)
+            Text("Low").frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.blue)
+            Color.red.frame(height: 100)
+            Text("Low").background(Color.green)
+        })
+        let filled = r.render().items.filter { $0.text == nil && $0.frame[2] > 5 }.map { $0.frame.map { Double($0) } }
+        try #require(filled.count == 4, "\(filled)")
+        #expect(filled[1][3] == 100 && filled[1][1] == filled[0][1], "\(filled)")
+        #expect(filled[3][3] < 30, "\(filled)")
+    }
+
+    /// Movies: links in what a row scrolls show no disclosure indicator.
+    @Test
+    func linksInWhatARowScrollsHaveNoIndicator() throws {
+        let r = renderer(NavigationStack {
+            List {
+                ScrollView(.horizontal) { HStack(spacing: 0) {
+                    NavigationLink { Text("A") } label: { Color.red.frame(width: 60, height: 60).accessibilityLabel("A") }
+                    NavigationLink { Text("B") } label: { Color.red.frame(width: 60, height: 60).accessibilityLabel("B") }
+                } }
+            }
+        })
+        let a = try frame("A", in: r), b = try frame("B", in: r)
+        #expect(a.width == 60 && b.minX - a.minX == 60, "\(a) \(b)")
+    }
+
+    /// Wordle: what is said and unsaid in one action is drawn until the second change's delay is over.
+    @Test
+    func whatIsSaidAndUnsaidAtOnceIsSeen() throws {
+        let r = renderer(Toasting())
+        let say = try #require(r.accessibilityNodes().first { $0.label == "Say" }?.id)
+        #expect(r.performAccessibilityAction(on: say))
+        func isSaid(after: Double) -> Bool {
+            for _ in 0 ..< Int(after * 30) { _ = r.renderFrame(after: 1.0 / 30) }
+            return r.renderFrame(after: 0.001).items.contains { $0.text == "Toast Not a word" }
+        }
+        #expect(isSaid(after: 1))
+        #expect(!isSaid(after: 3.5))
+    }
+
+    /// ExpandableText: words of any direction start at the right where the layout runs from there.
+    @Test
+    func linesStartAtTheRightInAnArabicLayout() throws {
+        let text = Text("Lorem ipsum dolor sit amet\nLorem").frame(width: 300)
+        func lines(_ view: some View) -> [Double] {
+            renderer(view).render().items.first { $0.text?.hasPrefix("Lorem") == true }?.glyphs?.map { Double($0.x) } ?? []
+        }
+        let left = lines(text), right = lines(text.environment(\.layoutDirection, .rightToLeft))
+        #expect(left.last == 0)
+        #expect((right.last ?? 0) > 100, "\(right)")
     }
 }
 #endif

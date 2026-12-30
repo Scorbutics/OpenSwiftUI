@@ -126,7 +126,30 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
     func body(configuration: ResolvedSegmentedControl) -> some View {
         let segments = Array(configuration.segments)
         let selected = configuration.selectedIndex.wrappedValue
-        return GeometryReader { geometry in
+        return SegmentedControlSize {
+            control(configuration, segments: segments, selected: selected)
+            ForEach(segments.indices, id: \.self) { index in
+                title(segments[index], isSelected: selected == index, configuration)
+                    .fixedSize()
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(height: Self.layoutHeight, alignment: .top)
+    }
+
+    private func title(_ segment: Subview, isSelected: Bool, _ configuration: ResolvedSegmentedControl) -> some View {
+        segment
+            .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+            // A symbol is an image made before the control sets its titles' size (motu's recording
+            // of SwiftUI-ToDos-App, run 52295524309: a heart 20.67 wide, as at 17 points).
+            .symbolFont(configuration.symbolFont)
+            .foregroundStyle(Color.primary)
+            .lineLimit(1)
+    }
+
+    private func control(_ configuration: ResolvedSegmentedControl, segments: [Subview], selected: Int?) -> some View {
+        GeometryReader { geometry in
             let count = max(segments.count, 1)
             let frames = Self.segmentFrames(width: geometry.size.width, count: count)
             ZStack(alignment: .topLeading) {
@@ -153,13 +176,7 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
                     Button {
                         configuration.selectedIndex.wrappedValue = index
                     } label: {
-                        segment
-                            .font(.system(size: 13, weight: selected == index ? .medium : .regular))
-                            // A symbol is an image made before the control sets its titles' size (motu's recording
-                            // of SwiftUI-ToDos-App, run 52295524309: a heart 20.67 wide, as at 17 points).
-                            .symbolFont(configuration.symbolFont)
-                            .foregroundStyle(Color.primary)
-                            .lineLimit(1)
+                        title(segment, isSelected: selected == index, configuration)
                             .frame(width: frames[index].width, height: Self.height)
                             .contentShape(Rectangle())
                     }
@@ -171,7 +188,28 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
             }
         }
         .frame(height: Self.height)
-        .frame(height: Self.layoutHeight, alignment: .top)
+    }
+}
+
+/// A segmented control takes the width it is offered; asked its own (in a navigation bar, or a fixed size), every segment
+/// is as wide as the widest title and what is around it (motu's recording of swipe-select-swiftui, run 52689017566: two
+/// symbols 23⅔ wide in a control of 84⅔).
+private struct SegmentedControlSize: Layout {
+    static let around: CGFloat = 18 + 1.0 / 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let count = CGFloat(max(subviews.count - 1, 1))
+        let width = proposal.width ?? {
+            let widest = subviews.dropFirst().map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+            return (widest + Self.around) * count + SystemSegmentedControlStyle.gap * (count - 1)
+        }()
+        return CGSize(width: width, height: SystemSegmentedControlStyle.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, view) in subviews.enumerated() {
+            view.place(at: bounds.origin, proposal: index == 0 ? ProposedViewSize(bounds.size) : .unspecified)
+        }
     }
 }
 

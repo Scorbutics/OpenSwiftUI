@@ -151,5 +151,36 @@ struct HeadlessPickerStyleTests {
         let all = texts(List { picker(.inline) })
         #expect(["Apple", "Pear", "Plum"].allSatisfy(all.contains))
     }
+
+    // motu's Pickers, run 52685343949: a menu is around the chosen words, 16 past them at each side and 12 from them,
+    // under a control in the window's upper half and over one in its lower, its rows in their order either way.
+    @Test
+    func aPickersMenuIsAroundItsChosenWords() throws {
+        func open(_ alignment: Alignment) throws -> (chosen: CGRect, rows: [CGRect]) {
+            let view = picker(.menu).padding(41).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            let renderer = _HeadlessRenderer(rootView: AnyView(view), width: 402, height: 874, scale: 3, touches: true)
+            func frames(_ text: String) -> [CGRect] {
+                renderer.renderFrame(after: 0.5).items.filter { $0.text == text }.map { CGRect(x: $0.frame[0], y: $0.frame[1], width: $0.frame[2], height: $0.frame[3]) }
+            }
+            let chosen = try #require(frames("Pear").first)
+            renderer.touch(.began, id: 1, at: CGPoint(x: chosen.midX, y: chosen.midY))
+            _ = renderer.renderFrame(after: 0.05)
+            renderer.touch(.ended, id: 1, at: CGPoint(x: chosen.midX, y: chosen.midY))
+            // It grows from its control.
+            for _ in 0 ..< 60 { _ = renderer.renderFrame(after: 0.02) }
+            return (chosen, try ["Apple", "Pear", "Plum"].map { try #require(frames($0).last) })
+        }
+        // A row's words are 32 from its menu's side and in the middle of its 43⅔.
+        let row = 43 + 2.0 / 3
+        let (upper, under) = try open(.topLeading)
+        #expect(under[0].minY < under[1].minY && under[1].minY < under[2].minY)
+        #expect(abs(under[0].midY - row / 2 - upper.maxY - 12) < 1.5, "\(upper) \(under)")
+        #expect(abs(under[0].minX - 32 - (upper.minX - 16)) < 1.5, "\(upper) \(under)")
+        let (lower, over) = try open(.bottomTrailing)
+        #expect(over[0].minY < over[1].minY && over[1].minY < over[2].minY)
+        #expect(abs(over[2].midY + row / 2 - lower.minY + 12) < 1.5, "\(lower) \(over)")
+        // A control that ends at 361 has its menu end at 348⅓: past its words, not its arrows.
+        #expect(abs(over[0].minX - 32 + 250 - (348 + 1.0 / 3)) < 1.5, "\(lower) \(over)")
+    }
 }
 #endif

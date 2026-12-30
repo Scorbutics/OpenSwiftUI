@@ -51,7 +51,9 @@ public struct ScrollView<Content>: View where Content: View {
         }
         .clipped()
         #else
-        ScrollingContent(axes: axes, content: content)
+        // A row that scrolls something of its own leads nowhere itself: the links in it have no disclosure indicator
+        // (motu's recording of SwiftTemplates' Movies, run 52689017566: posters in a row, 149 apart, and no chevron).
+        ScrollingContent(axes: axes, content: content.environment(\.isInListRow, false))
         #endif
     }
 }

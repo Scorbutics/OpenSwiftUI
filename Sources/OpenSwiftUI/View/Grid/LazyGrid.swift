@@ -337,8 +337,15 @@ private struct LazyGridLayout: Layout {
         let lines = lines(subviews, tracks: tracks, length: minorLength)
         let gaps = gaps(subviews, lines: lines)
         for (row, line) in lines.enumerated() {
-            for (column, size) in line.sizes.enumerated() {
+            for (column, ideal) in line.sizes.enumerated() {
                 let track = line.isWhole ? Track(origin: -minorStart, length: minorLength, alignment: alignment) : tracks[column]
+                // What is shorter than its line is offered the line's length: one that stretches fills it (motu's recording
+                // of SlidingPuzzle, run 52689017566: an empty tile of `maxHeight: .infinity` beside its row's numbers).
+                var offered = offer(minor: track.length), size = ideal
+                if major(ideal) < line.length - 0.01 {
+                    if axis == .vertical { offered.height = line.length } else { offered.width = line.length }
+                    size = subviews[index].sizeThatFits(offered)
+                }
                 let cellAlignment = track.alignment ?? .center
                 let fx = alignmentFraction(cellAlignment.horizontal)
                 let fy = alignmentFraction(cellAlignment.vertical)
@@ -354,7 +361,7 @@ private struct LazyGridLayout: Layout {
                         y: bounds.minY + minorStart + track.origin + (track.length - size.height) * fy
                     )
                 }
-                subviews[index].place(at: point, anchor: .topLeading, proposal: offer(minor: track.length))
+                subviews[index].place(at: point, anchor: .topLeading, proposal: offered)
                 index += 1
             }
             majorOrigin += line.length + (row < gaps.count ? gaps[row] : 0)

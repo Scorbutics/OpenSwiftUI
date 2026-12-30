@@ -959,6 +959,18 @@ extension HeadlessSnapshotVisitor {
 }
 
 private extension StyledTextContentView {
+    /// Where its lines are, from the left: the text's leading edge is at the right where the layout runs from there,
+    /// whatever the words' own direction (motu's recording of ExpandableText, run 52689017566: Latin words, right).
+    var drawnAlignment: TextAlignment {
+        let alignment = text.layoutProperties.multilineTextAlignment
+        guard text.layoutProperties.layoutDirection == .rightToLeft else { return alignment }
+        return switch alignment {
+        case .leading: .trailing
+        case .center: .center
+        case .trailing: .leading
+        }
+    }
+
     /// The images set in the text, each in its place.
     func headlessAttachments(size: CGSize) -> [(GraphicsImage, CGRect)] {
         guard let unscaled = text.storage, unscaled.string.contains(Character.nsAttachment) else { return [] }
@@ -968,9 +980,10 @@ private extension StyledTextContentView {
             lineLimit: text.layoutProperties.lineLimit, height: size.height + 0.5
         )
         var images: [(GraphicsImage, CGRect)] = [], top: CGFloat = 0
+        let alignment = drawnAlignment
         for line in layout.lines {
             let slack = max(0, size.width - line.width)
-            let offset: CGFloat = switch text.layoutProperties.multilineTextAlignment {
+            let offset: CGFloat = switch alignment {
             case .leading: 0
             case .center: slack / 2
             case .trailing: slack
@@ -995,7 +1008,7 @@ private extension StyledTextContentView {
         let width = size.width
         // At the scale the text was measured at: shrunk when a minimum scale factor let it fit.
         let scale = text.drawingScale(size: size)
-        let alignment = text.layoutProperties.multilineTextAlignment
+        let alignment = drawnAlignment
         // The same text set in the same box is set the same way: a frame that redraws text that did
         // not change (every frame of an animation elsewhere) takes it from here.
         let gradients = headlessGradients(size: size)

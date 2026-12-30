@@ -281,9 +281,16 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
                 .modifier(OpensOptions(isPresented: $isPresented, options: options))
             }
         } else {
-            // Its menu ends 16 past it (motu's PathMapper, run 52525879179: a control to 366, its menu to 382).
-            button.modifier(OpensOptions(isPresented: $isPresented, options: options, aside: 16))
+            button.modifier(OpensOptions(isPresented: $isPresented, options: options, mayBeOver: true, outsets: menuOutsets))
         }
+    }
+
+    /// Its menu is around the chosen option's words alone, as a menu is around its label: 16 past them at each side, 12
+    /// above or under (motu's Pickers, run 52685343949: eleven places in the window, a control from 41 to 169.67 with its
+    /// menu from 37, one to 361 with its menu to 348.33). With none chosen it ends 16 past the arrows' button (motu's
+    /// PathMapper, run 52525879179: a control to 366, its menu to 382).
+    private var menuOutsets: EdgeInsets {
+        selected == nil ? EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16) : EdgeInsets(top: 5, leading: 4 + 1.0 / 6, bottom: 5, trailing: -12.5)
     }
 
     /// A long option: on one line, cut in its middle, where the list chose the style; where the app did, on as many as it
@@ -379,7 +386,8 @@ private struct OpensOptions<Options: View>: ViewModifier {
     @Binding
     var isPresented: Bool
     var options: Options
-    var aside: CGFloat = 0
+    var mayBeOver = false
+    var outsets = EdgeInsets()
 
     func body(content: Content) -> some View {
         content
@@ -389,7 +397,7 @@ private struct OpensOptions<Options: View>: ViewModifier {
             .contentShape(Rectangle())
             .onTapGesture { isPresented = true }
             .accessibilityAction { isPresented = true }
-            .opensMenu(isPresented: $isPresented, aside: aside) { options }
+            .opensMenu(isPresented: $isPresented, mayBeOver: mayBeOver, outsets: outsets) { options }
     }
 }
 #endif
