@@ -113,9 +113,10 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
             }
             .buttonStyle(.plain)
             // The whole row follows it, even where the link itself is hidden behind the row's content.
-            .preference(key: ListRowLinkKey.self, value: ListRowLink(follow: leads ? { follow() } : nil))
+            .preference(key: ListRowLinkKey.self, value: ListRowLink(follow: leads ? { follow() } : nil, links: 1))
         } else {
-            button { label }
+            // (In a row's own scroll view: one of that row's links.)
+            button { label }.preference(key: ListRowLinkKey.self, value: ListRowLink(links: 1))
         }
     }
 

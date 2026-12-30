@@ -52,7 +52,7 @@ private struct ToastWords: View {
 }
 
 private struct Toasting: View {
-    @StateObject private var toasts = Toasts()
+    @EnvironmentObject private var toasts: Toasts
 
     var body: some View {
         VStack {
@@ -76,7 +76,7 @@ struct HeadlessUnseenAppsTests {
             size: CGSize(width: 402, height: 874), safeArea: safeArea, statusBarHeight: 56 + 1.0 / 3
         )
         let renderer = _HeadlessRenderer(
-            rootView: AnyView(view.environment(\.horizontalSizeClass, .compact)), width: 402, height: 874, scale: 3, safeArea: safeArea, environment: environment
+            rootView: AnyView(view.environment(\.horizontalSizeClass, .compact)), width: 402, height: 874, scale: 3, safeArea: safeArea, environment: environment, touches: true
         )
         renderer.enableAccessibility()
         _ = renderer.render()
@@ -277,11 +277,18 @@ struct HeadlessUnseenAppsTests {
     }
 
     /// Wordle: what is said and unsaid in one action is drawn until the second change's delay is over.
-    @Test
-    func whatIsSaidAndUnsaidAtOnceIsSeen() throws {
-        let r = renderer(Toasting())
-        let say = try #require(r.accessibilityNodes().first { $0.label == "Say" }?.id)
-        #expect(r.performAccessibilityAction(on: say))
+    @Test(arguments: [false, true])
+    func whatIsSaidAndUnsaidAtOnceIsSeen(touched: Bool) throws {
+        let r = renderer(Toasting().environmentObject(Toasts()))
+        if touched {
+            let say = try frame("Say", in: r)
+            r.touch(.began, id: 0, at: CGPoint(x: say.midX, y: say.midY))
+            _ = r.renderFrame(after: 1.0 / 60)
+            r.touch(.ended, id: 0, at: CGPoint(x: say.midX, y: say.midY))
+        } else {
+            let say = try #require(r.accessibilityNodes().first { $0.label == "Say" }?.id)
+            #expect(r.performAccessibilityAction(on: say))
+        }
         func isSaid(after: Double) -> Bool {
             for _ in 0 ..< Int(after * 30) { _ = r.renderFrame(after: 1.0 / 30) }
             return r.renderFrame(after: 0.001).items.contains { $0.text == "Toast Not a word" }

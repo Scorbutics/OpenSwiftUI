@@ -192,16 +192,16 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
 }
 
 /// A segmented control takes the width it is offered; asked its own (in a navigation bar, or a fixed size), every segment
-/// is as wide as the widest title and what is around it (motu's recording of swipe-select-swiftui, run 52689017566: two
-/// symbols 23⅔ wide in a control of 84⅔).
+/// is as wide as the widest title and 18 more, in whole points (motu's SymbolSizes probe, run 52700220153: "A" and "B" 55,
+/// "One" and "Longer" 125, "Day", "Week" and "Month" 176).
 private struct SegmentedControlSize: Layout {
-    static let around: CGFloat = 18 + 1.0 / 6
+    static let around: CGFloat = 18
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let count = CGFloat(max(subviews.count - 1, 1))
         let width = proposal.width ?? {
             let widest = subviews.dropFirst().map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
-            return (widest + Self.around) * count + SystemSegmentedControlStyle.gap * (count - 1)
+            return (widest + Self.around).rounded(.up) * count + SystemSegmentedControlStyle.gap * (count - 1)
         }()
         return CGSize(width: width, height: SystemSegmentedControlStyle.height)
     }

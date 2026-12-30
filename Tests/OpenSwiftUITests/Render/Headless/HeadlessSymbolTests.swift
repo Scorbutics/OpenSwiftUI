@@ -161,6 +161,20 @@ struct HeadlessSymbolTests {
     }
 
     /// A size reads alike by name and as a row, which the measured table has.
+    /// A size other than the measured one is scaled from what was measured before rounding (motu's SymbolSizes probe, run
+    /// 52700220153: `square` at 24 points is 25 tall, 24½ if 17's rounded height is scaled).
+    @Test
+    func anotherSizeIsScaledFromTheExactOne() throws {
+        let square = try JSONDecoder().decode(HeadlessSymbols.Symbol.self, from: Data(#"""
+        {"viewBox": [0, 0, 18, 18], "path": "M0 0 L18 0 L18 18 Z",
+         "sizes": [[17, 0, "medium", 19.333, 17.333, 14.667, 11.74, 2, 1, 15.333, 15.333, 19.533, 17.633, 14.8]]}
+        """#.utf8))
+        let at17 = try #require(HeadlessSymbols.size(of: square, pointSize: 17, weight: 0, scale: .medium))
+        let at24 = try #require(HeadlessSymbols.size(of: square, pointSize: 24, weight: 0, scale: .medium))
+        #expect(at17.height == 17.333)
+        #expect(abs(at24.width - 27.667) < 0.01 && abs(at24.height - 25) < 0.01 && abs(at24.baseline - 20.667) < 0.01, "\(at24)")
+    }
+
     @Test
     func aSizeMayBeARow() throws {
         let named = #"{"pointSize": 17, "weight": 0.4, "scale": "small", "width": 10, "height": 11, "baseline": 8, "capHeight": 6, "drawn": [1, 2, 7, 5]}"#

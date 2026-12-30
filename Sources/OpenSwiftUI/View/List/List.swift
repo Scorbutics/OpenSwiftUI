@@ -756,7 +756,7 @@ struct ListRow: View {
                 }
                 .background {
                     // To a screen reader the row's one action is its link's, hidden though it is.
-                    if let follow = link.follow, !isEditing {
+                    if let follow = link.follow, !isEditing, !link.isReadApart {
                         // Read after the row's content, whose label a second action would take away.
                         Color.clear.accessibilityElement().accessibilityAction { follow() }
                             .accessibilitySortPriority(-1)
@@ -766,8 +766,8 @@ struct ListRow: View {
                 // frame), and a link's label together; several things are read one by one, each where it is
                 // (motu's RowHeightProbe, capture 51336562188: two texts in a stack, a stepper's buttons).
                 .contentShape(.accessibility, Rectangle())
-                .accessibilityElement(children: link.follow == nil ? .listRow : .combine)
-                .accessibilityAddTraits(link.follow == nil ? [] : .isButton)
+                .accessibilityElement(children: link.follow == nil || link.isReadApart ? .listRow : .combine)
+                .accessibilityAddTraits(link.follow == nil || link.isReadApart ? [] : .isButton)
                 if link.follow == nil, let badge = link.badge {
                     badge
                         .foregroundStyle(.secondary)
@@ -892,12 +892,18 @@ struct ListRowLink: Equatable {
     /// What the row says at its end, where a link does not say it.
     var badge: Text?
     var follow: (() -> Void)?
+    /// How many navigation links are in it.
+    var links = 0
     /// The row's buttons of the default style, which a touch anywhere in it presses.
     var buttons: [ListRowButton] = []
 
     static func == (lhs: ListRowLink, rhs: ListRowLink) -> Bool {
-        (lhs.follow == nil) == (rhs.follow == nil) && lhs.badge == rhs.badge && lhs.menu === rhs.menu && lhs.buttons.map(ObjectIdentifier.init) == rhs.buttons.map(ObjectIdentifier.init)
+        (lhs.follow == nil) == (rhs.follow == nil) && lhs.badge == rhs.badge && lhs.menu === rhs.menu && lhs.links == rhs.links && lhs.buttons.map(ObjectIdentifier.init) == rhs.buttons.map(ObjectIdentifier.init)
     }
+
+    /// Several links in one row (a title with one, over posters that are each one) are read one by one, not as the row's
+    /// (motu's recording of Movies, run 52689017566).
+    var isReadApart: Bool { links > 1 }
 
     var isPressable: Bool { follow != nil || !buttons.isEmpty }
 
@@ -918,6 +924,7 @@ struct ListRowLinkKey: PreferenceKey {
         if value.follow == nil { value.follow = next.follow }
         if value.badge == nil { value.badge = next.badge }
         if value.menu == nil { value.menu = next.menu }
+        value.links += next.links
         value.buttons += next.buttons
     }
 }

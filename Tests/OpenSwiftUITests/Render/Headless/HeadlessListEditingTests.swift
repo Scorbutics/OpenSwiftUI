@@ -354,5 +354,35 @@ struct HeadlessListEditingTests {
         try touch("Choose", in: renderer)
         #expect(labels(renderer).contains("Page two"))
     }
+
+    /// A row of a title and its link over posters that are each a link: read one by one, each its own button (motu's
+    /// recording of Movies, run 52689017566). With one link, the row is it.
+    @Test
+    func aRowOfSeveralLinksIsReadLinkByLink() throws {
+        let renderer = renderer(NavigationStack {
+            List {
+                VStack {
+                    HStack { Text("Recent"); NavigationLink("See more") { Text("All") } }
+                    ScrollView(.horizontal) { HStack { ForEach(["Tenet", "Ava"], id: \.self) { name in NavigationLink(name) { Text("About \(name)") } } } }
+                }
+                HStack { Text("Alone"); NavigationLink("Follow") { Text("Followed") } }
+            }
+        })
+        let nodes = renderer.accessibilityNodes()
+        #expect(nodes.filter(\.actionable).compactMap(\.label).prefix(3) == ["See more", "Tenet", "Ava"], "\(nodes.map { ($0.label, $0.actionable) })")
+        #expect(nodes.contains { $0.label == "Recent" && !$0.actionable })
+        #expect(nodes.filter { $0.label?.contains("Follow") == true || $0.label?.contains("Alone") == true }.count == 1)
+        try touch("Tenet", in: renderer)
+        #expect(labels(renderer).contains("About Tenet"))
+    }
+
+    /// What is searched for can be cleared while the field is not edited (motu's recording of iTunesClone, run 52689017566).
+    @Test
+    func aSearchWithTextCanBeCleared() throws {
+        func words(_ text: String) -> [String] {
+            labels(renderer(NavigationStack { List { Text("Row") }.navigationTitle("Songs").searchable(text: .constant(text)) }))
+        }
+        #expect(words("Metallica").contains("Clear text") && !words("").contains("Clear text"), "\(words("Metallica"))")
+    }
 }
 #endif

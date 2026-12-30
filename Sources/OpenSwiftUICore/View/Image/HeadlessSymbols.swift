@@ -52,6 +52,8 @@ package enum HeadlessSymbols {
         package var baseline: CGFloat
         package var capHeight: CGFloat
         package var drawn: [CGFloat]?
+        /// The width, height and baseline before they were rounded to a pixel: what another point size is scaled from.
+        package var exact: [CGFloat]?
 
         package init(
             pointSize: CGFloat, weight: CGFloat, scale: String,
@@ -68,7 +70,7 @@ package enum HeadlessSymbols {
         }
 
         private enum CodingKeys: CodingKey {
-            case pointSize, weight, scale, width, height, baseline, capHeight, drawn
+            case pointSize, weight, scale, width, height, baseline, capHeight, drawn, exact
         }
 
         /// By name, or as a row in the order of the names, `drawn`'s four numbers last.
@@ -83,6 +85,8 @@ package enum HeadlessSymbols {
                 baseline = try next()
                 capHeight = try next()
                 drawn = [try next(), try next(), try next(), try next()]
+                // A row's end may say how it was found instead.
+                if let first = try? next() { exact = [first, try next(), try next()] }
                 return
             }
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -94,6 +98,7 @@ package enum HeadlessSymbols {
             baseline = try values.decode(CGFloat.self, forKey: .baseline)
             capHeight = try values.decode(CGFloat.self, forKey: .capHeight)
             drawn = try values.decodeIfPresent([CGFloat].self, forKey: .drawn)
+            exact = try values.decodeIfPresent([CGFloat].self, forKey: .exact)
         }
     }
 
@@ -310,6 +315,17 @@ package enum HeadlessSymbols {
         size.baseline *= ratio
         size.capHeight *= ratio
         size.drawn = size.drawn?.map { $0 * ratio }
+        if let exact = nearest.exact, exact.count == 3 {
+            // Each on the phone's pixels (motu's SymbolSizes probe, run 52700220153: a square of 24 points is 27⅔ × 25, not
+            // what 17's 19⅓ × 17⅓ would be scaled). The baseline and the drawing are 17's scaled, the drawing in the middle:
+            // a share symbol beside a text of 40 points stands on the line 17's 18 gives, not the probe's 18.23.
+            func pixels(_ value: CGFloat) -> CGFloat { (value * 3).rounded() / 3 }
+            let scaled = size.width
+            size.width = pixels(exact[0] * ratio)
+            size.height = pixels(exact[1] * ratio)
+            size.baseline = pixels(size.baseline)
+            size.drawn?[0] += (size.width - scaled) / 2
+        }
         return size
     }
 
