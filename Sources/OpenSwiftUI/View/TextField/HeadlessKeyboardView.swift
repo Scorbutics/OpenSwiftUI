@@ -42,7 +42,14 @@ struct HeadlessKeyboardView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !items.isEmpty { bar }
-            keyboard
+            // The system's own: what the app says of its field's text is not said of the keys.
+            keyboard.transformEnvironment(\.self) {
+                $0.lineLimit = nil
+                $0.lowerLineLimit = nil
+                $0.textCase = nil
+                $0.minimumScaleFactor = 1
+                $0.fontModifiers = []
+            }
         }
         .environment(\.isEnabled, true)
     }

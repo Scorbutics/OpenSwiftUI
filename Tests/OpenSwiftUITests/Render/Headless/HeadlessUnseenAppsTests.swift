@@ -153,6 +153,33 @@ struct HeadlessUnseenAppsTests {
         #expect(abs(message.height - 22) < 0.7)
     }
 
+    /// ReActAgent: the keyboard is the system's, whatever the app says of its field's text.
+    @Test
+    func keysAreAsTallWhateverTheFieldKeeps() throws {
+        func space(_ field: some View) throws -> [Double] {
+            _HeadlessTextInput.reset()
+            _HeadlessTextInput.showsKeyboard = true
+            defer {
+                _HeadlessTextInput.showsKeyboard = false
+                _HeadlessTextInput.reset()
+            }
+            let r = _HeadlessRenderer(rootView: AnyView(field), width: 402, height: 874, scale: 1, touches: true)
+            func turn() -> _HeadlessSnapshot {
+                for _ in 0 ..< 3 { RunLoop.flushObservers() }
+                return r.renderFrame(after: 1.0 / 60)
+            }
+            _ = turn()
+            #expect(r.touch(.began, id: 0, at: CGPoint(x: 201, y: 437)))
+            _ = turn()
+            r.touch(.ended, id: 0, at: CGPoint(x: 201, y: 437))
+            for _ in 0 ..< 60 { _ = turn() }
+            let space = try #require(turn().items.last { $0.text == "space" })
+            return space.frame.map { Double($0) }
+        }
+        let field = TextField("Ask", text: .constant(""), axis: .vertical)
+        #expect(try space(field.lineLimit(3 ... 6).textCase(.uppercase)) == space(field))
+    }
+
     /// PathMapper: a long menu is over its control, all but as long as the window, its first row marked.
     @Test
     func longMenuFillsTheWindow() throws {
