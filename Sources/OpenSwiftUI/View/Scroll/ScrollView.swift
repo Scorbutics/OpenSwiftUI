@@ -309,10 +309,10 @@ private struct ScrollingContent<Content: View>: View {
                     start = from
                     if isPullingSheet { return }
                     if axes.contains(.horizontal) {
-                        offsetX = ScrollMotion.banded(from.width - value.translation.width, in: bounds(.horizontal))
+                        offsetX = ScrollMotion.banded(from.width - followed(value.translation.width), in: bounds(.horizontal))
                     }
                     if axes.contains(.vertical) {
-                        offsetY = ScrollMotion.banded(from.height - value.translation.height, in: bounds(.vertical))
+                        offsetY = ScrollMotion.banded(from.height - followed(value.translation.height), in: bounds(.vertical))
                         tellBars()
                     }
                 }
@@ -331,16 +331,19 @@ private struct ScrollingContent<Content: View>: View {
                     }
                     let target = target(from: from, value)
                     if axes.contains(.horizontal) {
-                        let raw = from.width - value.translation.width
+                        let raw = from.width - followed(value.translation.width)
                         release($offsetX, raw: raw, velocity: -value.velocity.width, target: target?.x, bounds: bounds(.horizontal), shown: shownX)
                     }
                     if axes.contains(.vertical) {
-                        let raw = from.height - value.translation.height
+                        let raw = from.height - followed(value.translation.height)
                         release($offsetY, raw: raw, velocity: -value.velocity.height, target: target?.y, bounds: bounds(.vertical), shown: shownY)
                     }
                 }
         )
     }
+
+    /// How far the content follows a finger that has gone `distance` (ScrollDragHold).
+    private func followed(_ distance: CGFloat) -> CGFloat { CGFloat(ScrollDragHold.followed(Double(distance))) }
 
     /// What `onScrollGeometryChange` and `onScrollPhaseChange` are told: the offset is where the content begins under
     /// the bars, as UIScrollView's.
@@ -477,6 +480,7 @@ private struct ScrollingContent<Content: View>: View {
     private func target(from: CGSize, _ value: DragGesture.Value) -> CGPoint? {
         guard let behavior = configuration.targetBehavior else { return nil }
         func rest(_ axis: Axis, _ from: CGFloat, _ translation: CGFloat, _ velocity: CGFloat) -> CGFloat {
+            let translation = followed(translation)
             guard axes.contains(axis == .horizontal ? .horizontal : .vertical) else { return from }
             let bounds = bounds(axis), here = ScrollMotion.banded(from - translation, in: bounds)
             return ScrollMotion(from: here, velocity: -velocity, bounds: bounds)?.rest ?? here

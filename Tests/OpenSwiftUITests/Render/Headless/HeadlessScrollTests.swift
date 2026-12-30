@@ -117,6 +117,23 @@ struct HeadlessScrollTests {
         #expect(abs(after - (before - 200)) < 1)
     }
 
+    /// motu's recordings of Night and WeatherWithWidgets (run 52649427181): held 0.4 s, then 400 points, the content moves 390.
+    @Test
+    func aFingerThatRestedScrollsFromItsTenthPoint() throws {
+        let r = renderer()
+        let before = try #require(top(of: 5, in: r))
+        var t = r.currentTime
+        r.touch(.began, id: 1, at: CGPoint(x: 150, y: 400), time: t)
+        t += 0.4
+        _ = r.renderFrame(after: 0.4)
+        for y in stride(from: 380.0, through: 200, by: -20) {
+            t += 0.05
+            _ = r.renderFrame(after: 0.05)
+            r.touch(.moved, id: 1, at: CGPoint(x: 150, y: y), time: t)
+        }
+        #expect(try #require(top(of: 5, in: r)) == before - 190)
+    }
+
     @Test
     func aFlingCarriesTheContentOnAndItComesToRest() throws {
         let r = renderer()

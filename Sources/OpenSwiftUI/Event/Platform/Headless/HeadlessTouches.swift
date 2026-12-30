@@ -46,6 +46,9 @@ extension _HeadlessRenderer {
             azimuth: .zero,
             touchType: .direct
         )
+        if phase == .began || phase == .moved {
+            ScrollDragHold.finger(put: phase == .began, x: Double(location.x), y: Double(location.y), at: event.timestamp.seconds)
+        }
         guard let tracer = host.frameTracer else {
             return host.send(event, finger: id)
         }

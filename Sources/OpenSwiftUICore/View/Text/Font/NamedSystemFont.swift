@@ -65,9 +65,10 @@ package struct NamedSystemFont {
         let style = joined.lowercased()
         guard let known = Self.families.first(where: { style.hasPrefix($0.prefix.lowercased()) }) else { return nil }
         let isInstalled = known.family.map { PlatformFontFace.appFont(named: $0, weight: 0) != nil } ?? false
-        family = isInstalled ? known.family : nil
         design = known.design
         weight = Self.weights.first { style.contains($0.word) }?.weight.value ?? 0
+        // The open twins are regular and bold only: a hairline (HelveticaNeue-UltraLight) looks more like the system font's.
+        family = isInstalled && weight > Font.Weight.light.value ? known.family : nil
         isItalic = style.contains("italic") || style.contains("oblique")
     }
 }

@@ -52,4 +52,30 @@ package struct ScrollDrag<Value>: GestureModifier {
 /// Whether the content keeps the finger, until the next: there is one at a time.
 package enum ScrollDragHold {
     nonisolated(unsafe) package static var isHeld = false
+
+    /// Whether the finger rested where it was put before it moved. iOS then scrolls once it has gone 10 points, and from
+    /// there; a finger that moves at once takes the content with it whole (motu's ScrollMotionProbe).
+    nonisolated(unsafe) package static var hasRested = false
+    nonisolated(unsafe) private static var put: (time: Double, x: Double, y: Double)?
+
+    /// How long a scroll view waits before a finger is its content's.
+    private static let rest = 0.15
+    /// How far a finger that rested goes before it scrolls.
+    private static let slack = 10.0
+
+    package static func finger(put isPut: Bool, x: Double, y: Double, at time: Double) {
+        if isPut {
+            put = (time, x, y)
+            hasRested = false
+        } else if let from = put, from.x != x || from.y != y {
+            hasRested = time - from.time > rest
+            put = nil
+        }
+    }
+
+    /// How far the content follows a finger that has gone `distance`.
+    package static func followed(_ distance: Double) -> Double {
+        guard hasRested else { return distance }
+        return distance < 0 ? min(distance + slack, 0) : max(distance - slack, 0)
+    }
 }
