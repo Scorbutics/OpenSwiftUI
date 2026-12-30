@@ -158,7 +158,14 @@ extension Text {
                     reducedLuminanceBudget: nil
                 )
                 #else
-                _openSwiftUIPlatformUnimplementedFailure()
+                return Text(
+                    source: TimeDataSource<Date>.DateStorage.identity,
+                    format: DateStyleFormat(
+                        to: date,
+                        kind: storage == .timer ? .timer : storage == .offset ? .offset : .relative
+                    ),
+                    reducedLuminanceBudget: nil
+                )
                 #endif
             }
         }
