@@ -1026,12 +1026,16 @@ public enum _HeadlessNavigationBar {
     public struct Look {
         public var titleColor: Color?
         public var largeTitleColor: Color?
+        public var titleFont: Font?
+        public var largeTitleFont: Font?
         /// The bar's own background, in place of what is drawn while content is under it.
         public var background: Color?
 
-        public init(titleColor: Color? = nil, largeTitleColor: Color? = nil, background: Color? = nil) {
+        public init(titleColor: Color? = nil, largeTitleColor: Color? = nil, titleFont: Font? = nil, largeTitleFont: Font? = nil, background: Color? = nil) {
             self.titleColor = titleColor
             self.largeTitleColor = largeTitleColor
+            self.titleFont = titleFont
+            self.largeTitleFont = largeTitleFont
             self.background = background
         }
     }
@@ -1110,7 +1114,7 @@ struct NavigationBar: View {
                 }
             } else if let title, items.principal.isEmpty, !isTitleCrowdedOut {
                 (_HeadlessNavigationBar.look(false).titleColor.map { title.foregroundColor($0) } ?? title)
-                    .font(.headline)
+                    .font(_HeadlessNavigationBar.look(false).titleFont ?? .headline)
                     .lineLimit(1)
                     .modifier(NavigationInlineTitleArrival(away: titleAway, barWidth: width))
                     .frame(maxWidth: .infinity)
@@ -1160,7 +1164,7 @@ struct NavigationBar: View {
 
     private func largeTitle(_ title: Text) -> some View {
         (_HeadlessNavigationBar.look(true).largeTitleColor.map { title.foregroundColor($0) } ?? title)
-            .font(.largeTitle.weight(.bold))
+            .font(_HeadlessNavigationBar.look(true).largeTitleFont ?? .largeTitle.weight(.bold))
             .lineLimit(1)
             .padding(.leading, Self.margin)
             .accessibilityAddTraits(.isHeader)

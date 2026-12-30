@@ -208,6 +208,15 @@ extension Animation {
             initialVelocity: initialVelocity)
     }
 
+    /// An interpolating spring animation of `spring`, that uses a damped spring model to produce values in the range of
+    /// one to zero, added to what other animations of the value are doing.
+    @_alwaysEmitIntoClient
+    public static func interpolatingSpring(_ spring: Spring, initialVelocity: Double = 0.0) -> Animation {
+        .interpolatingSpring(
+            mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping,
+            initialVelocity: initialVelocity)
+    }
+
     /// An interpolating spring animation that uses a damped spring
     /// model to produce values in the range [0, 1] that are then used
     /// to interpolate within the [from, to] range of the animated
