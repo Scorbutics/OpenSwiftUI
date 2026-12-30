@@ -1184,7 +1184,15 @@ extension ResolvedStyledText {
             !attachments.isEmpty ||
             suffix != .none ||
             layoutProperties.textShape != .bounds
-        if requiresTextLayoutManager {
+        // TextLayoutManager is not written yet, and stops at its first question. What asks for it (a text that ticks, a
+        // custom renderer) is drawn as any other text where nothing else can draw it.
+        #if canImport(Darwin)
+        let usesTextLayoutManager = requiresTextLayoutManager
+        #else
+        let usesTextLayoutManager = false
+        _ = requiresTextLayoutManager
+        #endif
+        if usesTextLayoutManager {
             return TextLayoutManager(
                 storage: storage,
                 layoutProperties: layoutProperties,
