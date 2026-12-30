@@ -206,7 +206,7 @@ package struct NonDarwinTextLayout {
     /// `line` cut before its text's end: at its head, or where as much of it is before the ellipsis as after it ("American
     /// Ex…al Gold Card", motu's Twenty, ios-apps run 52254263390).
     private static func truncatedBefore(_ line: Line, _ rest: NSAttributedString, isMiddle: Bool, start: Int, width maxWidth: CGFloat, measure: Measure) -> Line? {
-        let paragraph = (rest.string as NSString).range(of: "\n").location
+        let paragraph = (rest.string as NSString).rangeOfCharacter(from: .newlines).location
         let whole = paragraph == NSNotFound ? rest : rest.attributedSubstring(from: NSRange(location: 0, length: paragraph))
         let text = whole.string, ends = text.indices.map { $0.utf16Offset(in: text) } + [whole.length]
         guard ends.count > 1 else { return nil }
@@ -322,7 +322,8 @@ package struct NonDarwinTextLayout {
             // Words with the whitespace that follows them; a newline ends the line.
             var rest = Substring(run)
             while !rest.isEmpty {
-                if rest.first == "\n" {
+                // ("\r\n" is one character, and ends one line.)
+                if let first = rest.first, first.isNewline {
                     close()
                     include(font, shift: shift, spacing: spacing)
                     rest = rest.dropFirst()
@@ -335,7 +336,7 @@ package struct NonDarwinTextLayout {
                     rest = rest.dropFirst()
                     continue
                 }
-                var wordEnd = rest.firstIndex { $0 == " " || $0 == "\n" || $0 == "\t" } ?? rest.endIndex
+                var wordEnd = rest.firstIndex { $0 == " " || $0.isNewline || $0 == "\t" } ?? rest.endIndex
                 if attachment == nil, tracking == 0, let part = Self.breakWithin(rest[..<wordEnd]) { wordEnd = part }
                 var word = rest[rest.startIndex ..< wordEnd]
                 let spaceEnd = rest[wordEnd...].firstIndex { $0 != " " } ?? rest.endIndex

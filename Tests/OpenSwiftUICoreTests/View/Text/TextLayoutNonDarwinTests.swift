@@ -141,6 +141,9 @@ struct TextLayoutNonDarwinTests {
     @Test
     func newlineEndsTheLine() {
         #expect(layout("Ana\nBen", width: 1000).lines.map(\.width) == [30, 30])
+        // A server's lines end in two characters, which Swift takes for one.
+        #expect(layout("Ana\r\nBen", width: 1000).lines.map(\.width) == [30, 30])
+        #expect(layout("Ana\u{2028}Ben", width: 1000).lines.map(\.width) == [30, 30])
     }
 
     @Test
