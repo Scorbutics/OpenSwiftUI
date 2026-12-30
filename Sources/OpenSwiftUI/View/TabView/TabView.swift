@@ -252,8 +252,10 @@ private struct TabViewLayout: View {
                 }
             }
             if isPaged {
+                // Of a tab view that ignores the safe area, they are at its own end (memento's welcome, motu's ios-apps run
+                // 52720735771: their middle 22⅓ over the screen's), where its pages still keep clear of it.
                 PageIndex(count: subviews.count, selected: selected) { turn(to: $0) }
-                    .padding(.bottom, home)
+                    .padding(.bottom, min(home, safeArea.bottom))
             } else if !isBarHidden {
                 // Content under the bar shows through it blurred; at the content's end, and over what
                 // does not scroll, the bar has no background (motu's TabBarProbe, capture 51113133664).

@@ -50,6 +50,26 @@ struct HeadlessSymbolTests {
         #expect(!texts.contains { ($0.glyphs ?? []).contains { $0.text.contains("\u{FFFC}") } })
     }
 
+    /// CruiseControl's pencil.circle.fill (motu's ios-apps run 52720735771): in its own colours, a symbol in a filled
+    /// shape is white on it, and the shape in the foreground's.
+    @Test
+    func aMulticolorSymbolIsWhiteOnItsShape() throws {
+        let json = """
+        {"symbols": {"probe.circle.fill": {
+          "label": "Probe", "viewBox": [0, 0, 10, 10],
+          "path": "M0 0 L10 0 L10 10 L0 10 Z M4 4 L4 6 L6 6 L6 4 Z",
+          "sizes": [{"pointSize": 17, "weight": 0, "scale": "medium", "width": 20, "height": 20, "baseline": 16, "capHeight": 12}]
+        }}}
+        """
+        let view = Image(systemName: "probe.circle.fill").symbolRenderingMode(.multicolor).foregroundColor(Color(red: 0, green: 0, blue: 1))
+        _ = renderer(view)
+        HeadlessSymbols.table = try HeadlessSymbols.Table(json: Data(json.utf8))
+        defer { HeadlessSymbols.table = Self.table }
+        let page = _HeadlessRenderer(rootView: AnyView(view), width: 100, height: nil, scale: 2, safeArea: EdgeInsets())
+        let colors = page.render().items.compactMap { $0.color }
+        #expect(colors.map { [$0.red, $0.green, $0.blue, $0.alpha] } == [[0, 0, 1, 1], [1, 1, 1, 1]])
+    }
+
     @Test
     func aSymbolIsLaidOutInItsMeasuredBoxAndDrawnInItsForeground() throws {
         let snapshot = renderer(

@@ -393,6 +393,7 @@ package enum HeadlessSymbols {
         }
         if let mode = context.symbolRenderingMode ?? context.environment.symbolRenderingMode, mode.storage == .multicolor {
             contents.color = symbol.color.flatMap(ownColor)?.resolve(in: context.environment)
+            if symbol.color == nil { contents.whitenEnclosed() }
         }
         let scale = context.environment.displayScale
         var resolved = Image.Resolved(
@@ -447,6 +448,15 @@ package final class HeadlessSymbolContents: VectorImageContents {
         guard let parts = HeadlessSymbolParts.parts(of: name, path: path, in: drawn) else { return }
         self.parts = parts.map { ($0.level, HeadlessSymbolContents(self, path: $0.path)) }
         styleResolverMode = .init(foregroundLevels: 3, options: isPalette ? .foregroundPalette : [])
+    }
+
+    /// In colours of its own, a symbol in a filled shape is white on it, and the shape takes the foreground style
+    /// (CruiseControl's pencil.circle.fill in blue, motu's ios-apps run 52720735771).
+    fileprivate func whitenEnclosed() {
+        guard name.hasSuffix(".fill"), let parts = HeadlessSymbolParts.parts(of: name, path: path, in: drawn),
+              parts.count == 2, parts[0].level == 2 else { return }
+        self.parts = parts.enumerated().map { ($0.offset, HeadlessSymbolContents(self, path: $0.element.path)) }
+        self.parts[1].contents.color = Color.white.resolve(in: EnvironmentValues())
     }
 
     init(name: String, symbol: HeadlessSymbols.Symbol, size: CGSize, drawn: CGRect) {

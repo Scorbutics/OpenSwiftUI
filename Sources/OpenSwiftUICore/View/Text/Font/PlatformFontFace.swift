@@ -64,12 +64,28 @@ package final class PlatformFontFace: @unchecked Sendable {
     /// run 51936490132: 23 points at 17, 30 at 26, 32 at 28, 38 at 34, 75 at 70, 86 at 80).
     private static let emojiAdvances: [(size: CGFloat, advance: CGFloat)] = [(17, 23), (26, 30), (28, 32), (34, 38), (70, 75), (80, 86)]
 
-    package static func emojiAdvance(at size: CGFloat) -> CGFloat {
-        let first = emojiAdvances[0], last = emojiAdvances[emojiAdvances.count - 1]
+    /// How wide a Chinese, Japanese or Korean character is on iOS, in points, at a size: less than its em as it grows
+    /// (motu's recordings of an-app-from-scratch, run 52689017566: 17 at 17, 32 at 34; of Connect-4, run 52720735771: 26⅔ at 28).
+    private static let eastAsianAdvances: [(size: CGFloat, advance: CGFloat)] = [(17, 17), (28, 26 + 2.0 / 3), (34, 32)]
+
+    package static func eastAsianAdvance(at size: CGFloat) -> CGFloat { advance(at: size, in: eastAsianAdvances) }
+
+    package static func isEastAsian(_ character: Character) -> Bool {
+        switch character.unicodeScalars.first!.value {
+        case 0x2E80 ... 0x9FFF, 0xAC00 ... 0xD7A3, 0xF900 ... 0xFAFF, 0xFE30 ... 0xFE4F, 0xFF00 ... 0xFF60, 0x20000 ... 0x3FFFF: true
+        default: false
+        }
+    }
+
+    package static func emojiAdvance(at size: CGFloat) -> CGFloat { advance(at: size, in: emojiAdvances) }
+
+    /// The advance at `size` between those measured, in em.
+    private static func advance(at size: CGFloat, in measured: [(size: CGFloat, advance: CGFloat)]) -> CGFloat {
+        let first = measured[0], last = measured[measured.count - 1]
         guard size > first.size else { return first.advance / first.size }
         guard size < last.size else { return last.advance / last.size }
-        let next = emojiAdvances.firstIndex { $0.size >= size }!
-        let (a, b) = (emojiAdvances[next - 1], emojiAdvances[next])
+        let next = measured.firstIndex { $0.size >= size }!
+        let (a, b) = (measured[next - 1], measured[next])
         return (a.advance + (b.advance - a.advance) * (size - a.size) / (b.size - a.size)) / size
     }
 

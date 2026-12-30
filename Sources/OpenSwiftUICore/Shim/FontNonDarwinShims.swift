@@ -136,6 +136,12 @@ public class CTFont: CFCompatObject {
     }
 
     private func width(_ piece: (text: Substring, face: PlatformFontFace)) -> CGFloat {
+        if !piece.face.isEmoji, piece.face !== face, piece.text.contains(where: PlatformFontFace.isEastAsian) {
+            return piece.text.reduce(0) { total, character in
+                total + pointSize * (PlatformFontFace.isEastAsian(character)
+                    ? PlatformFontFace.eastAsianAdvance(at: pointSize) : piece.face.shapedAdvance(of: Substring(String(character))))
+            }
+        }
         guard piece.face.isEmoji else { return piece.face.shapedAdvance(of: piece.text) * pointSize }
         return CGFloat(piece.text.count) * PlatformFontFace.emojiAdvance(at: pointSize) * pointSize
     }
@@ -168,7 +174,7 @@ public class CTFont: CFCompatObject {
             return pieces
         }
         return face.pieces(of: Substring(text)).flatMap { piece -> [(text: String, file: String?, width: CGFloat, inset: CGFloat)] in
-            guard piece.face.isEmoji else { return [(String(piece.text), piece.face === face ? own : piece.face.path, width(piece), 0)] }
+            guard piece.face.isEmoji || (piece.face !== face && piece.text.contains(where: PlatformFontFace.isEastAsian)) else { return [(String(piece.text), piece.face === face ? own : piece.face.path, width(piece), 0)] }
             // Each in the middle of its room, as one with a measured advance.
             return piece.text.map { character in
                 let one = Substring(String(character)), room = width((one, piece.face))

@@ -308,5 +308,58 @@ struct HeadlessUnseenAppsTests {
         #expect(left.last == 0)
         #expect((right.last ?? 0) > 100, "\(right)")
     }
+
+    // The ones below: motu's ios-apps run 52720735771.
+
+    /// amazing-recipes: several items of the bottom bar with no spacer among them are at its start; a lone one is in its middle.
+    @Test
+    func severalItemsOfTheBottomBarStartIt() throws {
+        let two = renderer(NavigationStack {
+            Text("Page").toolbar {
+                ToolbarItem(placement: .bottomBar) { Button {} label: { Label { Text("Add") } icon: { Color.red.frame(width: 22 + 2.0 / 3, height: 22) } } }
+                ToolbarItem(placement: .bottomBar) { Button("Edit") {} }
+            }
+        })
+        let edit = try frame("Edit", in: two)
+        #expect(abs(edit.minX - 44) < 1, "\(edit)")
+        let one = renderer(NavigationStack { Text("Page").toolbar { ToolbarItem(placement: .bottomBar) { Button("Edit") {} } } })
+        let lone = try frame("Edit", in: one)
+        #expect(abs(lone.midX - 201) < 1, "\(lone)")
+    }
+
+    /// TwitterClone: an empty title said to be inline leaves no bar.
+    @Test
+    func anEmptyInlineTitleHasNoBar() throws {
+        func top(_ title: String) throws -> CGFloat {
+            try frame("Row", in: renderer(NavigationView { Text("Row").frame(maxHeight: .infinity, alignment: .top).navigationBarTitle(title, displayMode: .inline) })).minY
+        }
+        let named = try top("Home"), empty = try top("")
+        #expect(named - empty > 38, "\(named) \(empty)")
+    }
+
+    /// memento: the dots of pages that ignore the safe area are at the screen's end.
+    @Test
+    func theDotsOfPagesThatIgnoreTheSafeAreaAreAtTheEnd() throws {
+        func dots(_ isIgnoring: Bool) throws -> CGFloat {
+            let pages = TabView { Text("A"); Text("B") }.tabViewStyle(.page)
+            let r = isIgnoring ? renderer(pages.ignoresSafeArea()) : renderer(pages)
+            return try frame("Page 1 of 2", in: r).midY
+        }
+        let end = try dots(true), clear = try dots(false)
+        #expect(abs(end - 851.7) < 4, "\(end)")
+        #expect(abs(clear - 815) < 1, "\(clear)")
+    }
+
+    /// Connect-4 and an-app-from-scratch: a character of Chinese is less than its em wide in large text.
+    @Test
+    func aChineseCharactersWidthIsIOSs() throws {
+        for (size, wide) in [(17.0, 17.0), (28, 26.67), (34, 32)] {
+            for text in ["米", "の"] {
+                let ten = String(repeating: text, count: 10)
+                let width = try frame(ten, in: renderer(Text(ten).font(.system(size: size)).fixedSize())).width
+                #expect(abs(width / 10 - wide) < 0.1, "\(text) at \(size): \(width / 10)")
+            }
+        }
+    }
 }
 #endif

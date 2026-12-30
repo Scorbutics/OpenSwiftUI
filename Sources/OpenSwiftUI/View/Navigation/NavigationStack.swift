@@ -842,7 +842,10 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
             safeArea: EdgeInsets(top: frame.minY + safeArea.top, leading: 0, bottom: safeArea.bottom, trailing: 0),
             statusBarHeight: frame.minY + safeArea.top
         )
-        let titleText = title?.title
+        // An empty title said to be inline is none (TwitterCloneSwiftUI's `navigationBarTitle("", displayMode: .inline)`,
+        // motu's ios-apps run 52720735771: its list begins where the status bar ends).
+        let isEmptyTitle = mode == .inline && title?.title?._resolveText(in: EnvironmentValues()).isEmpty == true
+        let titleText = isEmptyTitle ? nil : title?.title
         // A title, or a principal item in its place, keeps the large title's band (the oracle,
         // capture 50331892333: ToolbarItemPlacement.principal with no title, a 96-point bar).
         let isLarge = (titleText != nil || !items.principal.isEmpty)
@@ -913,7 +916,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                 .modifier(NavigationLevelTranslation(dx: -shift))
             }
             if hasBottomBar {
-                BottomBar(items: items.bottom)
+                BottomBar(items: items.bottom, areApart: !items.isBottomGrouped)
                     .padding(.bottom, max(safeBottom, givenBottom))
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .accessibilityElement(children: .contain)
@@ -1375,21 +1378,27 @@ struct NavigationSearching {
 /// points at the stack's bottom, no background, its items in the middle of its lower 44 points, a lone one
 /// in the middle of its width (the same capture: bottomBar); a `Spacer` among them moves them to its
 /// margins (motu's recording of its app Bars, run 51826904194: a first button at 16, a last one's end at 386 of 402,
-/// their symbols at the large scale).
+/// their symbols at the large scale). Several with none among them are together at its start (amazing-recipes, run
+/// 52720735771): items said one by one have only their own room between them, and a first symbol's is in the margin
+/// (the plus drawn from 18⅔, "Edit" from 53⅓).
 private struct BottomBar: View {
     var items: [NavigationBarItems.Item]
+    /// Whether each is a toolbar item of its own.
+    var areApart: Bool
 
     static let height: CGFloat = 49
     static let itemsHeight: CGFloat = 44
 
     var body: some View {
-        HStack(spacing: NavigationBar.itemSpacing) {
+        let areSeveral = items.count > 1
+        HStack(spacing: areApart ? 0 : NavigationBar.itemSpacing) {
             ForEach(items.indices, id: \.self) { items[$0].view }
         }
         .imageScale(.large)
         .environment(\.barItemPlace, .bottom)
-        .padding(.horizontal, NavigationBar.margin)
-        .frame(maxWidth: .infinity)
+        .padding(.leading, NavigationBar.margin - (areSeveral && areApart ? NavigationBarButtonRoom.bottomIconSide : 0))
+        .padding(.trailing, NavigationBar.margin)
+        .frame(maxWidth: .infinity, alignment: areSeveral ? .leading : .center)
         .frame(height: Self.itemsHeight)
         .padding(.top, Self.height - Self.itemsHeight)
     }
@@ -1413,6 +1422,9 @@ struct NavigationBarItems {
 
     /// The bottom toolbar's items: a status item, or the bar's own.
     var bottom: [Item] = []
+
+    /// Whether some of the bottom toolbar's items came as a group.
+    var isBottomGrouped = false
 
     var isEmpty: Bool { leading.isEmpty && trailing.isEmpty && principal.isEmpty }
 
@@ -1441,6 +1453,7 @@ struct NavigationBarItems {
                 case .principal:
                     principal.append(Item(view: item.view))
                 case .status, .bottomBar:
+                    if case .group = entry.kind { isBottomGrouped = true }
                     bottom.append(Item(view: item.view))
                 default:
                     // WIP: among them the secondary actions, in a menu on an iPhone: menus do not open here
