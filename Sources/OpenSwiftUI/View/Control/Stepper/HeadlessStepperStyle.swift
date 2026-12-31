@@ -73,11 +73,14 @@ private struct HeadlessStepper: View {
         @ViewBuilder glyph: () -> Glyph
     ) -> some View {
         glyph()
+            // At the end of its range (FocusWater, motu's ios-apps run 52976059018: black at a half).
+            .opacity(action == nil ? 0.5 : 1)
             .frame(width: Self.segment, height: Self.height)
             .contentShape(Rectangle())
             .onTapGesture {
+                guard let action else { return }
                 configuration.onEditingChanged(true)
-                action?()
+                action()
                 configuration.onEditingChanged(false)
             }
             .accessibilityElement(children: .ignore)

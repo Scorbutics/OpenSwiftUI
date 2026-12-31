@@ -75,6 +75,8 @@ private struct KeyboardToolbar<ID, Items>: ViewModifier where Items: ToolbarCont
     #if !canImport(Darwin)
     @State private var keyboard = HeadlessKeyboardItems()
     @Environment(\.headlessKeyboardItems) private var outer
+    @Environment(\.isInNavigationLevel) private var isInNavigation
+    @Environment(\.isInTab) private var isInTab
     #endif
 
     func body(content: Content) -> some View {
@@ -84,10 +86,31 @@ private struct KeyboardToolbar<ID, Items>: ViewModifier where Items: ToolbarCont
         let _ = keyboard.outer = outer
         var toolbar = toolbar
         toolbar.keyboard = keyboard
-        return content.environment(\.headlessKeyboardItems, keyboard).modifier(toolbar)
+        let items = content.environment(\.headlessKeyboardItems, keyboard).modifier(toolbar)
+        return Group {
+            if isInNavigation || isInTab { items } else { items.modifier(WindowToolbar()) }
+        }
         #endif
     }
 }
+
+#if !canImport(Darwin)
+/// The bottom items of a toolbar no navigation takes, at the window's bottom; its others are not shown.
+private struct WindowToolbar: ViewModifier {
+    @State private var toolbar: ToolbarStorage?
+    @State private var version = 0
+
+    func body(content: Content) -> some View {
+        let items = NavigationBarItems(toolbar)
+        content
+            .onPreferenceChange(ToolbarKey.self) { toolbar = $0; version += 1 }
+            .transformPreference(HeadlessWindowBarKey.self) { bar in
+                guard bar == nil, !items.bottom.isEmpty else { return }
+                bar = HeadlessWindowBar(view: AnyView(BottomBar(items: items.bottom, areApart: !items.isBottomGrouped, isWindows: true)), version: version)
+            }
+    }
+}
+#endif
 
 // MARK: - ToolbarModifier
 

@@ -54,7 +54,6 @@ package enum HeadlessSymbols {
         package var drawn: [CGFloat]?
         /// The width, height and baseline before they were rounded to a pixel: what another point size is scaled from.
         package var exact: [CGFloat]?
-
         package init(
             pointSize: CGFloat, weight: CGFloat, scale: String,
             width: CGFloat, height: CGFloat, baseline: CGFloat, capHeight: CGFloat, drawn: [CGFloat]?
@@ -321,12 +320,29 @@ package enum HeadlessSymbols {
             // a share symbol beside a text of 40 points stands on the line 17's 18 gives, not the probe's 18.23.
             func pixels(_ value: CGFloat) -> CGFloat { (value * 3).rounded() / 3 }
             let scaled = size.width
+            // The room above and below the drawing is on the pixels itself, which makes the box taller or shorter (motu's
+            // Tenths, ios-apps run 53030289505: at 22 points circle, share, minus and trash ⅓ to ½ taller than scaled).
+            let around = around(pointSize: pointSize, scale: nearest.scale), more = pixels(around) - around
             size.width = pixels(exact[0] * ratio)
-            size.height = pixels(exact[1] * ratio)
-            size.baseline = pixels(size.baseline)
+            size.height = pixels(exact[1] * ratio + 2 * more)
+            size.baseline = pixels(size.baseline + more)
             size.drawn?[0] += (size.width - scaled) / 2
         }
         return size
+    }
+
+    /// The room above and below a symbol's drawing in its box, before it is on the pixels.
+    private static func around(pointSize: CGFloat, scale: String) -> CGFloat {
+        pointSize * 0.0684 * (scale == "small" ? 0.7 : scale == "large" ? 1.37 : 1)
+    }
+
+    /// How far a stack counts a symbol from its baseline: the room around the drawing is not (motu's Tenths, ios-apps run
+    /// 53030289505: a bar 2⅓, 3⅓ and 5 over a circle of 17, 22 and 34 points, and one point more under it).
+    private static func spacingOffset(of size: Size) -> CGFloat {
+        let around = around(pointSize: size.pointSize, scale: size.scale)
+        func pixels(_ value: CGFloat) -> CGFloat { (value * 3).rounded() / 3 }
+        guard let exact = size.exact, exact.count == 3 else { return size.height - size.baseline - pixels(around) }
+        return pixels((exact[1] - exact[2]) * size.pointSize / 17 - around)
     }
 
     private static func ownColor(_ name: String) -> Color? {
@@ -416,7 +432,8 @@ package enum HeadlessSymbols {
             baselineOffset: size.height - size.baseline,
             capHeight: size.capHeight,
             contentSize: box,
-            alignmentOrigin: .zero
+            alignmentOrigin: .zero,
+            spacingOffset: spacingOffset(of: size)
         )
         return resolved
     }

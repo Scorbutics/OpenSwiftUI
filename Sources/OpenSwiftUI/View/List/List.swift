@@ -93,10 +93,14 @@ struct ListRowSelection {
 /// A selection that can be none is of rows that say what is in it: a `ForEach`'s say their ids alone.
 private protocol OptionalSelection {
     static func value(of row: Subview) -> Any?
+    /// What it is a selection of, or nothing; and none.
+    var chosen: AnyHashable? { get }
+    static var none: Self { get }
 }
 
 extension Optional: OptionalSelection where Wrapped: Hashable {
     fileprivate static func value(of row: Subview) -> Any? { row.base.traits.tag(for: Wrapped.self) }
+    fileprivate var chosen: AnyHashable? { map { AnyHashable($0) } }
 }
 
 extension ListSelection {
@@ -127,6 +131,12 @@ extension ListSelection {
             return one
         case let .required(selection):
             var one = rows(false, { selection.wrappedValue == $0 }) { value, _ in selection.wrappedValue = value }
+            // An optional is one that can be none (ActionHub, motu's ios-apps run 52976059018: chosen as its list comes, the
+            // next column is shown).
+            if let none = (SelectionValue.self as? any OptionalSelection.Type)?.none as? SelectionValue {
+                one.chosen = { (selection.wrappedValue as? any OptionalSelection)?.chosen }
+                one.leave = { if one.chosen() != nil { selection.wrappedValue = none } }
+            }
             one.choose = { ($0.base as? SelectionValue).map { selection.wrappedValue = $0 } != nil }
             return one
         case let .multiple(selection?):

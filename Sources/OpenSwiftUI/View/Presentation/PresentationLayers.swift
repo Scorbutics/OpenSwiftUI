@@ -164,6 +164,8 @@ struct PresentedLayerSource: View {
         environment.listChoosesValue = nil
         environment.navigationSearchAround = nil
         environment.isTintDimmed = false
+        // `tint` goes on in what is presented, `accentColor` does not (motu's Tints, ios-apps run 53032234026).
+        if [.sheet, .formSheet, .cover, .popover].contains(kind) { environment.accentColor = nil }
         return environment
     }
 }

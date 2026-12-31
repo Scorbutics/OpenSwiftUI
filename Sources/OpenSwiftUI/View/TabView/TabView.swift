@@ -140,6 +140,11 @@ private struct HeadlessTabBarHoldKey: EnvironmentKey {
     static var defaultValue: _HeadlessTabBarHold? { nil }
 }
 
+extension EnvironmentValues {
+    /// In a tab of a tab view.
+    @Entry var isInTab = false
+}
+
 @_spi(Headless)
 extension EnvironmentValues {
     /// The bar of the tab view this is in, or nil.
@@ -293,6 +298,7 @@ private struct TabViewLayout: View {
 
     private func tab(_ index: Int, top: CGFloat, barHeight: CGFloat, below: CGFloat) -> some View {
         subviews[index]
+            .environment(\.isInTab, true)
             .onPreferenceChange(ContentUnderBottomBarKey.self) { isCovered in
                 if isCovered { covered.insert(index) } else { covered.remove(index) }
             }

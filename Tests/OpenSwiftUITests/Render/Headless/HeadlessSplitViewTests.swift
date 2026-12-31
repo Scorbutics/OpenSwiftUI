@@ -94,6 +94,36 @@ struct HeadlessSplitViewTests {
         #expect(texts(r).contains("Detail 2 b"))
     }
 
+    /// ActionHub (motu's ios-apps run 52976059018): made and chosen from the empty page, the first one is shown.
+    @Test
+    func aRowChosenAsTheListComesShowsTheNext() throws {
+        struct Hub: View {
+            @State private var made: [Int] = []
+            @State private var chosen: Int?
+            var body: some View {
+                NavigationSplitView {
+                    Group {
+                        if made.isEmpty {
+                            ContentUnavailableView { Text("None yet") } actions: {
+                                Button("Make one") { withAnimation { made = [7]; chosen = 7 } }
+                            }
+                        } else {
+                            List(selection: $chosen) { ForEach(made, id: \.self) { Text("Number \($0)").tag($0 as Int?) } }
+                        }
+                    }
+                    .navigationTitle("Hub")
+                } detail: {
+                    if let chosen { Text("Detail \(chosen)") } else { Text("Nothing chosen") }
+                }
+            }
+        }
+        let r = renderer(Hub(), touches: true)
+        try touch("Make one", in: r)
+        #expect(texts(r).contains("Detail 7"))
+        back(r)
+        #expect(texts(r).contains("Number 7"))
+    }
+
     /// motu's recording of Voyager (run 52244870549).
     @Test
     func aURLOfTheAppsOwnSchemeIsGivenBackToIt() {

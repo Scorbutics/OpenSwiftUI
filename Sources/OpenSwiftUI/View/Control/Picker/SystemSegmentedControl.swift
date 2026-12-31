@@ -140,6 +140,8 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
 
     private func title(_ segment: Subview, isSelected: Bool, _ configuration: ResolvedSegmentedControl) -> some View {
         segment
+            // Of a label, the control takes the title (FocusWater, motu's ios-apps run 52976059018).
+            .labelStyle(.titleOnly)
             .font(.system(size: 13, weight: isSelected ? .medium : .regular))
             // A symbol is an image made before the control sets its titles' size (motu's recording
             // of SwiftUI-ToDos-App, run 52295524309: a heart 20.67 wide, as at 17 points).

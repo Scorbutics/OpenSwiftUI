@@ -27,12 +27,17 @@ extension Image {
 
         package var backgroundSize: CGSize
 
+        /// What a stack counts the image from under its baseline, where that is not its own offset.
+        package var spacingOffset: CGFloat?
+
         package init(
             baselineOffset: CGFloat,
             capHeight: CGFloat,
             contentSize: CGSize,
-            alignmentOrigin: CGPoint
+            alignmentOrigin: CGPoint,
+            spacingOffset: CGFloat? = nil
         ) {
+            self.spacingOffset = spacingOffset
             self.baselineOffset = baselineOffset
             self.capHeight = capHeight
             self.contentSize = contentSize
@@ -448,11 +453,12 @@ private struct ResolvedImageLayoutEngine: LayoutEngine {
         let baselineOffset = layoutMetrics.baselineOffset
         let alignmentOriginY = layoutMetrics.alignmentOrigin.y
         let sum = baselineOffset + alignmentOriginY
+        let edgeOffset = layoutMetrics.spacingOffset ?? baselineOffset
         return Spacing(minima: [
             .init(category: .textToText, edge: .top): .distance(0),
             .init(category: .textToText, edge: .bottom): .distance(0),
-            .init(category: .edgeAboveText, edge: .top): .distance(baselineOffset),
-            .init(category: .edgeBelowText, edge: .bottom): .distance(baselineOffset + 1.0),
+            .init(category: .edgeAboveText, edge: .top): .distance(edgeOffset),
+            .init(category: .edgeBelowText, edge: .bottom): .distance(edgeOffset + 1.0),
             .init(category: .textBaseline, edge: .bottom): .distance(-sum),
             .init(category: .textBaseline, edge: .top): .distance(-(layoutMetrics.contentSize.height - sum)),
         ])

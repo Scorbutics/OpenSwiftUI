@@ -160,6 +160,48 @@ package enum PresentedLayerIDs {
     }
 }
 
+/// A toolbar at the window's bottom: the bottom items of a toolbar that is in no navigation (motu's Tenths, ios-apps run
+/// 53030289505: around a stack, tabs or a plain view, 49 points over the home bar, and all of the app keeps clear of it).
+package struct HeadlessWindowBar: Equatable {
+    package static let height: CGFloat = 49
+
+    package var view: AnyView
+    package var version: Int
+
+    package init(view: AnyView, version: Int) {
+        self.view = view
+        self.version = version
+    }
+
+    package static func == (lhs: HeadlessWindowBar, rhs: HeadlessWindowBar) -> Bool { lhs.version == rhs.version }
+}
+
+package struct HeadlessWindowBarKey: PreferenceKey {
+    package static var defaultValue: HeadlessWindowBar? { nil }
+
+    package static func reduce(value: inout HeadlessWindowBar?, nextValue: () -> HeadlessWindowBar?) { value = value ?? nextValue() }
+}
+
+/// The app over the window's own bottom bar: to what is in it, that is as the home bar is.
+private struct OverWindowBar: ViewModifier {
+    var bar: HeadlessWindowBar?
+
+    func body(content: Content) -> some View {
+        let height = bar == nil ? 0 : HeadlessWindowBar.height
+        let insets = EdgeInsets(top: 0, leading: 0, bottom: height, trailing: 0)
+        // The app stays the same one as the bar comes and goes; where it can be drawn once and done, it is as it was.
+        if HeadlessKeyboard.isShown || bar != nil {
+            content
+                .transformEnvironment(\._headlessWindow) { $0?.safeArea.bottom += height }
+                .padding(insets)
+                .modifier(_SafeAreaInsetsModifier(elements: [.init(regions: .container, insets: insets)]))
+                .overlay(alignment: .bottom) { bar?.view.frame(height: height) }
+        } else {
+            content
+        }
+    }
+}
+
 /// A headless renderer's root: the app, and over it what it presents.
 package struct HeadlessPresentationRoot: View {
     package var content: AnyView
@@ -178,6 +220,9 @@ package struct HeadlessPresentationRoot: View {
 
     @State
     private var lowSheets: [Int: LowSheet] = [:]
+
+    @State
+    private var bar: HeadlessWindowBar?
 
     package init(content: AnyView, window: CGSize, topInset: CGFloat, bottomInset: CGFloat = 0) {
         self.content = content
@@ -213,6 +258,8 @@ package struct HeadlessPresentationRoot: View {
             // Receded, its corners are rounded to 10 points (the oracle's presenter layer: corner 10),
             // and it is dimmed by black at 12 % (the dimming view over it: rgba(0, 0, 0, 0.12)).
             avoidingKeyboard(content, isOver: top == nil)
+                .modifier(OverWindowBar(bar: bar))
+                .onPreferenceChange(HeadlessWindowBarKey.self) { bar = $0 }
                 .environment(\.isTintDimmed, isTintDimmed)
                 .overlay {
                     if isReceded {
@@ -299,6 +346,7 @@ package struct HeadlessPresentationRoot: View {
             }
         }
         .transformPreference(PresentedLayersKey.self) { $0 = [] }
+        .transformPreference(HeadlessWindowBarKey.self) { $0 = nil }
         .transformPreference(PresenterFrameKey.self) { $0 = .zero }
     }
 

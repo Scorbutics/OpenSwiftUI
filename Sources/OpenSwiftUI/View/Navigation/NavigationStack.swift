@@ -682,6 +682,8 @@ private struct NavigationLevel<Content: View>: View {
         GeometryReader { proxy in
             let root = content.transformEnvironment(\.self) { environment in
                 environment.isNavigationSplitDetail = false
+                // In a navigation the tint around is the accent colour too (motu's Tints, ios-apps run 53032234026).
+                if let tint = environment.tintColor { environment.accentColor = tint }
                 environment.navigationBackAround = back
                 // A pushed view is presented: dismissing it pops it.
                 guard let back else { return }
@@ -1425,16 +1427,18 @@ struct NavigationSearching {
 /// their symbols at the large scale). Several with none among them are together at its start (amazing-recipes, run
 /// 52720735771): items said one by one have only their own room between them, and a first symbol's is in the margin
 /// (the plus drawn from 18⅔, "Edit" from 53⅓).
-private struct BottomBar: View {
+struct BottomBar: View {
     var items: [NavigationBarItems.Item]
     /// Whether each is a toolbar item of its own.
     var areApart: Bool
+    /// The window's own: a lone item is at its start too (motu's Tenths, ios-apps run 53030289505: "Add" 55 wide from 0).
+    var isWindows = false
 
     static let height: CGFloat = 49
     static let itemsHeight: CGFloat = 44
 
     var body: some View {
-        let areSeveral = items.count > 1
+        let areSeveral = items.count > 1 || isWindows
         HStack(spacing: areApart ? 0 : NavigationBar.itemSpacing) {
             ForEach(items.indices, id: \.self) { items[$0].view }
         }
