@@ -294,6 +294,8 @@ struct ListBody<Content: View>: View {
                                     // Asked for, it is instead of the 35 there are (SwiftLift's statistics, run 51857508525: 15).
                                     addedSpacing: index == 0 ? 0 : (sectionSpacing?.value).map { $0 - ListMetrics.sectionGap } ?? 0
                                 )
+                                // A held header is drawn over the next one, which comes under it (Pins, run 52920385358).
+                                .zIndex(style.isPlain ? -Double(index) : 0)
                             }
                         }
                     }
@@ -536,15 +538,18 @@ struct ListSectionView: View {
     /// More between it and the section before, or less.
     let addedSpacing: CGFloat
 
+    @Environment(\.headerProminence) private var prominence
+
     var body: some View {
         let rows = section.content.enumerated()
         // A plain list's footer is a row like the others; an inset one's, drawn as its header is.
         let footerIsRow = style == .plain
         VStack(alignment: .leading, spacing: 0) {
             if !section.header.isEmpty {
-                ListSectionHeader(header: section.header, style: style, isProminent: (section.header.first ?? section.content.first)?[ListHeaderProminenceTraitKey.self] == .increased || section.content.first?[ListHeaderProminenceTraitKey.self] == .increased)
+                ListSectionHeader(header: section.header, style: style, isProminent: (section.header.first?[ListHeaderProminenceTraitKey.self] ?? section.content.first?[ListHeaderProminenceTraitKey.self] ?? prominence) == .increased)
                     // The section before keeps a footer's room, though it has none.
                     .padding(.top, isFirst || followsFooter || style.isPlain ? 0 : max(0, ListMetrics.gapUnderCard + addedSpacing))
+                    .zIndex(1)
             } else if !style.isPlain, !isUnderLargeTitle {
                 Color.clear.frame(height: max(0, (followsFooter ? ListMetrics.gapUnderFooter : ListMetrics.sectionGap) + addedSpacing))
             }
@@ -574,6 +579,7 @@ struct ListSectionView: View {
                 ListSectionFooter(footer: section.footer, style: style)
             }
         }
+        .pinnedSection()
     }
 
     /// Above the section's first row: a grouped list's from edge to edge; a plain list's under a header, or
@@ -641,6 +647,8 @@ struct ListSectionHeader: View {
     /// 51857508525).
     @State private var hasButton = false
 
+    @Environment(\.scrollHost) private var host
+
     /// `headerProminence(.increased)`: the title of what is under it, in its own case (motu's Presses, run 52182320451: 43
     /// tall where the others are 38⅔, 4⅓ under the section before).
     static var prominentFont: Font { .system(size: 20, weight: .semibold) }
@@ -669,6 +677,9 @@ struct ListSectionHeader: View {
             .accessibilityElement(children: hasButton ? .contain : .combine)
             .accessibilityAddTraits(hasButton ? [] : .isHeader)
             .onPreferenceChange(ListHeaderButtonKey.self) { hasButton = $0 }
+            // Held at the list's top, its rows show through it as through a bar (motu's Pins, run 52916160210).
+            .background { if style.isPlain { BarBackground().shownWhileHeld(below: ListMetrics.plainHeaderGap) } }
+            .pinned(style.isPlain, along: .vertical, by: host, untilNext: ListMetrics.plainHeaderGap)
             // Read after the section's rows, as a collection view orders its cells before their
             // header (the oracle: Section(header:) in a List reads its row, then its header).
             .accessibilitySortPriority(-1)

@@ -10,6 +10,8 @@ package import OpenSwiftUICore
 /// How a scroll view tells the navigation bar over it how far its content is scrolled from its top.
 final class BarScroll {
     var moved: (CGFloat) -> Void = { _ in }
+    /// What a large title takes of the content's first scrolling.
+    var titleHeight: CGFloat = 0
 }
 
 private struct NavigationBarScrollKey: EnvironmentKey {
@@ -80,8 +82,8 @@ extension EnvironmentValues {
 /// fitted to its two bars over yellow and white rows, 3 levels of 255 off on average; other colours under
 /// them, and the dark tint, are not measured.
 struct BarBackground: View {
-    /// The bar's edge towards the content.
-    var edge: VerticalEdge
+    /// The bar's edge towards the content, where its line is; without one, no line.
+    var edge: VerticalEdge?
 
     static let line: CGFloat = 1.0 / 3
 
@@ -95,9 +97,9 @@ struct BarBackground: View {
             Color(red: tint, green: tint, blue: tint, opacity: 0.86)
         }
         .overlay(alignment: edge == .top ? .top : .bottom) {
-            (colorScheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.3))
+            if let edge { (colorScheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.3))
                 .frame(height: Self.line)
-                .offset(y: edge == .top ? -Self.line : Self.line)
+                .offset(y: edge == .top ? -Self.line : Self.line) }
         }
         .accessibilityHidden(true)
     }

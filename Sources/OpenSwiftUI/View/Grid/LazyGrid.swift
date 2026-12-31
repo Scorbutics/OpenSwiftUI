@@ -64,9 +64,9 @@ public struct PinnedScrollableViews: OptionSet, Sendable {
 @available(OpenSwiftUI_v2_0, *)
 public struct LazyVGrid<Content>: View where Content: View {
     var columns: [GridItem]
-    @State private var line = LazyLine()
     var alignment: HorizontalAlignment
     var spacing: CGFloat?
+    var pinnedViews: PinnedScrollableViews
     var content: Content
 
     /// Creates a grid that grows vertically.
@@ -80,13 +80,17 @@ public struct LazyVGrid<Content>: View where Content: View {
         self.columns = columns
         self.alignment = alignment
         self.spacing = spacing
+        self.pinnedViews = pinnedViews
         self.content = content()
     }
 
     public var body: some View {
-        LazyRows(axis: .vertical, line: line, least: columns.count) {
-            LazyGridLayout(tracks: columns, alignment: Alignment(horizontal: alignment, vertical: .top), spacing: spacing, axis: .vertical, line: line) {
-                content
+        let grid = LazyGrid(tracks: columns, alignment: Alignment(horizontal: alignment, vertical: .top), spacing: spacing, axis: .vertical)
+        if pinnedViews.isEmpty {
+            grid { content }
+        } else {
+            PinnedSections(axis: .vertical, pinnedViews: pinnedViews, line: VStackLayout(alignment: alignment, spacing: spacing), spacing: spacing, content: content) { views in
+                grid { ForEach(views) { $0 } }
             }
         }
     }
@@ -101,9 +105,9 @@ extension LazyVGrid: Sendable {}
 @available(OpenSwiftUI_v2_0, *)
 public struct LazyHGrid<Content>: View where Content: View {
     var rows: [GridItem]
-    @State private var line = LazyLine()
     var alignment: VerticalAlignment
     var spacing: CGFloat?
+    var pinnedViews: PinnedScrollableViews
     var content: Content
 
     /// Creates a grid that grows horizontally.
@@ -117,13 +121,17 @@ public struct LazyHGrid<Content>: View where Content: View {
         self.rows = rows
         self.alignment = alignment
         self.spacing = spacing
+        self.pinnedViews = pinnedViews
         self.content = content()
     }
 
     public var body: some View {
-        LazyRows(axis: .horizontal, line: line, least: rows.count) {
-            LazyGridLayout(tracks: rows, alignment: Alignment(horizontal: .leading, vertical: alignment), spacing: spacing, axis: .horizontal, line: line) {
-                content
+        let grid = LazyGrid(tracks: rows, alignment: Alignment(horizontal: .leading, vertical: alignment), spacing: spacing, axis: .horizontal)
+        if pinnedViews.isEmpty {
+            grid { content }
+        } else {
+            PinnedSections(axis: .horizontal, pinnedViews: pinnedViews, line: HStackLayout(alignment: alignment, spacing: spacing), spacing: spacing, content: content) { views in
+                grid { ForEach(views) { $0 } }
             }
         }
     }
@@ -131,6 +139,34 @@ public struct LazyHGrid<Content>: View where Content: View {
 
 @available(*, unavailable)
 extension LazyHGrid: Sendable {}
+
+// MARK: - LazyGrid
+
+/// What makes a grid of some views, all of its own or a section's.
+private struct LazyGrid {
+    var tracks: [GridItem]
+    var alignment: Alignment
+    var spacing: CGFloat?
+    var axis: Axis
+
+    func callAsFunction<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        LazyGridRows(grid: self, content: content())
+    }
+}
+
+private struct LazyGridRows<Content: View>: View {
+    var grid: LazyGrid
+    var content: Content
+    @State private var line = LazyLine()
+
+    var body: some View {
+        LazyRows(axis: grid.axis, line: line, least: grid.tracks.count) {
+            LazyGridLayout(tracks: grid.tracks, alignment: grid.alignment, spacing: grid.spacing, axis: grid.axis, line: line) {
+                content
+            }
+        }
+    }
+}
 
 // MARK: - LazyGridLayout
 

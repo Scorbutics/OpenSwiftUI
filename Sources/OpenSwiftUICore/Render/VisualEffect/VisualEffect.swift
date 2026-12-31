@@ -6,7 +6,8 @@
 //  Status: Complete
 //  ID: A1DA12B420751F87F32B6BD40CB1B226 (SwiftUICore)
 
-import Foundation
+package import Foundation
+package import OpenCoreGraphicsShims
 import OpenAttributeGraphShims
 
 // MARK: - VisualEffect
@@ -108,9 +109,18 @@ struct VisualEffectModifier<Effect>: PrimitiveViewModifier where Effect: VisualE
         inputs: _ViewInputs,
         body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
     ) -> _ViewOutputs {
+        makeView(modifier: modifier, position: inputs.position, inputs: inputs, body: body)
+    }
+
+    nonisolated fileprivate static func makeView(
+        modifier: _GraphValue<Self>,
+        position: Attribute<CGPoint>,
+        inputs: _ViewInputs,
+        body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
+    ) -> _ViewOutputs {
         let child = Attribute(Child(
             modifier: modifier.value,
-            position: inputs.position,
+            position: position,
             size: inputs.size,
             transform: inputs.transform,
             environment: inputs.environment,
@@ -159,5 +169,76 @@ struct VisualEffectModifier<Effect>: PrimitiveViewModifier where Effect: VisualE
             )
             value = modifier.effect(EmptyVisualEffect(), proxy)
         }
+    }
+}
+
+// MARK: - DrawnVisualEffectModifier
+
+/// A visual effect of where the view is drawn, frame by frame as an animation moves it, not of where it is going.
+private struct DrawnVisualEffectModifier<Effect>: PrimitiveViewModifier where Effect: VisualEffect {
+    var base: VisualEffectModifier<Effect>
+
+    nonisolated static func _makeView(
+        modifier: _GraphValue<Self>,
+        inputs: _ViewInputs,
+        body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
+    ) -> _ViewOutputs {
+        VisualEffectModifier.makeView(
+            modifier: modifier[offset: { .of(&$0.base) }],
+            position: inputs.animatedPosition(),
+            inputs: inputs,
+            body: body
+        )
+    }
+
+    nonisolated static func _makeViewList(
+        modifier: _GraphValue<Self>,
+        inputs: _ViewListInputs,
+        body: @escaping (_Graph, _ViewListInputs) -> _ViewListOutputs
+    ) -> _ViewListOutputs {
+        makeMultiViewList(modifier: modifier, inputs: inputs, body: body)
+    }
+
+    nonisolated static func _viewListCount(
+        inputs: _ViewListCountInputs,
+        body: (_ViewListCountInputs) -> Int?
+    ) -> Int? {
+        body(inputs)
+    }
+}
+
+/// An offset an animation does not interpolate: it is given one for each frame.
+private struct DrawnOffsetEffect: GeometryEffect, Sendable {
+    var offset: CGSize
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: offset.width, y: offset.height))
+    }
+
+    typealias AnimatableData = EmptyAnimatableData
+}
+
+/// An opacity an animation does not interpolate.
+private struct DrawnOpacityEffect: RendererEffect, Sendable {
+    var opacity: Double
+
+    func effectValue(size: CGSize) -> DisplayList.Effect { .opacity(Float(opacity)) }
+
+    typealias AnimatableData = EmptyAnimatableData
+}
+
+extension View {
+    /// Moves the view from where each frame draws it.
+    nonisolated package func drawnOffset(_ offset: @escaping (GeometryProxy) -> CGSize) -> some View {
+        modifier(DrawnVisualEffectModifier(base: VisualEffectModifier { content, proxy in
+            content.geometryEffect(DrawnOffsetEffect(offset: offset(proxy)))
+        }))
+    }
+
+    /// How opaque the view is, from where each frame draws it.
+    nonisolated package func drawnOpacity(_ opacity: @escaping (GeometryProxy) -> Double) -> some View {
+        modifier(DrawnVisualEffectModifier(base: VisualEffectModifier { content, proxy in
+            content.rendererEffect(DrawnOpacityEffect(opacity: opacity(proxy)))
+        }))
     }
 }

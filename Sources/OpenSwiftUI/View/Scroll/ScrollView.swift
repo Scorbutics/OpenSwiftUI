@@ -245,6 +245,7 @@ private struct ScrollingContent<Content: View>: View {
         }
         .modifier(ScrollViewPlatformGroup(clipOutsets: outsets))
         .modifier(ScrollViewHitClip(outsets: outsets))
+        .holdsPinnedViews(of: requests)
         .onGeometryChange(for: ScrollViewport.self, of: { ScrollViewport(size: $0.size, insets: $0.safeAreaInsets) }) {
             viewport = $0
             tellBars(touching: $0.insets)
@@ -428,7 +429,9 @@ private struct ScrollingContent<Content: View>: View {
         case .edge(.bottom): there.y = upper.height
         case .edge(.leading): there.x = 0
         case .edge(.trailing): there.x = upper.width
-        case let .offset(x, y): there = CGPoint(x: x ?? here.x, y: y ?? here.y)
+        // Below its start, from under the small bar: what is scrolled to is under it (motu's Pins, run 52920385358: 52
+        // further than from under the large title).
+        case let .offset(x, y): there = CGPoint(x: x ?? here.x, y: y.map { $0 > 0 ? $0 + (navigationBar?.titleHeight ?? 0) : $0 } ?? here.y)
         }
         settle(from: here, at: CGPoint(
             x: axes.contains(.horizontal) ? min(max(there.x, 0), upper.width) : here.x,

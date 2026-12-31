@@ -5,8 +5,7 @@
 //  Written from the public interface and documentation of SwiftUI (MIT).
 //  Status: WIP. A lazy stack makes its children as they come near what its scroll view shows (`LazyRows`), and
 //  takes the whole length it is offered across its axis: the oracle's LazyVStack spans the width
-//  its row offers it (its children placed by its alignment in it), as a lazy grid does. Pinned
-//  section headers and footers are not pinned yet.
+//  its row offers it (its children placed by its alignment in it), as a lazy grid does.
 //
 
 public import OpenSwiftUICore
@@ -38,9 +37,18 @@ public struct LazyVStack<Content>: View where Content: View {
     public var body: some View {
         // With no spacing given, what its views prefer, as in a VStack (the oracle, motu's recording of EasyCrypto, run
         // 51589440962: padded cells 8 apart; two texts, none).
-        LazyRows(axis: .vertical) {
-            VStack(alignment: alignment, spacing: spacing) {
-                content
+        Group {
+            if pinnedViews.isEmpty {
+                LazyRows(axis: .vertical) {
+                    VStack(alignment: alignment, spacing: spacing) {
+                        content
+                    }
+                }
+            } else {
+                let line = VStackLayout(alignment: alignment, spacing: spacing)
+                PinnedSections(axis: .vertical, pinnedViews: pinnedViews, line: line, spacing: spacing, content: content) { rows in
+                    LazyRows(axis: .vertical) { line { ForEach(rows) { $0 } } }
+                }
             }
         }
         // The oracle's lazy stack is a point taller than its rows: they begin a third of a point
@@ -84,9 +92,14 @@ public struct LazyHStack<Content>: View where Content: View {
     @Environment(\.scrollHost) private var host
 
     public var body: some View {
-        LazyRows(axis: .horizontal) {
-            LazyLineLayout(stack: HStackLayout(alignment: alignment, spacing: spacing), scroll: host?.along(.horizontal)) {
-                content
+        let line = LazyLineLayout(stack: HStackLayout(alignment: alignment, spacing: spacing), scroll: host?.along(.horizontal))
+        Group {
+            if pinnedViews.isEmpty {
+                LazyRows(axis: .horizontal) { line { content } }
+            } else {
+                PinnedSections(axis: .horizontal, pinnedViews: pinnedViews, line: line, spacing: spacing, content: content) { rows in
+                    LazyRows(axis: .horizontal) { line { ForEach(rows) { $0 } } }
+                }
             }
         }
         // As tall as it is offered, as LazyVStack is as wide (the oracle, motu's recording of TrelloClone, run

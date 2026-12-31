@@ -896,6 +896,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         // A tab bar under the stack is safe area it was given; so is the keyboard, which goes over the bars.
         let givenBottom = keyboard.height > 0 ? keyboard.containerBottom : givenBottom
         let bottom = max(safeBottom, givenBottom) + (hasBottomBar ? BottomBar.height : 0)
+        let _: Void = barScroll.titleHeight = hasBar ? largeHeight : 0
         ZStack(alignment: .top) {
             NavigationRootLayout { root }
                 .environment(\.navigationBarScroll, hasBar ? barScroll : nil)

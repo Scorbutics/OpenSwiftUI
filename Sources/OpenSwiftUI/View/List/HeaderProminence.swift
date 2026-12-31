@@ -20,9 +20,9 @@ private struct HeaderProminenceKey: EnvironmentKey {
     static var defaultValue: Prominence { .standard }
 }
 
-/// As the environment has it, on each view of the section: a list draws the header itself.
+/// As the environment has it, on each view of the section: a list draws the header itself. Without one, it is the list's.
 struct ListHeaderProminenceTraitKey: _ViewTraitKey {
-    static var defaultValue: Prominence { .standard }
+    static var defaultValue: Prominence? { nil }
 }
 
 @available(OpenSwiftUI_v3_0, *)
