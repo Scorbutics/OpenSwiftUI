@@ -26,6 +26,8 @@ package struct SystemFontMetrics: Decodable {
         var display: [[CGFloat]]
         /// A digit's advance where all have one (`monospacedDigit`), at 17 and at 28.
         var digit: [CGFloat]?
+        /// The ``Font/Width`` of a narrow or a wide font, whose rows may stop short of `characters`.
+        var width: CGFloat?
     }
 
     package struct Kerns: Decodable {
@@ -74,10 +76,13 @@ package struct SystemFontMetrics: Decodable {
     /// A font at one size, its advances in points.
     package final class Sized: @unchecked Sendable {
         /// By scalar; `nil` where the table has none.
-        private let advances: [UInt32: CGFloat]
+        fileprivate let advances: [UInt32: CGFloat]
         private let kerns: [UInt64: CGFloat]
+        /// How much wider the font's letters are than its standard width's.
+        package let stretch: CGFloat
 
-        fileprivate init(advances: [UInt32: CGFloat], kerns: [UInt64: CGFloat]) {
+        fileprivate init(advances: [UInt32: CGFloat], kerns: [UInt64: CGFloat], stretch: CGFloat) {
+            self.stretch = stretch
             self.advances = advances
             self.kerns = kerns
         }
@@ -105,6 +110,7 @@ package struct SystemFontMetrics: Decodable {
         var design: Font.Design?
         var italic: Bool
         var monospacedDigit: Bool
+        var width: CGFloat
     }
 
     private static let lock = NSLock()
@@ -115,7 +121,8 @@ package struct SystemFontMetrics: Decodable {
         guard descriptor.familyName == nil, let table = current else { return nil }
         let key = Key(
             size: descriptor.pointSize, weight: descriptor.weight, design: descriptor.design,
-            italic: descriptor.italic, monospacedDigit: descriptor.monospacedDigit
+            italic: descriptor.italic, monospacedDigit: descriptor.monospacedDigit,
+            width: descriptor.width
         )
         lock.lock()
         defer { lock.unlock() }
@@ -134,7 +141,10 @@ package struct SystemFontMetrics: Decodable {
         case .serif?: "serif"
         default: "default"
         }
-        let family = faces.filter { $0.design == design }
+        // The nearest of the widths measured, of the system font's own design.
+        let width = key.width == 0 || design != "default" ? nil : faces.filter { $0.design == design }.map(\.width)
+            .min { abs(($0 ?? 0) - key.width) < abs(($1 ?? 0) - key.width) } ?? nil
+        let family = faces.filter { $0.design == design && $0.width == width }
         // Of an italic, only some weights are measured: the upright's stand for the others.
         let slanted = family.filter { $0.italic == key.italic }
         let candidates = (slanted.isEmpty ? family : slanted).sorted { $0.weight < $1.weight }
@@ -155,7 +165,7 @@ package struct SystemFontMetrics: Decodable {
             for value in 0x30 ... 0x39 { advances[UInt32(value)] = width }
         }
         var kerns: [UInt64: CGFloat] = [:]
-        if design == "default" {
+        if design == "default", width == nil {
             // Pairs are measured at two weights in a text size and at one in a large size.
             let isLarge = key.size >= 24
             let measured = self.kerns.filter { ($0.size >= 24) == isLarge }
@@ -166,7 +176,17 @@ package struct SystemFontMetrics: Decodable {
                 }
             }
         }
-        return Sized(advances: advances, kerns: kerns)
+        var stretch: CGFloat = 1
+        if width != nil {
+            var standard = key
+            standard.width = 0
+            // The letters', together: as much of each one's shape is its sides.
+            let letters = (UInt32(0x41) ... 0x5A).map { $0 } + (UInt32(0x61) ... 0x7A)
+            let own = letters.reduce(0) { $0 + (advances[$1] ?? 0) }
+            let normal = make(standard).map { font in letters.reduce(0) { $0 + (font.advances[$1] ?? 0) } } ?? 0
+            if own > 0, normal > 0 { stretch = own / normal }
+        }
+        return Sized(advances: advances, kerns: kerns, stretch: stretch)
     }
 
     /// The value at `x` of points `[x, value]` in order: between two, on the line between them.

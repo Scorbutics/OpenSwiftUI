@@ -277,7 +277,7 @@ extension Font {
         public static let standard: Font.Width = .init(kCTFontWidthStandard)
         public static let expanded: Font.Width = .init(kCTFontWidthExpanded)
         #else
-        // Without CoreText, distinct widths around the standard one. The lab's font (Inter) has
+        // What iOS answers for UIFont.Width (motu's metrics run 52956618474). The lab's font (Inter) has
         // no width axis: the oracle draws every width as the standard one.
         public static let compressed: Font.Width = .init(-0.3)
         public static let condensed: Font.Width = .init(-0.2)
@@ -663,7 +663,7 @@ extension Font {
                 descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
             }
             #else
-            _openSwiftUIPlatformUnimplementedWarning()
+            descriptor = descriptor.copy(width: width)
             #endif
         }
 

@@ -120,6 +120,8 @@ private enum HeadlessBinaryPart: Int {
     case blends = 7
     /// Of one glyph run: its index, its width (or -1), then for the underline and the line through it 1 and a colour, or 0.
     case line = 8
+    /// 1: its shadow is cast with the item's before.
+    case joined = 9
 }
 
 // MARK: - Writer
@@ -315,6 +317,7 @@ private struct HeadlessBinaryEncoder {
         if let isUnsmoothed = item.isUnsmoothed { add(.isUnsmoothed, [isUnsmoothed ? 1 : 0]) }
         if let projection = item.projection { add(.projection, [CGFloat(projection.around)] + projection.matrix) }
         if let blur = item.blur { add(.blur, [CGFloat(blur.id), blur.radius, CGFloat(blur.around)]) }
+        if item.shadow?.isJoined == true { add(.joined, [1]) }
         if let blends = item.blends { add(.blends, blends.flatMap { [CGFloat($0.id), CGFloat($0.mode), CGFloat($0.around)] }) }
         for (index, run) in (item.glyphs ?? []).enumerated() where run.width != nil || run.underline != nil || run.strikethrough != nil {
             func line(_ color: _HeadlessSnapshot.RGBA?) -> [CGFloat] {
@@ -343,7 +346,8 @@ private struct HeadlessBinaryEncoder {
         glyphs.zeros(3)
         glyphs.rgba(run.color)
         glyphs.u32(run.font.map { string($0) } ?? Layout.none)
-        glyphs.zeros(4)
+        // How much wider it is drawn; 0 where it is not.
+        glyphs.u32(run.stretch.map { Float($0).bitPattern } ?? 0)
         glyphCount += 1
     }
 
@@ -582,6 +586,7 @@ private struct HeadlessBinaryDecoder {
                     blends.append(_HeadlessSnapshot.Blend(id: Int(v[i]), mode: Int32(v[i + 1]), around: Int(v[i + 2])))
                 }
                 item.blends = blends
+            case .joined: item.shadow?.isJoined = v.first == 1 ? true : nil
             case .line:
                 try need(4)
                 let index = Int(v[0])
@@ -614,7 +619,7 @@ private struct HeadlessBinaryDecoder {
     }
 
     func glyphs(at offset: Int) throws -> _HeadlessSnapshot.Glyphs {
-        let flags = try u8(offset + 36)
+        let flags = try u8(offset + 36), stretch = Float(bitPattern: try u32(offset + 60))
         return _HeadlessSnapshot.Glyphs(
             x: try cgFloat(offset),
             baseline: try cgFloat(offset + 8),
@@ -623,7 +628,8 @@ private struct HeadlessBinaryDecoder {
             weight: try cgFloat(offset + 24),
             italic: flags & 1 != 0,
             color: flags & 2 != 0 ? try rgba(offset + 40) : nil,
-            font: flags & 4 != 0 ? try string(try u32(offset + 56)) : nil
+            font: flags & 4 != 0 ? try string(try u32(offset + 56)) : nil,
+            stretch: stretch > 0 ? CGFloat(stretch) : nil
         )
     }
 

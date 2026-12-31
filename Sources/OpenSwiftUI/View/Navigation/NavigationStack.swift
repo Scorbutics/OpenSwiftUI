@@ -703,6 +703,7 @@ private struct NavigationLevel<Content: View>: View {
                     mode: mode,
                     items: NavigationBarItems(toolbar),
                     back: isBackHidden ? nil : back,
+                    appearance: barAppearance[.navigationBar],
                     isBarHidden: isBarTaken || barAppearance[.navigationBar]?.visibility == .hidden,
                     search: (search ?? (back == nil && !isInAnotherLevel ? searchAround : nil)).flatMap { $0.isInDrawer ? $0 : nil },
                     isPushed: back != nil || (isInAnotherLevel && backAround != nil),
@@ -798,6 +799,8 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
     var items: NavigationBarItems
     /// The back button of a pushed level.
     var back: NavigationBack?
+    /// What the page asks of the bar's look.
+    var appearance: ToolbarAppearanceConfiguration?
     /// Whether the navigation bar is hidden (`toolbar(.hidden, for: .navigationBar)`: the oracle,
     /// capture 50331892333, lays the root out as with no bar, and draws no title).
     var isBarHidden: Bool
@@ -832,6 +835,10 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
 
     @Environment(\.isInPageSheet)
     private var isInPageSheet
+
+    /// What the page the stack is in keeps clear of its own bars.
+    @Environment(\.navigationSpan)
+    private var spanAround
 
     @Environment(\.headlessKeyboard)
     private var keyboard
@@ -891,7 +898,9 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         let barHeight = (isSearching ? 0 : itemsHeight) + largeHeight - collapse
             + (field != nil ? NavigationBar.drawerHeight - drawerAway : 0)
         let hasBottomBar = !items.bottom.isEmpty
-        let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY)
+        // Without a bar of its own, a stack in another's page keeps clear of that one's (Geocache-ios-project's "Sign Up",
+        // motu's ios-apps run 52938910073: its middle 18⅔ lower than between the window's safe areas).
+        let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY, (spanAround?.lowerBound ?? 0) - frame.minY)
         let safeBottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
         // A tab bar under the stack is safe area it was given; so is the keyboard, which goes over the bars.
         let givenBottom = keyboard.height > 0 ? keyboard.containerBottom : givenBottom
@@ -911,7 +920,9 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                     if let isPresented, isPresented != isSearching { search(isPresented) }
                 }
                 .environment(\.containerRelativeSize, CGSize(width: frame.width, height: frame.height - top - collapse - drawerAway - bottom))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // What does not fit the room is in the middle of it (Geocache-ios-project's "Sign Up" over the keyboard, motu's
+                // ios-apps run 52938910073: as far above it as below).
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .modifier(KeyboardOverBars(bottom: bottom, below: window.size.height - frame.maxY))
                 // The bars are safe area: the content keeps clear of them, and what ignores the safe
                 // area (a list's background, a colour behind the screen) goes on under them. As padding
@@ -921,17 +932,10 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
             if hasBar {
                 let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)
                 let isAtEdge = scrolled <= largeHeight + drawerAway
-                if let color = _HeadlessNavigationBar.look(isAtEdge).background {
-                    color
-                        .frame(height: barTop + barHeight)
-                        .opacity(arrival)
-                        .modifier(NavigationLevelTranslation(dx: -shift))
-                } else if !isAtEdge {
-                    BarBackground(edge: .bottom)
-                        .frame(height: barTop + barHeight)
-                        .opacity(arrival)
-                        .modifier(NavigationLevelTranslation(dx: -shift))
-                }
+                BarFill(asked: appearance, isCovered: !isAtEdge, look: _HeadlessNavigationBar.look(isAtEdge).background, edge: .bottom)
+                    .frame(height: barTop + barHeight)
+                    .opacity(arrival)
+                    .modifier(NavigationLevelTranslation(dx: -shift))
                 NavigationBar(
                     title: isSearching ? nil : titleText, isLarge: isLarge, isInlineLarge: mode == .inlineLarge,
                     items: isSearching ? NavigationBarItems(ToolbarStorage()) : items, back: isSearching ? nil : back,
@@ -943,6 +947,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                 )
                 // However wide its items are, the bar is its stack's width, and does not widen the page.
                 .frame(width: frame.width)
+                .environmentScheme(BarFill.scheme(appearance, isCovered: !isAtEdge))
                 .opacity(arrival)
                 .padding(.top, barTop)
                 .accessibilityElement(children: .contain)

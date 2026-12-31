@@ -81,6 +81,9 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     /// The id of the destination this link pushed and is still pushed.
     @State private var pushed: Int?
 
+    @Environment(\.linkHost)
+    private var links
+
     @Environment(\.listChoosesValue)
     private var choose
 
@@ -139,6 +142,7 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
         Button(action: follow, label: label)
         .disabled(!leads)
         .onAppear { if isActive?.wrappedValue == true, pushed == nil { show(animated: false) } }
+        .onDisappear { if let id = pushed, let push { links?.left { push.pop(id) } } }
         .onChange(of: isActive?.wrappedValue ?? false) { _, active in
             if active, pushed == nil {
                 show(animated: true)

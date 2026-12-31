@@ -76,6 +76,66 @@ extension EnvironmentValues {
     }
 }
 
+/// The background of a bar as its page asked for it (`toolbarBackground(_:for:)`, `toolbarBackgroundVisibility(_:for:)`),
+/// as Apple documents them: shown always, never, or while content is under the bar; in the page's own style, else the
+/// app's for every bar, else what a bar draws. (The oracle: HabitCurrent-SwiftUI-iOS, motu's ios-apps run 52938910073, a
+/// tab bar said to be visible in `.ultraThickMaterial` over a page that does not scroll: 244 over white, its line at 178.)
+struct BarFill: View {
+    var asked: ToolbarAppearanceConfiguration?
+    /// Whether content is under the bar.
+    var isCovered: Bool
+    /// The app's own, for every bar, at the scroll edge or not.
+    var look: Color?
+    var edge: VerticalEdge
+
+    static func isShown(_ asked: ToolbarAppearanceConfiguration?, isCovered: Bool) -> Bool {
+        switch asked?.backgroundVisibility.role ?? .automatic {
+        case .visible: true
+        case .hidden: false
+        case .automatic, .visibleOnScroll: isCovered
+        }
+    }
+
+    /// The scheme of what is on the bar, while its background shows.
+    static func scheme(_ asked: ToolbarAppearanceConfiguration?, isCovered: Bool) -> ColorScheme? {
+        isShown(asked, isCovered: isCovered) ? asked?.colorScheme : nil
+    }
+
+    var body: some View {
+        if asked?.backgroundVisibility.role == .hidden {
+            EmptyView()
+        } else if Self.isShown(asked, isCovered: isCovered), let style = asked?.background {
+            Rectangle().fill(style).opacity(asked?.backgroundOpacity ?? 1)
+                .overlay(alignment: edge == .top ? .top : .bottom) { BarLine(edge: edge) }
+                .environmentScheme(asked?.colorScheme)
+                .accessibilityHidden(true)
+        } else if let look {
+            look
+        } else if Self.isShown(asked, isCovered: isCovered) {
+            BarBackground(edge: edge).environmentScheme(asked?.colorScheme)
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func environmentScheme(_ scheme: ColorScheme?) -> some View {
+        transformEnvironment(\.colorScheme) { if let scheme { $0 = scheme } }
+    }
+}
+
+/// The line outside a bar's edge.
+private struct BarLine: View {
+    var edge: VerticalEdge
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        (colorScheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.3))
+            .frame(height: BarBackground.line)
+            .offset(y: edge == .top ? -BarBackground.line : BarBackground.line)
+    }
+}
+
 /// What a bar draws behind its items while content is under it: that content blurred and tinted, and a
 /// line a third of a point thick outside its edge (the oracle, motu's TabBarProbe and ScrollEdgeProbe,
 /// capture 51113133664). The blur, 24 points, the saturation, 1.6, and the tint, #FBFBFB at 86 %, are
@@ -97,9 +157,7 @@ struct BarBackground: View {
             Color(red: tint, green: tint, blue: tint, opacity: 0.86)
         }
         .overlay(alignment: edge == .top ? .top : .bottom) {
-            if let edge { (colorScheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.3))
-                .frame(height: Self.line)
-                .offset(y: edge == .top ? -Self.line : Self.line) }
+            if let edge { BarLine(edge: edge) }
         }
         .accessibilityHidden(true)
     }

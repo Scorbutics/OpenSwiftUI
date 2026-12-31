@@ -17,7 +17,17 @@ public struct NavigationView<Content>: View where Content: View {
         self.content = content()
     }
 
+    @State private var links = LinkHost()
+
     public var body: some View {
+        stack
+            .environment(\.linkHost, links)
+            .onAppear { links.isShown = true }
+            .onDisappear { links.isShown = false }
+    }
+
+    @ViewBuilder
+    private var stack: some View {
         // Of several, the first is the sidebar's: the others are the columns an iPhone has no room for, until something
         // is chosen (rick-and-morty-app, run 51857508525).
         if let first = (content as? any SeveralViews)?.firstView {
@@ -49,6 +59,32 @@ extension TupleView: SeveralViews {
     fileprivate var firstView: AnyView? {
         func erased<V: View>(_ view: V) -> AnyView { AnyView(view) }
         return (Mirror(reflecting: value).children.first?.value as? any View).map { erased($0) }
+    }
+}
+
+// MARK: - A link that goes
+
+/// A navigation view, for the links in it: what a link pushed is popped once the link itself is gone (HabitTracker's rows
+/// are known by their whole value, which its page changes, and iOS is back at the list: motu's ios-apps run 52938910073),
+/// but not when the whole view is.
+final class LinkHost {
+    var isShown = false
+
+    @MainActor
+    func left(_ pop: @escaping @MainActor () -> Void) {
+        // Once all that goes with the link has gone.
+        Update.enqueueAction(reason: nil) { [self] in MainActor.assumeIsolated { if isShown { pop() } } }
+    }
+}
+
+private struct LinkHostKey: EnvironmentKey {
+    static var defaultValue: LinkHost? { nil }
+}
+
+extension EnvironmentValues {
+    var linkHost: LinkHost? {
+        get { self[LinkHostKey.self] }
+        set { self[LinkHostKey.self] = newValue }
     }
 }
 

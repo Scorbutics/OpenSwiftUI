@@ -236,6 +236,7 @@ private struct ScrollingContent<Content: View>: View {
                 // background does not reach into it.
                 .modifier(_SafeAreaInsetsModifier(elements: [], nextInsets: .empty))
                 .onGeometryChange(for: CGSize.self, of: { $0.size }) { _ in
+                    keepInBounds()
                     tellBars()
                     position?.contentResized?(state)
                 }
@@ -438,6 +439,15 @@ private struct ScrollingContent<Content: View>: View {
             y: axes.contains(.vertical) ? min(max(there.y, 0), upper.height) : here.y
         ))
         return true
+    }
+
+    /// Content that became shorter than it is scrolled is scrolled to its end (todomvc-swiftui's "Active", motu's ios-apps run
+    /// 52938910073: two rows are left of twelve, at the top), a fling that was on its way with it. A finger has its own way back.
+    private func keepInBounds() {
+        guard start == nil, extent.viewport.width > 0, extent.viewport.height > 0 else { return }
+        let upper = extent.upper
+        if axes.contains(.horizontal), offsetX > upper.width { _ = shownX.take(); offsetX = upper.width }
+        if axes.contains(.vertical), offsetY > upper.height { _ = shownY.take(); offsetY = upper.height }
     }
 
     /// Moves the content so that the edited field is seen.

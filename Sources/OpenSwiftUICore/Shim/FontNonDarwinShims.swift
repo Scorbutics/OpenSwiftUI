@@ -20,6 +20,8 @@ public class CTFontDescriptor: CFCompatObject {
     package var emphasizedWeight: CGFloat?
     /// Digits all as wide as one another (`monospacedDigit()`).
     package var monospacedDigit: Bool
+    /// A ``Font/Width`` value: `0` is standard, below it narrower.
+    package var width: CGFloat
     /// What the font's text style, or `leading(_:)`, puts between two lines of it, in points.
     package var styleLeading: CGFloat
 
@@ -31,6 +33,7 @@ public class CTFontDescriptor: CFCompatObject {
         familyName: String? = nil,
         emphasizedWeight: CGFloat? = nil,
         monospacedDigit: Bool = false,
+        width: CGFloat = 0,
         styleLeading: CGFloat = 0
     ) {
         self.pointSize = pointSize
@@ -40,6 +43,7 @@ public class CTFontDescriptor: CFCompatObject {
         self.familyName = familyName
         self.emphasizedWeight = emphasizedWeight
         self.monospacedDigit = monospacedDigit
+        self.width = width
         self.styleLeading = styleLeading
         super.init()
     }
@@ -50,6 +54,7 @@ public class CTFontDescriptor: CFCompatObject {
         italic: Bool? = nil,
         design: Font.Design? = nil,
         monospacedDigit: Bool? = nil,
+        width: CGFloat? = nil,
         styleLeading: CGFloat? = nil
     ) -> CTFontDescriptor {
         CTFontDescriptor(
@@ -60,6 +65,7 @@ public class CTFontDescriptor: CFCompatObject {
             familyName: familyName,
             emphasizedWeight: emphasizedWeight,
             monospacedDigit: monospacedDigit ?? self.monospacedDigit,
+            width: width ?? self.width,
             styleLeading: styleLeading ?? (pointSize.map { self.styleLeading * $0 / max(self.pointSize, 0.001) } ?? self.styleLeading)
         )
     }
@@ -151,7 +157,7 @@ public class CTFont: CFCompatObject {
         var previous: Character?
         for character in string {
             let kern = previous.map { sized.kern($0, character) } ?? 0
-            let own = sized.advance(of: character) ?? face.map { self.own($0, Substring(String(character))) } ?? 0.5 * pointSize
+            let own = sized.advance(of: character) ?? face.map { self.own($0, Substring(String(character))) * sized.stretch } ?? 0.5 * pointSize
             body(character, kern, own + kern)
             previous = character
         }
@@ -160,25 +166,27 @@ public class CTFont: CFCompatObject {
     /// `text` as it is drawn: cut where the font it is drawn from changes. `file` is that font's file,
     /// nil for the system font (which the renderer finds by the run's traits).
     /// A character with a measured advance is a piece of its own, in the middle of its room: `inset` is what is left
-    /// before it (negative where the open font's is the wider).
-    package func pieces(of text: String) -> [(text: String, file: String?, width: CGFloat, inset: CGFloat)] {
-        guard let face else { return [(text, nil, 0, 0)] }
+    /// before it (negative where the open font's is the wider). `stretch` is how much wider than the open font's its
+    /// shape is, for a narrow or a wide font (`Font.Width`).
+    package func pieces(of text: String) -> [(text: String, file: String?, width: CGFloat, inset: CGFloat, stretch: CGFloat)] {
+        guard let face else { return [(text, nil, 0, 0, 1)] }
         let own = descriptor.familyName == nil && descriptor.design != .monospaced ? nil : face.path
         if let sized = SystemFontMetrics.sized(descriptor), !text.unicodeScalars.contains(RedactionGlyph.scalar) {
-            var pieces: [(text: String, file: String?, width: CGFloat, inset: CGFloat)] = []
+            var pieces: [(text: String, file: String?, width: CGFloat, inset: CGFloat, stretch: CGFloat)] = []
             place(Substring(text), sized) { character, kern, width in
                 guard let piece = face.pieces(of: Substring(String(character))).first else { return }
-                let drawn = piece.face.shapedAdvance(of: piece.text) * pointSize
-                pieces.append((String(piece.text), piece.face === face ? own : piece.face.path, width, kern + (width - kern - drawn) / 2))
+                let stretch = piece.face.isEmoji ? 1 : sized.stretch
+                let drawn = piece.face.shapedAdvance(of: piece.text) * pointSize * stretch
+                pieces.append((String(piece.text), piece.face === face ? own : piece.face.path, width, kern + (width - kern - drawn) / 2, stretch))
             }
             return pieces
         }
-        return face.pieces(of: Substring(text)).flatMap { piece -> [(text: String, file: String?, width: CGFloat, inset: CGFloat)] in
-            guard piece.face.isEmoji || (piece.face !== face && piece.text.contains(where: PlatformFontFace.isEastAsian)) else { return [(String(piece.text), piece.face === face ? own : piece.face.path, width(piece), 0)] }
+        return face.pieces(of: Substring(text)).flatMap { piece -> [(text: String, file: String?, width: CGFloat, inset: CGFloat, stretch: CGFloat)] in
+            guard piece.face.isEmoji || (piece.face !== face && piece.text.contains(where: PlatformFontFace.isEastAsian)) else { return [(String(piece.text), piece.face === face ? own : piece.face.path, width(piece), 0, 1)] }
             // Each in the middle of its room, as one with a measured advance.
             return piece.text.map { character in
                 let one = Substring(String(character)), room = width((one, piece.face))
-                return (String(character), piece.face.path, room, (room - piece.face.shapedAdvance(of: one) * pointSize) / 2)
+                return (String(character), piece.face.path, room, (room - piece.face.shapedAdvance(of: one) * pointSize) / 2, 1)
             }
         }
     }

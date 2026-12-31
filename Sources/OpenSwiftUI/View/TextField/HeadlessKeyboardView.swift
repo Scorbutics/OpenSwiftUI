@@ -31,9 +31,17 @@ struct HeadlessKeyboardView: View {
     /// it, its button's end 16 from the edge).
     static let barHeight: CGFloat = 44
 
-    static func height(_ traits: TextInputTraits, items: [ToolbarStorage.Item]) -> CGFloat {
-        (traits.keyboardType.isPad ? 291 : 336) + (items.isEmpty ? 0 : barHeight)
+    @MainActor static func height(_ traits: TextInputTraits, items: [ToolbarStorage.Item]) -> CGFloat {
+        (traits.keyboardType.isPad || hasNoSuggestions ? 336 - suggestions : 336) + (items.isEmpty ? 0 : barHeight)
     }
+
+    /// The bar of suggestions, over the letters.
+    static let suggestions: CGFloat = 45
+
+    /// The fields of passwords on the pages shown: on such a page iOS suggests nothing, for any of its fields, and its
+    /// keyboard has no bar for it (Geocache-ios-project's "Sign Up", motu's ios-apps run 52938910073: 291 points tall).
+    @MainActor static var passwords: Set<ObjectIdentifier> = []
+    @MainActor private static var hasNoSuggestions: Bool { !passwords.isEmpty }
 
     private var keys: Color { scheme == .dark ? Color(white: 0.42) : .white }
     private var others: Color { scheme == .dark ? Color(white: 0.27) : Color(red: 168 / 255, green: 173 / 255, blue: 186 / 255) }
@@ -78,6 +86,7 @@ struct HeadlessKeyboardView: View {
                     pad(width: proxy.size.width)
                 } else {
                     letters(pitch: pitch, width: proxy.size.width)
+                        .offset(y: Self.hasNoSuggestions ? -Self.suggestions : 0)
                 }
             }
         }
@@ -111,7 +120,7 @@ struct HeadlessKeyboardView: View {
     private func letters(pitch: CGFloat, width: CGFloat) -> some View {
         let shifted = isShifted, wide = pitch - 6.2
         // The suggestions' two lines.
-        ForEach([1, 2], id: \.self) { i in
+        ForEach(Self.hasNoSuggestions ? [] : [1, 2], id: \.self) { i in
             Capsule().fill(Color.gray.opacity(0.4)).frame(width: 1, height: 25).offset(x: width / 3 * CGFloat(i), y: 13)
         }
         ForEach(0 ..< 3, id: \.self) { row in
@@ -294,6 +303,24 @@ extension EnvironmentValues {
     var headlessKeyboardItems: HeadlessKeyboardItems? {
         get { self[HeadlessKeyboardItemsKey.self] }
         set { self[HeadlessKeyboardItemsKey.self] = newValue }
+    }
+}
+
+/// A field of a password on a page that is shown.
+struct HeadlessPasswordField: ViewModifier {
+    private final class Token {}
+    @State private var token = Token()
+    @Environment(\.isInCoveredLevel) private var isCovered
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { tell(isShown: !isCovered) }
+            .onChange(of: isCovered) { _, isCovered in tell(isShown: !isCovered) }
+            .onDisappear { tell(isShown: false) }
+    }
+
+    private func tell(isShown: Bool) {
+        if isShown { HeadlessKeyboardView.passwords.insert(ObjectIdentifier(token)) } else { HeadlessKeyboardView.passwords.remove(ObjectIdentifier(token)) }
     }
 }
 #endif

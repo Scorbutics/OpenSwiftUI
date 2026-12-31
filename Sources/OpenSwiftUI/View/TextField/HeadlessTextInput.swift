@@ -107,6 +107,9 @@ public enum _HeadlessTextInput {
     public static func reset() {
         field = nil
         composing = ""
+        #if !canImport(Darwin)
+        HeadlessKeyboardView.passwords = []
+        #endif
     }
 }
 

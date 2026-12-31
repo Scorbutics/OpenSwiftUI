@@ -88,6 +88,8 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         public var width: CGFloat? = nil
         public var underline: RGBA? = nil
         public var strikethrough: RGBA? = nil
+        /// How much wider than the font's own the glyphs are drawn, from `x` on: a narrow or a wide font's.
+        public var stretch: CGFloat? = nil
     }
 
     /// A drop shadow: its caster's shape, offset, blurred and filled with `color`.
@@ -100,6 +102,8 @@ public struct _HeadlessSnapshot: Codable, Equatable, Sendable {
         /// The shapes the caster is clipped to: they shape what casts the shadow, and do not cut the
         /// shadow (the item's own ``Item/clips`` do).
         public var clips: [Clip]?
+        /// Whether what casts it casts one shadow with the item before: both are in one clip, or one compositing group.
+        public var isJoined: Bool? = nil
     }
 
     /// How a backdrop shows what is under it: blurred by a Gaussian of `blur` points that sees only what
@@ -345,10 +349,12 @@ private struct HeadlessSnapshotVisitor {
                     }
                     let casters = drawn[index..<end]
                     // (A mask in it draws nothing: what it covers casts as if whole.)
-                    items += casters.filter { caster in
+                    var casts = casters.filter { caster in
                         caster.kind != .other && caster.shadow == nil
                             && !(caster.blends ?? []).contains { $0.id > outside && ($0.mode == 22 || $0.mode == 23) }
                     }.map(shadowed)
+                    for index in casts.indices.dropFirst() { casts[index].shadow?.isJoined = true }
+                    items += casts
                     if !style.kind.contains(.only) { items += casters }
                     index = end
                 }
@@ -1062,7 +1068,7 @@ private extension StyledTextContentView {
                             x: x + before + piece.inset, baseline: baseline, text: piece.text, pointSize: descriptor.pointSize,
                             weight: descriptor.weight, italic: descriptor.italic,
                             color: gradient?.color(at: CGPoint(x: x + before + piece.width / 2, y: baseline - descriptor.pointSize * 0.35)),
-                            font: piece.file, width: nil, underline: nil, strikethrough: nil
+                            font: piece.file, width: nil, underline: nil, strikethrough: nil, stretch: piece.stretch == 1 ? nil : piece.stretch
                         ))
                     }
                 }
@@ -1078,7 +1084,8 @@ private extension StyledTextContentView {
                         color: color,
                         font: piece.file,
                         width: under == nil && through == nil ? nil : piece.width,
-                        underline: under, strikethrough: through
+                        underline: under, strikethrough: through,
+                        stretch: piece.stretch == 1 ? nil : piece.stretch
                     ))
                     x += piece.width
                 }

@@ -55,12 +55,15 @@ public struct SecureField<Label>: View where Label: View {
         #if canImport(Darwin)
         field
         #else
-        if let style {
-            // As a text field in it (motu's recording of its own questions, run 51536768696: 370 × 34 in the bordered one).
-            style(styled).environment(\.textFieldStyle, nil)
-        } else {
-            plain
+        Group {
+            if let style {
+                // As a text field in it (motu's recording of its own questions, run 51536768696: 370 × 34 in the bordered one).
+                style(styled).environment(\.textFieldStyle, nil)
+            } else {
+                plain
+            }
         }
+        .modifier(HeadlessPasswordField())
         #endif
     }
 

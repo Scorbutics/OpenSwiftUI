@@ -126,19 +126,24 @@ private struct LazyUnsettledKey: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
-/// The views made, and room after them for the others.
+/// The views made, and room after them for the others. They are offered nothing along the axis, whatever the container is:
+/// each takes what it needs (todomvc-swiftui's rows in a ZStack, motu's ios-apps run 52938910073: two lines of text).
 private struct LazyExtent: Layout {
     var axis: Axis
     var rest: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        var size = subviews.first?.sizeThatFits(proposal) ?? .zero
+        var size = subviews.first?.sizeThatFits(along(proposal)) ?? .zero
         if axis == .vertical { size.height += rest } else { size.width += rest }
         return size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: along(proposal))
+    }
+
+    private func along(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        axis == .vertical ? ProposedViewSize(width: proposal.width, height: nil) : ProposedViewSize(width: nil, height: proposal.height)
     }
 }
 

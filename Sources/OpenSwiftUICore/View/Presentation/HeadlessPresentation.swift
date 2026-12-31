@@ -270,6 +270,9 @@ package struct HeadlessPresentationRoot: View {
                     keyboard.view.frame(height: keyboard.anchor.height)
                 }
                 .ignoresSafeArea()
+                // The window's, however large a page makes itself (LucyPlanner's of 1,100 points, motu's ios-apps run
+                // 52938910073).
+                .frame(width: window.width, height: max(0, window.height - topInset - bottomInset))
                 .transition(.modifier(active: SheetSlide(offset: keyboard.anchor.height), identity: SheetSlide(offset: 0)))
                 .zIndex(4)
             }

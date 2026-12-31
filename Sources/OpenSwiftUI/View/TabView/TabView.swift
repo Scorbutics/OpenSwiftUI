@@ -209,7 +209,7 @@ private struct TabViewLayout: View {
 
     /// What each tab asks of the bar (`toolbar(_:for: .tabBar)`).
     @State
-    private var visibilities: [Int: Visibility] = [:]
+    private var asked: [Int: ToolbarAppearanceConfiguration] = [:]
 
     /// What UIKit code in a tab made of the bar, once it did.
     @State
@@ -217,7 +217,7 @@ private struct TabViewLayout: View {
 
     /// Whether the bar is hidden: by the tab shown, or by the app for every tab bar.
     private var isBarHidden: Bool {
-        switch visibilities[selected] ?? .automatic {
+        switch asked[selected]?.visibility ?? .automatic {
         case .hidden: true
         case .visible: false
         case .automatic: held ?? _HeadlessTabBar.isHiddenByDefault()
@@ -275,12 +275,10 @@ private struct TabViewLayout: View {
                 // Content under the bar shows through it blurred; at the content's end, and over what
                 // does not scroll, the bar has no background (motu's TabBarProbe, capture 51113133664).
                 let isCovered = covered.contains(selected)
-                if let color = _HeadlessTabBar.look(!isCovered).background {
-                    color.frame(height: barHeight)
-                } else if isCovered {
-                    BarBackground(edge: .top).frame(height: barHeight)
-                }
+                BarFill(asked: asked[selected], isCovered: isCovered, look: _HeadlessTabBar.look(!isCovered).background, edge: .top)
+                    .frame(height: barHeight)
                 bar
+                    .environmentScheme(BarFill.scheme(asked[selected], isCovered: isCovered))
                     .padding(.bottom, home)
                     .accessibilityElement(children: .contain)
             }
@@ -299,7 +297,7 @@ private struct TabViewLayout: View {
                 if isCovered { covered.insert(index) } else { covered.remove(index) }
             }
             .transformPreference(ContentUnderBottomBarKey.self) { $0 = false }
-            .onPreferenceChange(TabBarAppearanceKey.self) { visibilities[index] = $0[.tabBar]?.visibility }
+            .onPreferenceChange(TabBarAppearanceKey.self) { asked[index] = $0[.tabBar] }
             .transformPreference(TabBarAppearanceKey.self) { $0 = [:] }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // The keyboard goes over the bar, and the content keeps clear of it.
