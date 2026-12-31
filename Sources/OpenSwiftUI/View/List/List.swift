@@ -704,6 +704,10 @@ struct ListRow: View {
     let bottom: Separator
     let pixelLength: CGFloat
 
+    /// (pocketchem's 24, motu's ios-apps run 52839443848: rows of 42⅓, a line and its insets.)
+    @Environment(\.defaultMinListRowHeight)
+    private var minHeight
+
     @Environment(\.editMode)
     private var editMode
 
@@ -747,7 +751,7 @@ struct ListRow: View {
                     insets: insets,
                     top: ListMetrics.rowVerticalInset,
                     bottom: ListMetrics.rowVerticalInset,
-                    minHeight: ListMetrics.minRowHeight,
+                    minHeight: minHeight,
                     tallInset: ListMetrics.tallRowVerticalInset,
                     besides: (isDeletable || isTicked ? Self.deleteWidth : 0) + (isMovable ? Self.moveWidth : 0),
                     hasBadge: link.follow == nil && link.badge != nil

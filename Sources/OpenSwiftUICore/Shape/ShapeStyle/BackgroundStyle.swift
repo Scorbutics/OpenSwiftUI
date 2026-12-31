@@ -137,6 +137,9 @@ public struct BackgroundStyle: ShapeStyle {
             var pack = shape.stylePack
             for level in levels {
                 var innerShape = shape
+                // Its own colour, whatever the level asked for (`.background.quaternary`: motu's recording of combi,
+                // ios-apps run 52839443848, a field's 242, 242, 247).
+                innerShape.operation = .resolveStyle(name: name, levels: 0 ..< 1)
                 base(level: level, env: shape.environment)._apply(to: &innerShape)
                 let style = innerShape.stylePack[name, 0]
                 shape.stylePack[name, level] = style

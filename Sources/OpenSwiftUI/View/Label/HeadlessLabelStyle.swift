@@ -19,11 +19,15 @@ private struct PlacedLabel: View {
     @Environment(\.isInListRow)
     private var isInListRow
 
+    /// (A section's header is made where its rows are: what is around it says that it is one.)
+    @Environment(\.isInListHeader)
+    private var isInListHeader
+
     @Environment(\.openMenu)
     private var openMenu
 
     var body: some View {
-        if isInListRow, openMenu == nil {
+        if isInListRow, !isInListHeader, openMenu == nil {
             ListRowLabel(configuration: configuration)
         } else {
             Label(configuration).labelStyle(FallbackLabelStyle())

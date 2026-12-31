@@ -307,6 +307,12 @@ struct NavigationSearchField: Equatable {
         }
     }
 
+    /// Whether a page pushed with it has it out of sight until its content is pulled down (`NavigationBarDrawerDisplayMode`'s
+    /// documentation: `automatic` hides it as the content scrolls).
+    var isPulledOut: Bool {
+        if case .navigationBarDrawer(let mode) = placement.role, mode.role == .always { false } else { true }
+    }
+
     static func == (lhs: NavigationSearchField, rhs: NavigationSearchField) -> Bool {
         lhs.text == rhs.text && lhs.prompt == rhs.prompt && lhs.isInDrawer == rhs.isInDrawer && lhs.isPresented == rhs.isPresented
     }

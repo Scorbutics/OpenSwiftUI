@@ -192,6 +192,10 @@ struct BorderlessButtonLabelShapeStyle<Style>: ShapeStyle where Style: ShapeStyl
             HierarchicalShapeStyle.tertiary._apply(to: &shape)
         } else if role == .destructive {
             Color.red._apply(to: &shape)
+        } else if !shape.environment.isEnabled {
+            // What is disabled in the label of a button that is not: its tint without colour (motu's recording of
+            // combi, ios-apps run 52839443848: 152, 152, 152).
+            Color(.sRGB, white: 152.0 / 255)._apply(to: &shape)
         } else {
             defaultForegroundStyle._apply(to: &shape)
         }

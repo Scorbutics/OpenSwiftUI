@@ -403,5 +403,149 @@ struct HeadlessUnseenAppsTests {
             #expect(abs(found - asked) < 0.6, "\(found) \(asked)")
         }
     }
+
+    // MARK: - The eighth batch (motu's ios-apps run 52839443848)
+
+    private struct Pushed<Page: View>: View {
+        var title: String
+        @ViewBuilder var page: Page
+        @State private var path = [1]
+
+        var body: some View {
+            NavigationStack(path: $path) {
+                Text("Root").navigationTitle(title).navigationBarTitleDisplayMode(.inline).navigationDestination(for: Int.self) { _ in page }
+            }
+        }
+    }
+
+    private func texts(in renderer: _HeadlessRenderer) -> [String] { renderer.renderFrame(after: 0).items.compactMap(\.text) }
+
+    /// CatCodes: an item after the back button leaves it no room for the title of the page before.
+    @Test
+    func anItemBesideTheBackButtonLeavesItLessRoom() {
+        func shown(_ hasItem: Bool) -> [String] {
+            texts(in: renderer(Pushed(title: "HTTP Codes") {
+                Text("Page").navigationTitle("404 Not Found").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { if hasItem { ToolbarItem(placement: .topBarLeading) { Color.red.frame(width: 22, height: 22) } } }
+            }))
+        }
+        #expect(shown(false).contains("HTTP Codes"))
+        #expect(shown(true).contains("Back") && !shown(true).contains("HTTP Codes"))
+        let large = texts(in: renderer(Pushed(title: "HTTP Codes") {
+            List { Text("Row") }.navigationTitle("All statuses").toolbar { ToolbarItem(placement: .navigationBarLeading) { Button {} label: { Color.red.frame(width: 25, height: 22) } } }
+        }))
+        #expect(large.contains("Back") && !large.contains("HTTP Codes"), "\(large)")
+    }
+
+    /// CatCodes: what a page has in its bar is not over the page a stack in it has pushed.
+    @Test
+    func aStackInAPageTakesTheBarOnceItHasPushed() {
+        let r = renderer(Pushed(title: "Outer") { Pushed(title: "Inner") { Text("Leaf") } })
+        #expect(texts(in: r).contains("Leaf"))
+        #expect(!texts(in: r).contains("Outer"))
+    }
+
+    /// CatCodes, flight-log: a pushed page's search field is out of sight till its content is pulled down.
+    @Test
+    func aPushedPagesSearchFieldComesWithAPull() {
+        struct Page: View {
+            var placement = SearchFieldPlacement.automatic
+            @State var text = ""
+            var body: some View { List(0 ..< 30, id: \.self) { Text("Row \($0)") }.navigationTitle("Rows").searchable(text: $text, placement: placement, prompt: "Find") }
+        }
+        #expect(texts(in: renderer(NavigationStack { Page() })).contains("Find"))
+        #expect(texts(in: renderer(Pushed(title: "Root") { Page(placement: .navigationBarDrawer(displayMode: .always)) })).contains("Find"))
+        let r = renderer(Pushed(title: "Root") { Page() })
+        #expect(!texts(in: r).contains("Find"))
+        r.touch(.began, id: 1, at: CGPoint(x: 200, y: 300), time: r.currentTime)
+        for i in 1 ... 10 { _ = r.renderFrame(after: 0.02); r.touch(.moved, id: 1, at: CGPoint(x: 200, y: 300 + CGFloat(i) * 12), time: r.currentTime) }
+        _ = r.renderFrame(after: 0.02)
+        r.touch(.ended, id: 1, at: CGPoint(x: 200, y: 420), time: r.currentTime)
+        for _ in 0 ..< 40 { _ = r.renderFrame(after: 0.05) }
+        #expect(texts(in: r).contains("Find"))
+    }
+
+    /// flight-log: a root's search field goes with the first of what is scrolled, then the large title.
+    @Test
+    func aRootsSearchFieldScrollsAway() throws {
+        struct Page: View {
+            var placement = SearchFieldPlacement.automatic
+            @State var text = ""
+            var body: some View { NavigationStack { List(0 ..< 60, id: \.self) { Text("Row \($0)") }.navigationTitle("Rows").searchable(text: $text, placement: placement, prompt: "Find") } }
+        }
+        func scrolled(_ page: Page) -> _HeadlessRenderer {
+            let r = renderer(page)
+            _ = r.renderFrame(after: 0)
+            r.touch(.began, id: 1, at: CGPoint(x: 200, y: 700), time: r.currentTime)
+            for i in 1 ... 20 { _ = r.renderFrame(after: 0.05); r.touch(.moved, id: 1, at: CGPoint(x: 200, y: 700 - CGFloat(i) * 15), time: r.currentTime) }
+            for _ in 0 ..< 10 { _ = r.renderFrame(after: 0.05); r.touch(.moved, id: 1, at: CGPoint(x: 200, y: 400), time: r.currentTime) }
+            r.touch(.ended, id: 1, at: CGPoint(x: 200, y: 400), time: r.currentTime)
+            for _ in 0 ..< 20 { _ = r.renderFrame(after: 0.05) }
+            return r
+        }
+        #expect(!texts(in: scrolled(Page())).contains("Find"))
+        #expect(texts(in: scrolled(Page(placement: .navigationBarDrawer(displayMode: .always)))).contains("Find"))
+        // What is scrolled is under the finger, whatever the bar does.
+        func row(_ page: Page) throws -> CGFloat { try frame("Row 14", in: scrolled(page)).minY }
+        #expect(abs(try row(Page()) - row(Page(placement: .navigationBarDrawer(displayMode: .always)))) < 1)
+    }
+
+    /// hermes-agent-clients: an editor has its own background over what is behind it, unless told to have none.
+    @Test
+    func anEditorHasItsOwnBackground() {
+        func boxes(_ visibility: Visibility) -> Int {
+            renderer(TextEditor(text: .constant("Words")).frame(width: 200, height: 80).scrollContentBackground(visibility)).renderFrame(after: 0).items.filter { $0.kind == .fill && $0.frame[2] == 200 }.count
+        }
+        #expect(boxes(.automatic) == boxes(.hidden) + 1)
+    }
+
+    /// pocketchem: a list's rows are no lower than the environment says.
+    @Test
+    func aRowsLeastHeightIsTheEnvironments() throws {
+        func pitch(_ least: CGFloat) throws -> CGFloat {
+            let r = renderer(List { Text("One"); Text("Two") }.environment(\.defaultMinListRowHeight, least))
+            return try frame("Two", in: r).minY - frame("One", in: r).minY
+        }
+        #expect(abs(try pitch(24) - (42 + 1.0 / 3)) < 0.4)
+        #expect(abs(try pitch(60) - 60) < 0.4)
+    }
+
+    /// combi: a field on `.background.quaternary` is on the grouped grey, as on every level but the first and third.
+    @Test
+    func aLevelOfTheBackgroundIsDrawn() throws {
+        let r = renderer(Color.clear.frame(width: 60, height: 60).background(.background.quaternary))
+        let box = try #require(r.renderFrame(after: 0).items.first { $0.kind == .fill && $0.frame[2] == 60 }?.color)
+        #expect(abs(box.red - 242.0 / 255) < 0.003 && abs(box.blue - 247.0 / 255) < 0.003, "\(box)")
+    }
+
+    /// combi: what is disabled in the label of a button that answers is grey.
+    @Test
+    func whatIsDisabledInAButtonsLabelIsGrey() throws {
+        let r = renderer(Button {} label: { Text("Less").disabled(true) })
+        let ink = try #require(r.renderFrame(after: 0).items.first { $0.text == "Less" }?.glyphs?.first?.color)
+        #expect(abs(ink.red - ink.blue) < 0.003 && abs(ink.red - 152.0 / 255) < 0.003, "\(ink)")
+    }
+
+    /// pocketchem: a header's label has its icon in the header's grey, close to its title.
+    @Test
+    func aSectionHeadersLabelIsNoRows() throws {
+        let r = renderer(List { Section { Text("Row") } header: { Label { Text("Overview") } icon: { Rectangle().frame(width: 20, height: 10) } } })
+        let items = r.renderFrame(after: 0).items
+        let icon = try #require(items.first { $0.kind == .fill && $0.frame[2] == 20 && $0.frame[3] == 10 }), title = try #require(items.first { $0.text?.lowercased() == "overview" })
+        #expect(title.frame[0] - icon.frame[0] - 20 < 10)
+        let ink = try #require(icon.color)
+        #expect(abs(ink.red - ink.blue) < 0.05, "\(ink)")
+    }
+
+    /// WeeklyRecipePlanning, pocketchem: a scroll view that begins under something of its page has the tab bar's background
+    /// under it as any other.
+    @Test
+    func theTabBarHasItsBackgroundOverWhatScrollsUnderALine() {
+        func lines(_ rows: Int) -> Int {
+            let page = VStack { Text("Above"); ScrollView { ForEach(0 ..< rows, id: \.self) { Text("Row \($0)").frame(height: 40) } } }
+            return renderer(TabView { page.tabItem { Text("One") } }).renderFrame(after: 0).items.filter { $0.kind != .text && $0.frame[1] > 780 && $0.frame[2] == 402 }.count
+        }
+        #expect(lines(40) > lines(2))
+    }
 }
 #endif

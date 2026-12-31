@@ -54,6 +54,8 @@ private enum HeadlessSystemColor: ColorProvider {
         case "systemGray4": self = .grey(0xD1D1D6, 0x3A3A3C)
         case "systemGray5": self = .grey(0xE5E5EA, 0x2C2C2E)
         case "systemGray6": self = .grey(0xF2F2F7, 0x1C1C1E)
+        // As a colour set names it (OnflowStatus's sort button, motu's ios-apps run 52839443848).
+        case "darkText": self = .grey(0x000000, 0x000000)
         default: return nil
         }
     }

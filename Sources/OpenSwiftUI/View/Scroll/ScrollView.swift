@@ -473,8 +473,9 @@ private struct ScrollingContent<Content: View>: View {
         // The bar at the bottom follows a scroll view that begins under what is over the page, or at its top: over one
         // with something of the page above it, it has no background (rick-and-morty's characters under their filter,
         // motu's run 52068125286; its other two lists have one). The top is the tab's own, wherever the tabs are (its Smalls,
-        // run 52091484155, 92 points down).
-        let isPages = insets.top > 0 || isAtPageTop ?? self.isAtPageTop
+        // run 52091484155, 92 points down). A list alone: what scrolls under a line of its page has it as any other
+        // (WeeklyRecipePlanning's week and pocketchem's table, run 52839443848).
+        let isPages = insets.top > 0 || listReveal == nil || isAtPageTop ?? self.isAtPageTop
         // Half a pixel at the largest scale is not content left.
         let isUnder = isPages && insets.bottom > 0 && extent.upper.height - offset > 1.0 / 6
         if isUnderBottomBar != isUnder { isUnderBottomBar = isUnder }

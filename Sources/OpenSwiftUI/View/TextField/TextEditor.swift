@@ -26,6 +26,7 @@ public struct TextEditor: View {
 
     #if !canImport(Darwin)
     @State private var isEditing = false
+    @Environment(\.scrollConfiguration) private var scroll
     #endif
 
     static let horizontalInset: CGFloat = 5
@@ -71,6 +72,11 @@ public struct TextEditor: View {
             .padding(.top, Self.verticalInset)
             .padding(.bottom, 16 - Self.verticalInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            #if !canImport(Darwin)
+            // Its own, over what is behind it, unless it is told to have none (hermes-agent-clients, motu's ios-apps run
+            // 52881239734: white in a frame of material).
+            .background { if scroll.contentBackground != .hidden { ListMetrics.plainBackground } }
+            #endif
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: text))
