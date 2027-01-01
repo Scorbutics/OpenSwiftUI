@@ -32,6 +32,11 @@ package struct UnsafeHeterogeneousBuffer: Collection {
         let vtable: _UnsafeHeterogeneousBuffer_VTable.Type
         let size: Int32
         var flags: UInt32
+        #if _pointerBitWidth(_32)
+        /// 16 bytes, as with a 64-bit pointer: a body needs its alignment. Swift's witnesses for a generic
+        /// one round the address of a field up, and read beside it when the body is not aligned.
+        var _padding: UInt32 = 0
+        #endif
     }
 
     package var count: Int { Int(_count) }
