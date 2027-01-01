@@ -127,13 +127,18 @@ public class CTFont: CFCompatObject {
             return CGFloat(redacted) * RedactionGlyph.advance(pointSize: pointSize)
                 + (rest.isEmpty ? 0 : advance(of: Substring(rest)))
         }
-        if let sized = SystemFontMetrics.sized(descriptor) {
+        if let sized = SystemFontMetrics.sized(descriptor), !Self.isJoined(string) {
             var total: CGFloat = 0
             place(string, sized) { _, _, width in total += width }
             return total
         }
         guard let face else { return CGFloat(string.count) * pointSize * 0.5 }
         return own(face, string)
+    }
+
+    /// A word written from the right, whose letters join and take their order from the shaper: not set one by one.
+    private static func isJoined(_ string: Substring) -> Bool {
+        !string.utf8.allSatisfy { $0 < 0x80 } && string.unicodeScalars.contains(where: NonDarwinTextLayout.isWrittenFromTheRight)
     }
 
     /// The advance of `string` in a font face, or those it falls back to: an emoji's is iOS's.
@@ -171,7 +176,7 @@ public class CTFont: CFCompatObject {
     package func pieces(of text: String) -> [(text: String, file: String?, width: CGFloat, inset: CGFloat, stretch: CGFloat)] {
         guard let face else { return [(text, nil, 0, 0, 1)] }
         let own = descriptor.familyName == nil && descriptor.design != .monospaced ? nil : face.path
-        if let sized = SystemFontMetrics.sized(descriptor), !text.unicodeScalars.contains(RedactionGlyph.scalar) {
+        if let sized = SystemFontMetrics.sized(descriptor), !text.unicodeScalars.contains(RedactionGlyph.scalar), !Self.isJoined(Substring(text)) {
             var pieces: [(text: String, file: String?, width: CGFloat, inset: CGFloat, stretch: CGFloat)] = []
             place(Substring(text), sized) { character, kern, width in
                 guard let piece = face.pieces(of: Substring(String(character))).first else { return }

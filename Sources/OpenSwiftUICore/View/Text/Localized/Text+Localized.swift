@@ -1319,12 +1319,31 @@ extension CGFloat: _FormatSpecifiable {
 
 // Non-Darwin compatibility layer
 #if !canImport(Darwin)
+/// A bundle's strings in the language a view's environment asks for, where that is not the app's own and the bundle has it
+/// (`environment(\.locale, Locale(identifier: "fa"))`, as `EnvironmentValues.locale` documents it for previews).
+private enum LocalizedBundles {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var found: [String: Bundle?] = [:]
+
+    static func bundle(_ bundle: Bundle, for locale: Locale?) -> Bundle {
+        guard let locale, let language = locale.language.languageCode?.identifier,
+              language != Locale.current.language.languageCode?.identifier else { return bundle }
+        let name = locale.identifier.replacingOccurrences(of: "_", with: "-"), key = bundle.bundlePath + "\n" + name
+        lock.lock(); defer { lock.unlock() }
+        if let known = found[key] { return known ?? bundle }
+        let own = ([name, locale.language.script.map { "\(language)-\($0.identifier)" }, language].compactMap { $0 }).lazy
+            .compactMap { bundle.path(forResource: $0, ofType: "lproj") }.compactMap(Bundle.init(path:)).first
+        found[key] = .some(own)
+        return own ?? bundle
+    }
+}
+
 package func _LocalizeString(_ bundle: Bundle, _ key: String, _ table: String?, _ locale: Locale?) -> String {
-    bundle.localizedString(forKey: key, value: nil, table: table)
+    LocalizedBundles.bundle(bundle, for: locale).localizedString(forKey: key, value: nil, table: table)
 }
 
 package func _LocalizeAttributedString(_ bundle: Bundle, _ key: String, _ table: String?, _ locale: Locale?) -> NSAttributedString {
-    let string = bundle.localizedString(forKey: key, value: nil, table: table)
+    let string = LocalizedBundles.bundle(bundle, for: locale).localizedString(forKey: key, value: nil, table: table)
     guard let markdown = try? AttributedString(
         markdown: string,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)

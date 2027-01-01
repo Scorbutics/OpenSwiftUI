@@ -128,7 +128,22 @@ public struct TextField<Label>: View where Label: View {
         }
     }
 
+    #if canImport(Darwin)
+    private var field: some View { line }
+    #else
+    /// The button is 5⅓ from the field's end, whatever room the field keeps around its text (motu's Twelfths, ios-apps run
+    /// 53094336233: from 361 to 380⅔ in fields that end at 386, a rounded one's too).
     private var field: some View {
+        let clears = axis == .horizontal && !shown.isEmpty && _HeadlessTextField.clears()(isEditing.wrappedValue)
+        return line
+            .padding(.trailing, clears ? max(0, 28 - insets.trailing) : 0)
+            .overlay(alignment: .trailing) {
+                if clears { ClearButton { edited.wrappedValue = "" }.padding(.trailing, 5 + 1.0 / 3) }
+            }
+    }
+    #endif
+
+    private var line: some View {
         ZStack(alignment: alignment) {
             if shown.isEmpty {
                 if let placeholder = prompt ?? title {
@@ -219,6 +234,29 @@ extension TextField where Label == Text {
         self.axis = axis
         self.insets = insets
         editing = isEditing
+    }
+}
+#endif
+
+#if !canImport(Darwin)
+/// What an app that has UIKit says of every text field (`UITextField.appearance()`), told by its host.
+@_spi(Headless)
+@MainActor
+public enum _HeadlessTextField {
+    /// Whether a field that has text shows the button that clears it, when it is edited and when it is not.
+    public static var clears: () -> (_ isEditing: Bool) -> Bool = { { _ in false } }
+}
+
+/// The button at a field's end which clears it.
+private struct ClearButton: View {
+    var clear: () -> Void
+
+    var body: some View {
+        Button(action: clear) {
+            Image(systemName: "xmark.circle.fill").font(.system(size: 19.5)).foregroundStyle(Color.primary.opacity(0.2)).frame(width: 19 + 2.0 / 3, height: 19).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: "Clear text"))
     }
 }
 #endif

@@ -90,9 +90,10 @@ extension EnvironmentValues {
 extension View {
     /// Presents a menu of `content` beside this view. A menu's own label (`isAroundLabel`) has room around it, and in
     /// the window's lower half the menu is over it, its rows the other way. `outsets` are how far past the control's sides
-    /// the menu may be; one that `mayBeOver` is over it in the lower half too, its rows as they are.
-    func opensMenu<Content: View>(isPresented: Binding<Bool>, isAroundLabel: Bool = false, mayBeOver: Bool = false, outsets: EdgeInsets = EdgeInsets(), @ViewBuilder content: @escaping () -> Content) -> some View {
-        modifier(OpensMenu(isPresented: isPresented, isAroundLabel: isAroundLabel, mayBeOver: mayBeOver, outsets: outsets, menu: content))
+    /// the menu may be; one that `mayBeOver` is over it in the lower half too, its rows as they are. `around` is how much of
+    /// the control's height a menu that covers it covers too.
+    func opensMenu<Content: View>(isPresented: Binding<Bool>, isAroundLabel: Bool = false, mayBeOver: Bool = false, outsets: EdgeInsets = EdgeInsets(), around: CGFloat = 0, @ViewBuilder content: @escaping () -> Content) -> some View {
+        modifier(OpensMenu(isPresented: isPresented, isAroundLabel: isAroundLabel, mayBeOver: mayBeOver, outsets: outsets, around: around, menu: content))
     }
 }
 
@@ -101,6 +102,7 @@ private struct OpensMenu<Menu: View>: ViewModifier {
     var isAroundLabel: Bool
     var mayBeOver: Bool
     var outsets: EdgeInsets
+    var around: CGFloat
     var menu: () -> Menu
 
     @Environment(\.barItemPlace) private var place
@@ -123,7 +125,7 @@ private struct OpensMenu<Menu: View>: ViewModifier {
                 let (left, right) = direction == .leftToRight ? (outsets.leading, outsets.trailing) : (outsets.trailing, outsets.leading)
                 anchor = CGRect(x: anchor.minX - left, y: anchor.minY - outsets.top, width: anchor.width + left + right, height: anchor.height + outsets.top + outsets.bottom)
             }
-            return AnyView(MenuLayer(content: menu(), anchor: anchor, mayBeOver: isAroundLabel || (mayBeOver && !isInBar), mayTurn: isAroundLabel, dismiss: context.dismiss))
+            return AnyView(MenuLayer(content: menu(), anchor: anchor, mayBeOver: isAroundLabel || (mayBeOver && !isInBar), mayTurn: isAroundLabel, around: around, dismiss: context.dismiss))
         }
     }
 
@@ -353,13 +355,14 @@ private struct MenuLayer<Content: View>: View {
     /// Whether it is over a control in the window's lower half, and its rows then the other way.
     var mayBeOver = false
     var mayTurn = false
+    var around: CGFloat = 0
     var dismiss: DismissAction
 
     var body: some View {
         GeometryReader { proxy in
             let origin = proxy.frame(in: .global).origin
             let isOver = mayBeOver && anchor.midY - origin.y > proxy.size.height / 2
-            MenuPlacement(anchor: anchor, isOver: isOver, safeArea: proxy.safeAreaInsets, origin: origin) {
+            MenuPlacement(anchor: anchor, isOver: isOver, around: around, safeArea: proxy.safeAreaInsets, origin: origin) {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
@@ -382,6 +385,7 @@ private struct MenuLayer<Content: View>: View {
 private struct MenuPlacement: Layout {
     var anchor: CGRect
     var isOver: Bool
+    var around: CGFloat
     var safeArea: EdgeInsets
     var origin: CGPoint
 
@@ -399,17 +403,19 @@ private struct MenuPlacement: Layout {
         let under = bounds.maxY - clearance - (anchor.maxY + MenuMetrics.controlGap)
         let over = anchor.minY - MenuMetrics.controlGap - (bounds.minY + clearance)
         // Where it fits neither under nor over, it is over the control too, as long as the window but for the control's
-        // height (motu's PathMapper, run 52525879179: 25 rows from the safe area's top, 749⅓ of 778, a control of 28⅔).
+        // height (motu's PathMapper, run 52525879179: 25 rows from the safe area's top, 749⅓ of 778, a control of 28⅔). Over one in
+        // the window's upper half it is at the safe area's bottom (motu's Twelfths, ios-apps run 53094336233: from 82 to 840,
+        // over words 20⅓ high at 69 and at 108.67).
         let covers = wanted > under && wanted > over
         let isUnder = !covers && !isOver && (wanted <= under || under >= over)
-        let height = min(wanted, max(covers ? bounds.height - anchor.height : isUnder ? under : over, MenuMetrics.rowHeight))
+        let height = min(wanted, max(covers ? bounds.height - (anchor.height - around) : isUnder ? under : over, MenuMetrics.rowHeight))
         // Around a control in the window's middle; from the near edge of any other.
         let side = anchor.midX - bounds.midX
         let x = abs(side) < 1 ? anchor.midX - width / 2 : side < 0 ? anchor.minX : anchor.maxX - width
         subviews[1].place(
             at: CGPoint(
                 x: min(max(x, bounds.minX + clearance), max(bounds.maxX - clearance - width, bounds.minX + clearance)),
-                y: isUnder ? anchor.maxY + MenuMetrics.controlGap : max(anchor.minY - MenuMetrics.controlGap - height, covers ? bounds.minY : -.infinity)
+                y: isUnder ? anchor.maxY + MenuMetrics.controlGap : !covers ? anchor.minY - MenuMetrics.controlGap - height : isOver ? bounds.minY : bounds.maxY - height
             ),
             proposal: ProposedViewSize(width: width, height: height)
         )

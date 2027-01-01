@@ -125,6 +125,12 @@ public enum _HeadlessTabBar {
     public static var look: @MainActor (_ isAtScrollEdge: Bool) -> Look = { _ in Look() }
 }
 
+/// What the app said of every page control (`UIPageControl.appearance()`): the dots a tab view of pages has.
+@_spi(Headless)
+public enum _HeadlessPageControl {
+    public static var look: @MainActor () -> (selected: Color?, others: Color?) = { (nil, nil) }
+}
+
 /// Whether a tab view's bar is hidden, for UIKit code in one of its tabs (`tabBarController?.tabBar.isHidden`): one bar
 /// for all the tabs, so what one of them sets stays when another is shown.
 @_spi(Headless)
@@ -468,11 +474,12 @@ private struct PageIndex: View {
 
     var body: some View {
         if isShown {
+            let look = _HeadlessPageControl.look()
             let width = CGFloat(count) * (Self.dot + Self.gap) - Self.gap + 2 * Self.margin
             HStack(spacing: Self.gap) {
                 ForEach(0 ..< count, id: \.self) { index in
                     Circle()
-                        .fill(index == selected ? .white : hasBackground ? Color.black.opacity(0.25) : Color.white.opacity(0.3))
+                        .fill(index == selected ? look.selected ?? .white : look.others ?? (hasBackground ? Color.black.opacity(0.25) : Color.white.opacity(0.3)))
                         .frame(width: Self.dot, height: Self.dot)
                 }
             }

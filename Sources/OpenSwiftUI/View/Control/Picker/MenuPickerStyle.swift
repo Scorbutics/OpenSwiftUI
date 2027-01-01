@@ -278,10 +278,12 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
                 } label: {
                     configuration.label
                 }
-                .modifier(OpensOptions(isPresented: $isPresented, options: options))
+                .modifier(OpensOptions(isPresented: $isPresented))
             }
         } else {
-            button.modifier(OpensOptions(isPresented: $isPresented, options: options, mayBeOver: true, outsets: menuOutsets))
+            button
+                .modifier(OpensOptions(isPresented: $isPresented))
+                .opensMenu(isPresented: $isPresented, mayBeOver: true, outsets: menuOutsets, around: selected == nil ? 0 : 24) { options }
         }
     }
 
@@ -298,6 +300,14 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
     private var rowOption: some View {
         OneLineHigh(isOneLine: isAutomatic) { option }
             .foregroundStyle(isAutomatic && tint == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+            .opensMenu(isPresented: $isPresented, mayBeOver: true, outsets: rowOutsets, around: selected == nil ? 0 : 24) { options }
+    }
+
+    /// In a row too the menu is around the words, not the row: 16 past them and 12 above or under (motu's Twelfths, ios-apps
+    /// run 53094336233: words that end at 345⅓, a menu to 361⅓), where the button's own insets are not there.
+    private var rowOutsets: EdgeInsets {
+        let button = menuOutsets
+        return EdgeInsets(top: button.top + 7, leading: button.leading + 12, bottom: button.bottom + 7, trailing: button.trailing + 12)
     }
 
     /// Beside other things in a row, the option alone is the button, 34.33 high with its insets above, under and before: after its label, across
@@ -310,7 +320,7 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
         let button = rowOption
             .padding(.leading, 12)
             .padding(.vertical, 7)
-            .modifier(OpensOptions(isPresented: $isPresented, options: options))
+            .modifier(OpensOptions(isPresented: $isPresented))
         if isAlone {
             button.padding(.vertical, -7)
         } else {
@@ -381,13 +391,10 @@ private struct OptionWords: View {
     }
 }
 
-/// One button element that opens the menu of a picker's options.
-private struct OpensOptions<Options: View>: ViewModifier {
+/// One button element that opens a picker's options.
+private struct OpensOptions: ViewModifier {
     @Binding
     var isPresented: Bool
-    var options: Options
-    var mayBeOver = false
-    var outsets = EdgeInsets()
 
     func body(content: Content) -> some View {
         content
@@ -397,7 +404,6 @@ private struct OpensOptions<Options: View>: ViewModifier {
             .contentShape(Rectangle())
             .onTapGesture { isPresented = true }
             .accessibilityAction { isPresented = true }
-            .opensMenu(isPresented: $isPresented, mayBeOver: mayBeOver, outsets: outsets) { options }
     }
 }
 #endif

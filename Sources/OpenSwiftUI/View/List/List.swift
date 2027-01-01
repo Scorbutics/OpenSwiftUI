@@ -273,7 +273,6 @@ struct ListBody<Content: View>: View {
     @Environment(\.pixelLength) private var pixelLength
     @Environment(\.listStyleKind) private var style
     @Environment(\.isUnderLargeTitle) private var isUnderLargeTitle
-    @Environment(\.isInNavigationPage) private var isInPage
     @Environment(\.scrollConfiguration) private var scrollConfiguration
     @Environment(\.listSectionSpacing) private var sectionSpacing
 
@@ -291,10 +290,11 @@ struct ListBody<Content: View>: View {
             if sections.isEmpty {
                 // No rows: nothing drawn and nothing read, 21⅓ tall beside other views (the oracle, capture
                 // 50331892333: List(_:id:rowContent:) over empty data, a 351 × 21⅓ list with no
-                // background and no element). In a navigation page it takes what it is offered (motu's recording of Harbour,
-                // run 51474481705: what the app has behind its empty list is behind the whole page).
+                // background and no element). It takes what it is offered (motu's recording of Harbour, run 51474481705:
+                // what the app has behind its empty list is behind the whole page; motu's Twelfths, ios-apps run
+                // 53094336233: between two texts, all there is).
                 Color.clear
-                    .frame(minHeight: ListMetrics.emptyHeight, maxHeight: isInPage ? .infinity : ListMetrics.emptyHeight)
+                    .frame(minHeight: ListMetrics.emptyHeight, maxHeight: .infinity)
                     .frame(maxWidth: .infinity)
             } else {
                 ScrollView(.vertical) {
@@ -375,17 +375,19 @@ enum ListMetrics {
     /// Above and below the content of a row that grows (the same capture: 60 in 82, 41.33 in 63.33).
     static let tallRowVerticalInset: CGFloat = 11
     static let cornerRadius: CGFloat = 10
+    /// The margin of a list as wide as an iPhone's of 402.
+    static let wideMargin: CGFloat = 20
 
-    /// The card's inset from the list's edges, and a row's content inset from the card's: 16 in a list
-    /// 240 wide, 20 in one 402 wide (the oracle). Where it changes between the two is not measured; the
-    /// phones up to 393 wide are documented with margins of 16.
-    static func margin(listWidth: CGFloat) -> CGFloat { listWidth < 400 ? 16 : 20 }
+    /// The card's inset from the list's edges, by the list's width: 16 in one 300 wide, 20 from 322 (motu's Twelfths,
+    /// ios-apps run 53094336233; where it changes between the two is the 320 both change at below).
+    /// An iPhone narrower than 402 is documented with margins of 16, whatever is on it.
+    static func margin(listWidth: CGFloat, window: CGFloat?) -> CGFloat {
+        listWidth <= 320 || (window ?? listWidth) < 400 ? 16 : 20
+    }
 
-    /// The margin of what is in a cell `width` wide, whose list's cards are inset or not.
-    static func margin(cellWidth width: CGFloat, hasCards: Bool) -> CGFloat {
-        guard hasCards else { return margin(listWidth: width) }
-        let wide = margin(listWidth: .infinity)
-        return margin(listWidth: width + 2 * wide) == wide ? wide : margin(listWidth: 0)
+    /// A row's content inset in a cell `width` wide: 16 in one of 320, 20 from 330 (the same run), and in a plain list's.
+    static func margin(cellWidth width: CGFloat, hasCards: Bool, window: CGFloat?) -> CGFloat {
+        width <= 320 || (window ?? (hasCards ? width + 40 : width)) < 400 ? 16 : 20
     }
 
     /// The oracle's grouped background: 242, 242, 247.
@@ -401,9 +403,10 @@ enum ListMetrics {
 /// A card's place in the list: its margin from both edges, by the list's width.
 private struct ListCardLayout: Layout {
     var hasCards: Bool
+    var window: CGFloat?
 
     private func margin(_ width: CGFloat?) -> CGFloat {
-        hasCards ? ListMetrics.margin(listWidth: width ?? 0) : 0
+        hasCards ? ListMetrics.margin(listWidth: width ?? 0, window: window) : 0
     }
 
     private func inner(_ proposal: ProposedViewSize) -> ProposedViewSize {
@@ -432,6 +435,7 @@ private struct ListCardLayout: Layout {
 /// middle 362). Insets left out are the list's own.
 private struct ListCellLayout: Layout {
     var hasCards: Bool
+    var window: CGFloat?
     var insets: EdgeInsets?
     var top: CGFloat = 0
     var bottom: CGFloat = 0
@@ -446,7 +450,7 @@ private struct ListCellLayout: Layout {
     private func resolved(_ width: CGFloat?) -> EdgeInsets {
         if let insets { return insets }
         // (A badge's row in a list as wide as an iPhone's of 402: no narrower one is measured.)
-        let margin = hasBadge ? ListMetrics.margin(listWidth: .infinity) : ListMetrics.margin(cellWidth: (width ?? 0) + besides, hasCards: hasCards)
+        let margin = hasBadge ? ListMetrics.wideMargin : ListMetrics.margin(cellWidth: (width ?? 0) + besides, hasCards: hasCards, window: window)
         return EdgeInsets(top: top, leading: margin, bottom: bottom, trailing: margin)
     }
 
@@ -556,6 +560,7 @@ struct ListSectionView: View {
     /// More between it and the section before, or less.
     let addedSpacing: CGFloat
 
+    @Environment(\._headlessWindow) private var window
     @Environment(\.headerProminence) private var prominence
 
     var body: some View {
@@ -571,7 +576,7 @@ struct ListSectionView: View {
             } else if !style.isPlain, !isUnderLargeTitle {
                 Color.clear.frame(height: max(0, (followsFooter ? ListMetrics.gapUnderFooter : ListMetrics.sectionGap) + addedSpacing))
             }
-            ListCardLayout(hasCards: style.hasCards) {
+            ListCardLayout(hasCards: style.hasCards, window: window?.size.width) {
                 LazyRows(axis: .vertical, ahead: 0, find: { [content = section.content] in content.firstOffset(withID: $0) }) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(rows, id: \.element.id) { pair in
@@ -618,6 +623,7 @@ struct ListSectionView: View {
 /// colour, as written, is at the row's margin and 6 from the cell's top; one element, the whole
 /// cell, read after the section's header). In an inset list, it is drawn as the header is.
 struct ListSectionFooter: View {
+    @Environment(\._headlessWindow) private var window
     let footer: SubviewsCollection
     let style: _ListStyleKind
 
@@ -625,9 +631,9 @@ struct ListSectionFooter: View {
     static let bottom: CGFloat = 12
 
     var body: some View {
-        ListCardLayout(hasCards: style.hasCards) {
+        ListCardLayout(hasCards: style.hasCards, window: window?.size.width) {
             ListCellLayout(
-                hasCards: style.hasCards,
+                hasCards: style.hasCards, window: window?.size.width,
                 // Its own, as a row's (github-contributions's footer, run 51463261083: 16 above and below).
                 insets: footer.first?[ListRowInsetsTraitKey.self],
                 top: style.isPlain ? ListSectionHeader.plainInset : Self.top,
@@ -651,6 +657,7 @@ struct ListSectionFooter: View {
 /// margin and 17 from the cell's top; a heading). In a plain list, as written, in semibold subheadline
 /// type, in a 26.33-point cell 22 below what is over it (capture 51113133664).
 struct ListSectionHeader: View {
+    @Environment(\._headlessWindow) private var window
     let header: SubviewsCollection
     let style: _ListStyleKind
     var isProminent = false
@@ -672,9 +679,9 @@ struct ListSectionHeader: View {
     static var prominentFont: Font { .system(size: 20, weight: .semibold) }
 
     var body: some View {
-        ListCardLayout(hasCards: style.hasCards) {
+        ListCardLayout(hasCards: style.hasCards, window: window?.size.width) {
             ListCellLayout(
-                hasCards: style.hasCards,
+                hasCards: style.hasCards, window: window?.size.width,
                 insets: header.first?[ListRowInsetsTraitKey.self],
                 top: style.isPlain ? Self.plainInset : isProminent ? 11 : Self.top,
                 bottom: style.isPlain ? Self.plainInset : isProminent ? 8 : Self.bottom
@@ -734,6 +741,7 @@ struct ListRow: View {
     let pixelLength: CGFloat
 
     /// (pocketchem's 24, motu's ios-apps run 52839443848: rows of 42⅓, a line and its insets.)
+    @Environment(\._headlessWindow) private var window
     @Environment(\.defaultMinListRowHeight)
     private var minHeight
 
@@ -776,7 +784,7 @@ struct ListRow: View {
                     tick
                 }
                 ListCellLayout(
-                    hasCards: style.hasCards,
+                    hasCards: style.hasCards, window: window?.size.width,
                     insets: insets,
                     top: ListMetrics.rowVerticalInset,
                     bottom: ListMetrics.rowVerticalInset,
@@ -804,7 +812,7 @@ struct ListRow: View {
                 if link.follow == nil, let badge = link.badge {
                     badge
                         .foregroundStyle(.secondary)
-                        .padding(.trailing, isMovable ? 0 : ListMetrics.margin(listWidth: .infinity))
+                        .padding(.trailing, isMovable ? 0 : ListMetrics.wideMargin)
                 }
                 if isMovable {
                     Image(systemName: "line.3.horizontal")

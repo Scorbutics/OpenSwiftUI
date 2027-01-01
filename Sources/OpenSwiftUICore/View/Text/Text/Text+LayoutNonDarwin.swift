@@ -27,7 +27,10 @@ package import Foundation
 /// question mark in a circle is a 33⅔-point line, a gear 35).
 ///
 /// A word wider than a whole line is cut between characters on lines of its own, as CoreText wraps
-/// it. What it does not do yet: kern across runs, bidirectional reordering, and hyphenation.
+/// it. What it does not do yet: kern across runs and hyphenation.
+///
+/// Words written from the right are set from the right, a word at a time (``reordered(_:)``): letters and digits
+/// mixed in one word are the shaper's.
 package struct NonDarwinTextLayout {
     /// A word set in its run's font and attributes, at `x` from the start of its line.
     package struct Fragment {
@@ -37,6 +40,7 @@ package struct NonDarwinTextLayout {
         package var attributes: [NSAttributedString.Key: Any]
         /// Where its text starts in the string, in UTF-16 units.
         package var location: Int = 0
+        package var width: CGFloat = 0
         var attachment: OpenSwiftUITextAttachment? { attributes[.kitAttachment] as? OpenSwiftUITextAttachment }
     }
 
@@ -46,6 +50,8 @@ package struct NonDarwinTextLayout {
         package var descent: CGFloat = 0
         package var leading: CGFloat = 0
         package var fragments: [Fragment] = []
+        /// How wide each of them is.
+        fileprivate var widths: [CGFloat] { fragments.map(\.width) }
         /// The whitespace the line was wrapped at, after its last word: not drawn, but part of the line's
         /// typographic width, which sizes the text (as CoreText's line bounds count trailing whitespace).
         package var trailingSpace: CGFloat = 0
@@ -150,7 +156,7 @@ package struct NonDarwinTextLayout {
         for index in lines.indices.dropLast() {
             lines[index].leading += lines[index].gap
         }
-        self.lines = lines
+        self.lines = lines.map(Self.reordered)
         self.isTruncated = isTruncated
     }
 
@@ -192,13 +198,14 @@ package struct NonDarwinTextLayout {
             if cut > whole.startIndex {
                 var piece = fragment
                 piece.text = String(whole[..<cut])
+                piece.width = advance(fragment, whole[..<cut])
                 truncated.fragments.append(piece)
                 end = fragment.x + advance(fragment, whole[..<cut])
                 style = fragment
             }
             break
         }
-        truncated.fragments.append(Fragment(x: end, text: "\u{2026}", font: style.font, attributes: style.attributes))
+        truncated.fragments.append(Fragment(x: end, text: "\u{2026}", font: style.font, attributes: style.attributes, width: advance(style, "\u{2026}")))
         truncated.width = end + advance(style, "\u{2026}")
         return truncated
     }
@@ -260,6 +267,85 @@ package struct NonDarwinTextLayout {
             index = next
         }
         return nil
+    }
+
+    /// Which way a word is written: by its first letter, or none of its own (punctuation, symbols). A number runs from
+    /// the left, and sits as its neighbours do.
+    private enum Direction { case left, right, number, none }
+
+    private static func direction(of text: String) -> Direction {
+        var isNumber = false
+        for scalar in text.unicodeScalars {
+            if isWrittenFromTheRight(scalar) { return .right }
+            if scalar.properties.isAlphabetic { return .left }
+            if scalar.properties.numericType != nil { isNumber = true }
+        }
+        return isNumber ? .number : .none
+    }
+
+    /// Hebrew, Arabic and the scripts beside them, with their presentation forms; not their digits.
+    package static func isWrittenFromTheRight(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0660 ... 0x0669, 0x06F0 ... 0x06F9: false
+        case 0x0590 ... 0x08FF, 0x200F, 0xFB1D ... 0xFDFF, 0xFE70 ... 0xFEFC, 0x10800 ... 0x10FFF, 0x1E800 ... 0x1EFFF: true
+        default: false
+        }
+    }
+
+    /// `line` with its words where they are read from: the line runs the way of its first letter, whatever the layout's
+    /// direction (the oracle's ExpandableText, run 52689017566: Latin words in a right-to-left layout end in "…" at
+    /// the right; Portefeuille's Persian, run 53080463807), and words of the other way keep their own order in it.
+    private static func reordered(_ line: Line) -> Line {
+        let own = line.fragments.map { direction(of: $0.text) }
+        guard own.contains(.right) else { return line }
+        let isFromRight = own.first { $0 == .left || $0 == .right } == .right
+        let base = isFromRight ? 1 : 0
+        // Each word's level: odd from the right.
+        func strong(_ range: some Sequence<Int>) -> Int? {
+            range.lazy.compactMap { own[$0] == .left ? 0 : own[$0] == .right || own[$0] == .number && isNumberFromRight($0) ? 1 : nil }.first
+        }
+        func isNumberFromRight(_ index: Int) -> Bool {
+            (own[..<index].last { $0 == .left || $0 == .right } ?? (isFromRight ? .right : .left)) == .right
+        }
+        func side(_ index: Int) -> Int {
+            switch own[index] {
+            case .left: return 0
+            case .right: return 1
+            case .number: return isNumberFromRight(index) ? 1 : 0
+            case .none:
+                let before = strong(stride(from: index - 1, through: 0, by: -1)) ?? base
+                let after = strong(own.indices[(index + 1)...]) ?? base
+                return before == after ? before : base
+            }
+        }
+        let sides = own.indices.map(side)
+        // Runs of one side; those of the other side than the line's are turned within themselves.
+        let fragments = line.fragments
+        /// Where a word's room ends: where the next begins, its spaces left out of the count.
+        func gap(after index: Int) -> CGFloat {
+            index + 1 < fragments.count ? fragments[index + 1].x - fragments[index].x - widths[index] : 0
+        }
+        let widths = line.widths
+        var order: [Int] = [], start = 0
+        while start < sides.count {
+            var end = start + 1
+            while end < sides.count, sides[end] == sides[start] { end += 1 }
+            order += sides[start] == base ? Array(start ..< end) : (start ..< end).reversed()
+            start = end
+        }
+        // Laid one after the other the line's way, with the gap the two had that are neighbours in the text.
+        var result = line
+        var x: CGFloat = isFromRight ? line.width : fragments[0].x
+        for (place, index) in order.enumerated() {
+            if place > 0 {
+                let space = gap(after: max(0, min(index, order[place - 1])))
+                x += isFromRight ? -space : space
+            }
+            if isFromRight { x -= widths[index] }
+            result.fragments[index].x = x
+            if !isFromRight { x += widths[index] }
+        }
+        return result
     }
 
     /// One word, from one run, on its line.
@@ -372,7 +458,7 @@ package struct NonDarwinTextLayout {
                     }
                     let piece = word[word.startIndex ..< fitted]
                     let x = lineHasContent ? line.width + pendingSpace : 0
-                    line.fragments.append(Fragment(x: x, text: String(piece), font: font, attributes: attributes, location: location(piece.startIndex)))
+                    line.fragments.append(Fragment(x: x, text: String(piece), font: font, attributes: attributes, location: location(piece.startIndex), width: advance(piece)))
                     line.width = x + advance(piece)
                     lineHasContent = true
                     pendingSpace = 0
@@ -397,7 +483,7 @@ package struct NonDarwinTextLayout {
                     if let attachment { include(font, shift: shift, spacing: spacing, holding: attachment) }
                     // One fragment per word, where it was measured: spaces are the gaps between them.
                     if tracking == 0 || attachment != nil {
-                        line.fragments.append(Fragment(x: x, text: String(word), font: font, attributes: attributes, location: location(word.startIndex)))
+                        line.fragments.append(Fragment(x: x, text: String(word), font: font, attributes: attributes, location: location(word.startIndex), width: wordWidth))
                     } else {
                         // Each cluster where the word, shaped whole, puts it, moved by the tracking before it.
                         var index = word.startIndex
@@ -410,7 +496,8 @@ package struct NonDarwinTextLayout {
                                 text: String(word[index ..< next]),
                                 font: font,
                                 attributes: attributes,
-                                location: location(index)
+                                location: location(index),
+                                width: measure.advance(font, word[word.startIndex ..< next]) - before + tracking
                             ))
                             index = next
                             count += 1

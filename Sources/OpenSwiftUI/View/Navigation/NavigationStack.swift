@@ -1099,6 +1099,10 @@ public enum _HeadlessNavigationBar {
 /// of the bar's height (the oracle); the title. Large, the title is below the 44 points, 16 from the
 /// leading edge; inline, it is in the middle of the bar.
 struct NavigationBar: View {
+    @Environment(\.layoutDirection)
+    private var layoutDirection
+    @Environment(\.isInPageSheet)
+    private var isInPageSheet
     var title: Text?
     var isLarge: Bool
     /// Whether the large title is in the bar beside its items, not under them.
@@ -1164,7 +1168,7 @@ struct NavigationBar: View {
                     largeTitle(title)
                         .padding(.top, barHeight + Self.largeTitleTop)
                 }
-            } else if let title, items.principal.isEmpty, !isTitleCrowdedOut {
+            } else if let title, items.principal.isEmpty, items.titleMenu == nil, !isTitleCrowdedOut {
                 (_HeadlessNavigationBar.look(false).titleColor.map { title.foregroundColor($0) } ?? title)
                     .font(_HeadlessNavigationBar.look(false).titleFont ?? .headline)
                     .lineLimit(1)
@@ -1172,6 +1176,13 @@ struct NavigationBar: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: barHeight)
                     .accessibilityAddTraits(.isHeader)
+            }
+            if let menu = items.titleMenu, largeHeight == 0, items.principal.isEmpty, let title {
+                // Over the title, which opens it.
+                menu.view
+                    .environment(\.titleOfMenu, title)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: barHeight)
             }
             if !items.principal.isEmpty {
                 row(items.principal, at: nil)
@@ -1213,6 +1224,10 @@ struct NavigationBar: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // In a sheet a bar's sides are the device's, not those of the page it is over: a leading item of a page laid out
+        // from the right is at the left (motu's recording of Portefeuille, run 53080463807, on an English phone). Under no
+        // sheet they are the page's (the oracle's right-to-left ToolbarItemPlacement cases).
+        .environment(\.layoutDirection, isInPageSheet ? .leftToRight : layoutDirection)
     }
 
     private func largeTitle(_ title: Text) -> some View {
@@ -1240,6 +1255,7 @@ struct NavigationBar: View {
                         items[index].view
                     }
                 }
+                .environment(\.layoutDirection, layoutDirection)
                 .transformEnvironment(\.barItemPlace) {
                     if let edge { $0 = index == outermost ? .edge(edge) : .inner }
                 }
@@ -1472,6 +1488,9 @@ struct NavigationBarItems {
     var trailing: [Item] = []
     var principal: [Item] = []
 
+    /// What the title opens.
+    var titleMenu: Item?
+
     /// The bottom toolbar's items: a status item, or the bar's own.
     var bottom: [Item] = []
 
@@ -1504,6 +1523,8 @@ struct NavigationBarItems {
                     trailing.append(Item(view: item.view))
                 case .principal:
                     principal.append(Item(view: item.view))
+                case .navigationBarTitle:
+                    titleMenu = Item(view: item.view)
                 case .status, .bottomBar:
                     if case .group = entry.kind { isBottomGrouped = true }
                     bottom.append(Item(view: item.view))
@@ -1521,6 +1542,60 @@ struct NavigationBarItems {
 extension ToolbarStorage: Equatable {
     static func == (lhs: ToolbarStorage, rhs: ToolbarStorage) -> Bool {
         lhs.identifier == rhs.identifier && lhs.entries.map(\.id) == rhs.entries.map(\.id)
+    }
+}
+
+// MARK: - ToolbarTitleMenu
+
+private struct TitleOfMenuKey: EnvironmentKey {
+    static var defaultValue: Text? { nil }
+}
+
+extension EnvironmentValues {
+    fileprivate var titleOfMenu: Text? {
+        get { self[TitleOfMenuKey.self] }
+        set { self[TitleOfMenuKey.self] = newValue }
+    }
+}
+
+/// A page's title with a sign that it opens (WIP: the sign's size and place are not measured).
+private struct TitleMenuLabel: View {
+    @Environment(\.titleOfMenu) private var title
+
+    var body: some View {
+        HStack(spacing: 4) {
+            (title ?? Text(verbatim: "")).font(.headline).lineLimit(1)
+            Image(systemName: "chevron.down.circle.fill").font(.footnote.weight(.semibold)).symbolRenderingMode(.hierarchical).foregroundStyle(.secondary)
+        }
+        .foregroundStyle(.primary)
+    }
+}
+
+/// The title menu of a toolbar: what the title opens, where the title is in the bar.
+@available(OpenSwiftUI_v4_0, *)
+public struct ToolbarTitleMenu<Content>: ToolbarContent where Content: View {
+    private var content: Content
+
+    nonisolated public init() where Content == EmptyView { content = EmptyView() }
+
+    nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    public var body: some ToolbarContent {
+        ToolbarItem(placement: ToolbarItemPlacement(role: .navigationBarTitle)) {
+            Menu { content } label: { TitleMenuLabel() }
+        }
+    }
+}
+
+@available(*, unavailable)
+extension ToolbarTitleMenu: Sendable {}
+
+@available(OpenSwiftUI_v4_0, *)
+extension View {
+    /// Configures the toolbar title menu.
+    nonisolated public func toolbarTitleMenu<C>(@ViewBuilder content: () -> C) -> some View where C: View {
+        let menu = ToolbarTitleMenu(content: content)
+        return toolbar { menu }
     }
 }
 
