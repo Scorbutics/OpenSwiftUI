@@ -208,6 +208,13 @@ extension Animation {
             initialVelocity: initialVelocity)
     }
 
+    /// A persistent spring animation of `spring`: replaced by its successor on the same property, which keeps its
+    /// velocity.
+    @_alwaysEmitIntoClient
+    public static func spring(_ spring: Spring, blendDuration: TimeInterval = 0.0) -> Animation {
+        .spring(response: spring.response, dampingFraction: spring.dampingRatio, blendDuration: blendDuration)
+    }
+
     /// An interpolating spring animation of `spring`, that uses a damped spring model to produce values in the range of
     /// one to zero, added to what other animations of the value are doing.
     @_alwaysEmitIntoClient

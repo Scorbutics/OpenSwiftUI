@@ -38,6 +38,8 @@ package struct NavigationTitleStorage: Equatable {
     package var titleMode: ToolbarTitleDisplayMode?
     package var iconView: AnyView?
     package var titleVisibility: Visibility?
+    /// Whether a list's rows say the title, and nothing around the list does.
+    package var isFromRows = false
 
     package mutating func reduce(onto: @autoclosure () -> NavigationTitleStorage?) {
         guard title == nil || titleMode == nil || iconView == nil else {
@@ -46,6 +48,7 @@ package struct NavigationTitleStorage: Equatable {
         guard let other = onto() else {
             return
         }
+        if other.title != nil { isFromRows = title == nil && other.isFromRows }
         title = title ?? other.title
         titleMode = titleMode ?? other.titleMode
         iconView = iconView ?? other.iconView
@@ -53,6 +56,6 @@ package struct NavigationTitleStorage: Equatable {
     }
 
     package static func ==(lhs: NavigationTitleStorage, rhs: NavigationTitleStorage) -> Bool {
-        lhs.title == rhs.title && lhs.titleMode == rhs.titleMode
+        lhs.title == rhs.title && lhs.titleMode == rhs.titleMode && lhs.isFromRows == rhs.isFromRows
     }
 }

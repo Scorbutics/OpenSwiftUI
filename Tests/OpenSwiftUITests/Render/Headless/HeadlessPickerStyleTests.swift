@@ -75,7 +75,7 @@ struct HeadlessPickerStyleTests {
     @Test
     func aMenuPickerBesideAnotherTextInARowIsAButton() throws {
         let view = List {
-            HStack { Text("Rest"); picker(.automatic); Text("minutes") }
+            HStack { Text("Rest"); Picker("", selection: .constant(2)) { Text("Apple").tag(1); Text("Pear").tag(2) }; Text("minutes") }
             HStack { Text("Alone"); picker(.automatic).labelsHidden() }
             Text("plain")
         }

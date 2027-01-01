@@ -863,6 +863,13 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
     @State
     private var isSearchPulledOut = false
 
+    /// Whether the content was pulled down under a title that its rows say. Until then that title is inline, as if its
+    /// large one were scrolled away already, whatever mode it asks for: the rows say it once the list is shown (motu's
+    /// Fourteenths, ios-apps run 53202176428: a list's first row at 100.33, at 152.33 once scrolled and brought back; from
+    /// the rows of a stack, or of a list under a text, the title is large at once).
+    @State
+    private var isRowsTitleOut = false
+
     @State
     private var dismissal = DismissSearchAction.Search()
 
@@ -902,7 +909,10 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         let hasBar = !isBarHidden && (titleText != nil || !items.isEmpty || (!isSearchAway && search != nil) || back != nil)
         let largeHeight = !isLarge ? 0 : mode == .inlineLarge ? NavigationBar.inlineLargeHeight : NavigationBar.largeTitleHeight
         let itemsHeight = isInPageSheet ? NavigationBar.sheetBarHeight : NavigationBar.barHeight
-        let collapse = hasBar ? min(max(scrolled - drawerAway, 0), largeHeight) : 0
+        let isRowsTitleIn = isLarge && title?.isFromRows == true && !isRowsTitleOut
+        // What the content's scrolling has taken, and all that is away.
+        let taken = hasBar && !isRowsTitleIn ? min(max(scrolled - drawerAway, 0), largeHeight) : 0
+        let collapse = hasBar && isRowsTitleIn ? largeHeight : taken
         let barHeight = (isSearching ? 0 : itemsHeight) + largeHeight - collapse
             + (field != nil ? NavigationBar.drawerHeight - drawerAway : 0)
         let hasBottomBar = !items.bottom.isEmpty
@@ -915,11 +925,11 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         let givenBottom = keyboard.height > 0 ? keyboard.containerBottom
             : givenBottom > 0 ? max(givenBottom, tabBarTop.map { frame.maxY - $0 } ?? 0) : givenBottom
         let bottom = max(safeBottom, givenBottom) + (hasBottomBar ? BottomBar.height : 0)
-        let _: Void = barScroll.titleHeight = hasBar ? largeHeight : 0
+        let _: Void = barScroll.titleHeight = hasBar && !isRowsTitleIn ? largeHeight : 0
         NavigationRootLayout(page: pageRoot) { root.modifier(IsInNoStack()) }
             .environment(\.navigationPageRoot, pageRoot)
             .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
-            .environment(\.navigationBarCollapse, collapse + drawerAway)
+            .environment(\.navigationBarCollapse, taken + drawerAway)
             .environment(\.isUnderLargeTitle, hasBar && (isLarge || isSearching))
             .environment(\.isInNavigationPage, true)
             .environment(\.navigationSpan, frame.minY + top ... max(frame.minY + top, frame.maxY - bottom))
@@ -929,7 +939,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
             .onChange(of: search?.isPresented, initial: true) { _, isPresented in
                 if let isPresented, isPresented != isSearching { search(isPresented) }
             }
-            .environment(\.containerRelativeSize, CGSize(width: frame.width, height: frame.height - top - collapse - drawerAway - bottom))
+            .environment(\.containerRelativeSize, CGSize(width: frame.width, height: frame.height - top - taken - drawerAway - bottom))
             // What does not fit the room is in the middle of it (Geocache-ios-project's "Sign Up" over the keyboard, motu's
             // ios-apps run 52938910073: as far above it as below).
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -940,13 +950,16 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
             .safeAreaPadding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
             .accessibilityElement(children: .contain)
             .frame(width: frame.width, height: frame.height, alignment: .top)
+            // Nothing of a page is seen past its stack, a narrow one's sides included (the same run: a colour wider than a
+            // stack padded by 40; SSSwiftUISideMenu's list, run 53151145279).
+            .clipped()
             // Over the page, not beside it: a button of the bar has its page's environment, so the page's place must not wait
             // for how the bar is laid out (motu's Thirteenths, run 53131643053: tabs with buttons of their own).
             .overlay(alignment: .top) {
                 ZStack(alignment: .top) {
                     if hasBar {
                         let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)
-                        let isAtEdge = scrolled <= largeHeight + drawerAway
+                        let isAtEdge = scrolled <= (isRowsTitleIn ? 0 : largeHeight) + drawerAway
                         BarFill(asked: appearance, isCovered: !isAtEdge, look: _HeadlessNavigationBar.look(isAtEdge).background, edge: .bottom)
                             .frame(height: barTop + barHeight)
                             .opacity(arrival)
@@ -978,6 +991,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                 .frame(width: frame.width, height: frame.height, alignment: .top)
             }
             .onChange(of: isPushed && scrolled < -1) { _, isPulled in if isPulled { isSearchPulledOut = true } }
+            .onChange(of: isRowsTitleIn && scrolled < -1) { _, isPulled in if isPulled { isRowsTitleOut = true } }
     }
 }
 

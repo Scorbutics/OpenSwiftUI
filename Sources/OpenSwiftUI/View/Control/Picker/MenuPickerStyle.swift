@@ -270,7 +270,7 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
     @ViewBuilder
     private var control: some View {
         if isInListRow {
-            StaticIf(IsInHStack.self) {
+            StaticIf(IsInStack.self) {
                 besideOthers
             } else: {
                 LabeledContent {
@@ -310,21 +310,30 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
         return EdgeInsets(top: button.top + 7, leading: button.leading + 12, bottom: button.bottom + 7, trailing: button.trailing + 12)
     }
 
-    /// Beside other things in a row, the option alone is the button, 34.33 high with its insets above, under and before: after its label, across
-    /// what is left of the row, with 2.33 more under it (so in a row 58.67 high, 1.17 over its middle); without a label, in its text's
-    /// height only (motu's Ninths, ios-apps run 52140002974: the button at 257.3 to 293.3 of a row whose next text begins
-    /// at 301.3, and 91.3 to 127.3 after a text that ends at 83.3).
+    /// Beside other things in a row, the option with its insets is 34.33 high, across what is left of the row after its
+    /// label, and the two are the button (motu's Fourteenths, ios-apps run 53202176428: a symbol and a picker in a row of 44,
+    /// the button from 70 to 362; under a text, 34.33 high). Without a label, in its text's height only. Under a label of no
+    /// words, the option is the button, with 2.33 more under it, so in a row 58.67 high, 1.17 over its middle (motu's Ninths,
+    /// run 52140002974: the button at 257.3 to 293.3 of a row whose next text begins at 301.3).
     @ViewBuilder
     private var besideOthers: some View {
         let isAlone = labelsVisibility == .hidden
         let button = rowOption
             .padding(.leading, 12)
             .padding(.vertical, 7)
-            .modifier(OpensOptions(isPresented: $isPresented))
         if isAlone {
-            button.padding(.vertical, -7)
+            button.modifier(OpensOptions(isPresented: $isPresented)).padding(.vertical, -7)
         } else {
-            LabeledContent { button.padding(.bottom, 7.0 / 3) } label: { configuration.label }
+            PlatformItemListReader(flags: AllPlatformItemListFlags.self) { list in
+                if list.items.count == 1, list.items[0].text?.string.isEmpty == true {
+                    LabeledContent { button.modifier(OpensOptions(isPresented: $isPresented)).padding(.bottom, 7.0 / 3) } label: { configuration.label }
+                } else {
+                    LabeledContent { button } label: { configuration.label }
+                        .modifier(OpensOptions(isPresented: $isPresented))
+                }
+            } source: {
+                configuration.label
+            }
         }
     }
 
@@ -364,10 +373,10 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
 }
 
 #if !os(macOS) && !canImport(Darwin)
-/// Whether the view is laid out by a horizontal stack, with others.
-private struct IsInHStack: ViewInputPredicate {
+/// Whether the view is laid out by a stack, with others.
+private struct IsInStack: ViewInputPredicate {
     static func evaluate(inputs: _GraphInputs) -> Bool {
-        inputs.options.isSuperset(of: [.viewStackOrientationIsDefined, .viewStackOrientationIsHorizontal])
+        inputs.options.contains(.viewStackOrientationIsDefined)
     }
 }
 

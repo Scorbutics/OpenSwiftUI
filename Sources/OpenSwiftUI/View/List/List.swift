@@ -317,13 +317,14 @@ struct ListBody<Content: View>: View {
                             }
                         }
                     }
-                    .padding(.bottom, style.isPlain ? 0 : ListMetrics.sectionGap)
+                    .padding(.bottom, style.isPlain ? 0 : style.hasCards ? ListMetrics.endGap : ListMetrics.sectionGap)
                 }
                 // A list takes the width it is offered (the oracle: a list in an HStack fills what
                 // its siblings leave).
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.top > 0 }) { isAtBar = $0 || !isInStack && page?.isOneView == true }
                 .environment(\.listReveal, reveal)
+                .transformPreference(NavigationTitleKey.self) { [isAtBar] in if isAtBar, $0?.title != nil { $0?.isFromRows = true } }
                 .background { if let splitNext, let selection { Color.clear.modifier(NavigationSplitSelection(selection: selection, next: splitNext)) } }
                 .onChange(of: editMode?.wrappedValue.isEditing == true) { _, _ in selection?.clear() }
                 .background(
@@ -354,6 +355,8 @@ enum ListMetrics {
     /// Above a section that has no header (the oracle: the first row's top at 35), but for the first under a
     /// large title, which begins where the bar ends (motu's RowHeightProbe, capture 51336562188: at 152.33).
     static let sectionGap: CGFloat = 35
+    /// Under the last card, scrolled to the end (motu's Fourteenths, ios-apps run 53202176428: 20 over the bottom safe area).
+    static let endGap: CGFloat = 20
     /// The same under another section's footer (the oracle: the footer's cell ends at 249, the card
     /// begins at 266.67).
     static let gapUnderFooter: CGFloat = 17 + 2.0 / 3
@@ -455,10 +458,16 @@ private struct ListCellLayout: Layout {
     }
 
     private func height(_ content: CGFloat, _ insets: EdgeInsets) -> CGFloat {
-        let height = content + insets.top + insets.bottom
-        guard self.insets == nil, let tallInset else { return max(minHeight, height) }
-        guard height > minHeight + 0.5 else { return minHeight }
-        return content + 2 * tallInset
+        guard let tallInset else { return max(minHeight, content + insets.top + insets.bottom) }
+        if fits(content) { return max(minHeight, self.insets == nil ? 0 : insets.top + insets.bottom) }
+        return max(minHeight, content + (self.insets == nil ? 2 * tallInset : insets.top + insets.bottom))
+    }
+
+    /// Whether content is in a row of the minimum height, with 4 points over and under it, whatever insets the row was given
+    /// (motu's Heights, ios-apps run 53203542991: a text, 20 above and below it, in a row of 44, a colour 36 high, 15 and 15, too; one
+    /// of 40 in one of 70).
+    private func fits(_ content: CGFloat) -> Bool {
+        tallInset != nil && content + 2 * ListMetrics.rowVerticalInset <= minHeight + 0.5
     }
 
     /// Where the content begins in a cell `width` wide.
@@ -483,16 +492,21 @@ private struct ListCellLayout: Layout {
         let insets = resolved(bounds.width)
         // It is offered the row's height but its insets, whatever the row was measured with: a scroll view 222 tall is 236
         // in its row of 244 (peakfit's symbols, motu's run 52146797938).
-        let proposal = ProposedViewSize(
-            width: content(bounds.width, insets).width, height: max(0, bounds.height - insets.top - insets.bottom)
-        )
+        let width = content(bounds.width, insets).width
         for subview in subviews {
+            // (Of the minimum height: all but 4 over and under it, whatever its insets: a circle 27 wide, 15 above and below it,
+            // is one of 27. Motu's Fourteenths, run 53202176428.)
+            let isLow = self.insets != nil && fits(subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+            let proposal = ProposedViewSize(width: width, height: isLow ? minHeight - 2 * ListMetrics.rowVerticalInset : max(0, bounds.height - insets.top - insets.bottom))
             let size = subview.sizeThatFits(proposal)
             let slack = bounds.height - insets.top - insets.bottom - size.height
+            // In the minimum height, and moved by half of what its insets differ by, in a row that they alone make higher too
+            // (the same run: 30 above and below, a row of 60, the text's middle 22 from its top; 30 above, 37; 30 under, 7).
+            let top = isLow ? (minHeight - size.height + insets.top - insets.bottom) / 2 : insets.top + slack / 2
             subview.place(
                 at: CGPoint(
                     x: bounds.minX + leading(size, insets, bounds.width),
-                    y: bounds.minY + insets.top + slack / 2
+                    y: bounds.minY + top
                 ),
                 proposal: proposal
             )

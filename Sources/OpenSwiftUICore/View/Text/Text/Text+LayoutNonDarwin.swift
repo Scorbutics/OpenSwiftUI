@@ -373,7 +373,9 @@ package struct NonDarwinTextLayout {
         /// where they were from its top).
         func include(_ font: CTFont, shift: CGFloat = 0, spacing: CGFloat = 0, holding attachment: OpenSwiftUITextAttachment? = nil) {
             let metrics = measure.line(font)
-            let gap = font.descriptor.styleLeading + spacing
+            // Asked for, the spacing is in place of the style's own, where it is more (motu's Fourteenths, ios-apps run
+            // 53202176428: three lines of a footnote 4 apart are 54.67 high).
+            let gap = max(font.descriptor.styleLeading, spacing)
             line.gap = line.ascent == 0 ? gap : max(line.gap, gap)
             line.ascent = max(line.ascent, metrics.ascent + max(0, shift))
             line.descent = max(line.descent, metrics.descent + max(0, -shift))

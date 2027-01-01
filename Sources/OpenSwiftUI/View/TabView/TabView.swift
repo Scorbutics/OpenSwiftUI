@@ -299,6 +299,8 @@ private struct TabViewLayout: View {
             }
         }
         .frame(width: frame.width, height: frame.height)
+        // Nor is a page seen past its tabs (motu's Fourteenths, ios-apps run 53202176428: tabs padded by 40).
+        .clipped()
         .modifier(TabPaging(gesture: isPaged ? paging : nil))
         .onChange(of: selected) { old, _ in
             if isPaged { visited.insert(old) }
