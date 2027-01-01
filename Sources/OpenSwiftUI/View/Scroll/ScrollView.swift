@@ -210,8 +210,8 @@ private struct ScrollingContent<Content: View>: View {
     private var outsets: EdgeInsets {
         let isHorizontal = axes.contains(.horizontal)
         return EdgeInsets(
-            top: isVertical ? viewport.insets.top : 0, leading: isHorizontal ? viewport.insets.leading : 0,
-            bottom: isVertical ? viewport.insets.bottom : 0, trailing: isHorizontal ? viewport.insets.trailing : 0
+            top: viewport.insets.top, leading: isHorizontal ? viewport.insets.leading : 0,
+            bottom: viewport.insets.bottom, trailing: isHorizontal ? viewport.insets.trailing : 0
         )
     }
 
@@ -251,8 +251,9 @@ private struct ScrollingContent<Content: View>: View {
                 }
                 .transformPreference(ContentUnderBottomBarKey.self) { [isVertical] in if isVertical { $0 = false } }
                 // The safe area is the scroll view's: what is in it scrolls through it, and a row's
-                // background does not reach into it.
-                .modifier(_SafeAreaInsetsModifier(elements: [], nextInsets: .empty))
+                // background does not reach into it. Past the sides of one that scrolls across there is the safe area still
+                // (motu's Thirteenths, run 53131643053: a background under the status bar).
+                .modifier(_SafeAreaInsetsModifier(elements: [], nextInsets: isVertical ? .empty : nil))
                 .onGeometryChange(for: CGSize.self, of: { $0.size }) { _ in
                     keepInBounds()
                     tellBars()

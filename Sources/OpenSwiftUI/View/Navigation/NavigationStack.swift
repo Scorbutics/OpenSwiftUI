@@ -845,6 +845,9 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
     @Environment(\.navigationSpan)
     private var spanAround
 
+    @Environment(\.tabBarTop)
+    private var tabBarTop
+
     @Environment(\.headlessKeyboard)
     private var keyboard
 
@@ -908,66 +911,73 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY, (spanAround?.lowerBound ?? 0) - frame.minY)
         let safeBottom = max(0, frame.maxY - (window.size.height - window.safeArea.bottom))
         // A tab bar under the stack is safe area it was given; so is the keyboard, which goes over the bars.
-        let givenBottom = keyboard.height > 0 ? keyboard.containerBottom : givenBottom
+        // (A stack larger than the tabs it is in reaches past their bar: Sismanoglou.)
+        let givenBottom = keyboard.height > 0 ? keyboard.containerBottom
+            : givenBottom > 0 ? max(givenBottom, tabBarTop.map { frame.maxY - $0 } ?? 0) : givenBottom
         let bottom = max(safeBottom, givenBottom) + (hasBottomBar ? BottomBar.height : 0)
         let _: Void = barScroll.titleHeight = hasBar ? largeHeight : 0
-        ZStack(alignment: .top) {
-            NavigationRootLayout(page: pageRoot) { root.modifier(IsInNoStack()) }
-                .environment(\.navigationPageRoot, pageRoot)
-                .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
-                .environment(\.navigationBarCollapse, collapse + drawerAway)
-                .environment(\.isUnderLargeTitle, hasBar && (isLarge || isSearching))
-                .environment(\.isInNavigationPage, true)
-                .environment(\.navigationSpan, frame.minY + top ... max(frame.minY + top, frame.maxY - bottom))
-                .environment(\.isSearching, isSearching)
-                .environment(\.dismissSearch, DismissSearchAction(search: dismissal))
-                .onAppear { dismissal.dismiss = { search(false) } }
-                .onChange(of: search?.isPresented, initial: true) { _, isPresented in
-                    if let isPresented, isPresented != isSearching { search(isPresented) }
+        NavigationRootLayout(page: pageRoot) { root.modifier(IsInNoStack()) }
+            .environment(\.navigationPageRoot, pageRoot)
+            .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
+            .environment(\.navigationBarCollapse, collapse + drawerAway)
+            .environment(\.isUnderLargeTitle, hasBar && (isLarge || isSearching))
+            .environment(\.isInNavigationPage, true)
+            .environment(\.navigationSpan, frame.minY + top ... max(frame.minY + top, frame.maxY - bottom))
+            .environment(\.isSearching, isSearching)
+            .environment(\.dismissSearch, DismissSearchAction(search: dismissal))
+            .onAppear { dismissal.dismiss = { search(false) } }
+            .onChange(of: search?.isPresented, initial: true) { _, isPresented in
+                if let isPresented, isPresented != isSearching { search(isPresented) }
+            }
+            .environment(\.containerRelativeSize, CGSize(width: frame.width, height: frame.height - top - collapse - drawerAway - bottom))
+            // What does not fit the room is in the middle of it (Geocache-ios-project's "Sign Up" over the keyboard, motu's
+            // ios-apps run 52938910073: as far above it as below).
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .modifier(KeyboardOverBars(bottom: bottom, below: window.size.height - frame.maxY))
+            // The bars are safe area: the content keeps clear of them, and what ignores the safe
+            // area (a list's background, a colour behind the screen) goes on under them. As padding
+            // does, they add to the size the content asks for.
+            .safeAreaPadding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
+            .accessibilityElement(children: .contain)
+            .frame(width: frame.width, height: frame.height, alignment: .top)
+            // Over the page, not beside it: a button of the bar has its page's environment, so the page's place must not wait
+            // for how the bar is laid out (motu's Thirteenths, run 53131643053: tabs with buttons of their own).
+            .overlay(alignment: .top) {
+                ZStack(alignment: .top) {
+                    if hasBar {
+                        let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)
+                        let isAtEdge = scrolled <= largeHeight + drawerAway
+                        BarFill(asked: appearance, isCovered: !isAtEdge, look: _HeadlessNavigationBar.look(isAtEdge).background, edge: .bottom)
+                            .frame(height: barTop + barHeight)
+                            .opacity(arrival)
+                            .modifier(NavigationLevelTranslation(dx: -shift))
+                        NavigationBar(
+                            title: isSearching ? nil : titleText, isLarge: isLarge, isInlineLarge: mode == .inlineLarge,
+                            items: isSearching ? NavigationBarItems(ToolbarStorage()) : items, back: isSearching ? nil : back,
+                            search: field, searching: field == nil ? nil : NavigationSearching(isOn: isSearching, isEditing: Binding(
+                                get: { isEditingSearch },
+                                set: { if $0 { search(true) } else { isEditingSearch = false } }
+                            ), cancel: { search(false) }),
+                            barHeight: isSearching ? 0 : itemsHeight, titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width, collapse: collapse, drawerAway: drawerAway
+                        )
+                        // However wide its items are, the bar is its stack's width, and does not widen the page.
+                        .frame(width: frame.width)
+                        .environmentScheme(BarFill.scheme(appearance, isCovered: !isAtEdge))
+                        .opacity(arrival)
+                        .padding(.top, barTop)
+                        .accessibilityElement(children: .contain)
+                        .modifier(NavigationLevelTranslation(dx: -shift))
+                    }
+                    if hasBottomBar {
+                        BottomBar(items: items.bottom, areApart: !items.isBottomGrouped)
+                            .padding(.bottom, max(safeBottom, givenBottom))
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                            .accessibilityElement(children: .contain)
+                    }
                 }
-                .environment(\.containerRelativeSize, CGSize(width: frame.width, height: frame.height - top - collapse - drawerAway - bottom))
-                // What does not fit the room is in the middle of it (Geocache-ios-project's "Sign Up" over the keyboard, motu's
-                // ios-apps run 52938910073: as far above it as below).
-                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                .modifier(KeyboardOverBars(bottom: bottom, below: window.size.height - frame.maxY))
-                // The bars are safe area: the content keeps clear of them, and what ignores the safe
-                // area (a list's background, a colour behind the screen) goes on under them. As padding
-                // does, they add to the size the content asks for.
-                .safeAreaPadding(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
-                .accessibilityElement(children: .contain)
-            if hasBar {
-                let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)
-                let isAtEdge = scrolled <= largeHeight + drawerAway
-                BarFill(asked: appearance, isCovered: !isAtEdge, look: _HeadlessNavigationBar.look(isAtEdge).background, edge: .bottom)
-                    .frame(height: barTop + barHeight)
-                    .opacity(arrival)
-                    .modifier(NavigationLevelTranslation(dx: -shift))
-                NavigationBar(
-                    title: isSearching ? nil : titleText, isLarge: isLarge, isInlineLarge: mode == .inlineLarge,
-                    items: isSearching ? NavigationBarItems(ToolbarStorage()) : items, back: isSearching ? nil : back,
-                    search: field, searching: field == nil ? nil : NavigationSearching(isOn: isSearching, isEditing: Binding(
-                        get: { isEditingSearch },
-                        set: { if $0 { search(true) } else { isEditingSearch = false } }
-                    ), cancel: { search(false) }),
-                    barHeight: isSearching ? 0 : itemsHeight, titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width, collapse: collapse, drawerAway: drawerAway
-                )
-                // However wide its items are, the bar is its stack's width, and does not widen the page.
-                .frame(width: frame.width)
-                .environmentScheme(BarFill.scheme(appearance, isCovered: !isAtEdge))
-                .opacity(arrival)
-                .padding(.top, barTop)
-                .accessibilityElement(children: .contain)
-                .modifier(NavigationLevelTranslation(dx: -shift))
+                .frame(width: frame.width, height: frame.height, alignment: .top)
             }
-            if hasBottomBar {
-                BottomBar(items: items.bottom, areApart: !items.isBottomGrouped)
-                    .padding(.bottom, max(safeBottom, givenBottom))
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .accessibilityElement(children: .contain)
-            }
-        }
-        .frame(width: frame.width, height: frame.height, alignment: .top)
-        .onChange(of: isPushed && scrolled < -1) { _, isPulled in if isPulled { isSearchPulledOut = true } }
+            .onChange(of: isPushed && scrolled < -1) { _, isPulled in if isPulled { isSearchPulledOut = true } }
     }
 }
 
@@ -1605,10 +1615,9 @@ extension View {
 extension View {
     /// Configures the view's title for purposes of navigation.
     nonisolated public func navigationTitle(_ title: Text) -> some View {
+        // The innermost title is the one shown (motu's Thirteenths, ios-apps run 53129579236; Shaadify).
         transformPreference(NavigationTitleKey.self) { value in
-            var storage = NavigationTitleStorage(title: title)
-            storage.reduce(onto: value)
-            value = storage
+            NavigationTitleKey.reduce(value: &value) { NavigationTitleStorage(title: title) }
         }
     }
 

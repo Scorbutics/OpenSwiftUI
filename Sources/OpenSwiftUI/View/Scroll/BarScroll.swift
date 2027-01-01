@@ -30,6 +30,10 @@ private struct NavigationSpanKey: EnvironmentKey {
     static var defaultValue: ClosedRange<CGFloat>? { nil }
 }
 
+private struct TabBarTopKey: EnvironmentKey {
+    static var defaultValue: CGFloat? { nil }
+}
+
 private struct IsInNavigationPageKey: EnvironmentKey {
     static var defaultValue: Bool { false }
 }
@@ -83,6 +87,12 @@ extension EnvironmentValues {
     var navigationSpan: ClosedRange<CGFloat>? {
         get { self[NavigationSpanKey.self] }
         set { self[NavigationSpanKey.self] = newValue }
+    }
+
+    /// Where the bar of the tabs a page is in begins in the window.
+    var tabBarTop: CGFloat? {
+        get { self[TabBarTopKey.self] }
+        set { self[TabBarTopKey.self] = newValue }
     }
 
     /// Whether this view is in a navigation stack's page.

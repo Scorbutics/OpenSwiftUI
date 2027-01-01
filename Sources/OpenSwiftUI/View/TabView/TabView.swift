@@ -270,6 +270,7 @@ private struct TabViewLayout: View {
                 tab(index, top: isMore ? window.statusBarHeight + MoreTabs.barHeight : top, barHeight: barHeight, below: window.size.height - frame.maxY)
                     .environment(\._headlessWindow, isMore ? window.lowered(by: MoreTabs.barHeight) : isPaged ? self.window?.lowered(by: window.safeArea.top - window.statusBarHeight) : self.window)
                     .environment(\.navigationSpan, isPaged ? nil : navigationSpan)
+                    .environment(\.tabBarTop, isPaged ? nil : frame.maxY - barHeight)
                     .offset(y: shift / 2)
                 if isMore, index == selected, !isMoreOpen {
                     NavigationBackButton(back: NavigationBack(title: Text("More")) { isMoreOpen = true })
@@ -314,7 +315,11 @@ private struct TabViewLayout: View {
             .transformPreference(ContentUnderBottomBarKey.self) { $0 = false }
             .onPreferenceChange(TabBarAppearanceKey.self) { asked[index] = $0[.tabBar] }
             .transformPreference(TabBarAppearanceKey.self) { $0 = [:] }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // A tab names no bar around the tabs, while every tab visited has its buttons there (motu's Thirteenths, run
+            // 53131643053).
+            .transformPreference(NavigationTitleKey.self) { $0?.title = nil }
+            // A page larger than the tabs is in the middle of what the bars leave, and moves none of the others (Sismanoglou).
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             // The keyboard goes over the bar, and the content keeps clear of it.
             .modifier(KeyboardOverBars(bottom: barHeight, below: below))
             .safeAreaInsets(EdgeInsets(top: top, leading: 0, bottom: barHeight, trailing: 0))

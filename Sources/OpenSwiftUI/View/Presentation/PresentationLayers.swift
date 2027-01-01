@@ -37,6 +37,7 @@ extension View {
             environment.dismiss = dismiss
             environment.isPresented = true
             environment.navigationSpan = nil
+            environment.tabBarTop = nil
             environment.presentationMode = Binding(
                 get: { PresentationMode(isPresented: true) },
                 set: { mode in if !mode.isPresented { MainActor.assumeIsolated { dismiss() } } }
