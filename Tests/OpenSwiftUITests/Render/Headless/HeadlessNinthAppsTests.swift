@@ -132,7 +132,7 @@ struct HeadlessNinthAppsTests {
         #expect(abs(try #require(frame("inner", r)).midY - (99.3 + 840) / 2) < 2)
     }
 
-    /// Geocache-ios-project's keyboard has no suggestions beside a field for a password; LucyPlanner's is the window's.
+    /// Geocache-ios-project's keyboard has no suggestions beside a field for a password and one to repeat it; LucyPlanner's is the window's.
     @Test
     func theKeyboardIsTheWindowsAndHasNoSuggestionsBesideAPassword() throws {
         _HeadlessTextInput.reset()
@@ -147,7 +147,7 @@ struct HeadlessNinthAppsTests {
             return (height, CGRect(x: ground[0], y: ground[1], width: ground[2], height: ground[3]))
         }
         defer { _HeadlessTextInput.reset() }
-        #expect(try keyboard(VStack { TextField("Name", text: .constant("")); SecureField("Password", text: .constant("")) }).height == 291)
+        #expect(try keyboard(VStack { TextField("Name", text: .constant("")); SecureField("Password", text: .constant("")); SecureField("Again", text: .constant("")) }).height == 291)
         _HeadlessTextInput.reset()
         let wide = try keyboard(TextField("Name", text: .constant("")).frame(minWidth: 1100, minHeight: 1000))
         #expect(wide.height == 336)

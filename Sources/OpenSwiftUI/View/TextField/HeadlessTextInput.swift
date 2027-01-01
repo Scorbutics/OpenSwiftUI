@@ -7,6 +7,7 @@
 //  until another field is tapped, a one-line field is submitted, or the app ends the editing.
 
 public import OpenSwiftUICore
+public import Foundation
 
 /// The keyboard, as the host has it.
 @_spi(Headless)
@@ -45,6 +46,8 @@ public enum _HeadlessTextInput {
     public static var isEditing: Bool { field != nil }
 
     private static var toldHeight: CGFloat = 0
+    /// When a field last began to be edited.
+    static var begun = Date.distantPast
 
     static func makeID() -> Int { nextID += 1; return nextID }
 
@@ -52,6 +55,7 @@ public enum _HeadlessTextInput {
         guard field?.id != next.id else { return }
         let wasEditing = isEditing
         composing = ""
+        begun = Date()
         let last = field
         field = next
         last?.ended()
@@ -119,6 +123,7 @@ struct HeadlessEditing: ViewModifier {
     var text: Binding<String>
     var isMultiline = false
     var endsOnSubmit = true
+    var isSecret = false
     @Binding var isEditing: Bool
     var submit: () -> Void = {}
 
@@ -130,6 +135,7 @@ struct HeadlessEditing: ViewModifier {
     @Environment(\.textInputTraits) private var traits
     @Environment(\.headlessEditsAtOnce) private var editsAtOnce
     @Environment(\.scrollReveal) private var reveal
+    @Environment(\._headlessEditingAsked) private var asked
     @Environment(\.headlessKeyboardItems) private var toolbars
     @Environment(\.isInCoveredLevel) private var isCovered
     private var items: [ToolbarStorage.Item] { toolbars?.all ?? [] }
@@ -141,7 +147,7 @@ struct HeadlessEditing: ViewModifier {
                     // One keyboard, whichever field it is for: it stays while they change.
                     PresentedLayerSource(
                         id: Self.keyboard, kind: .keyboard,
-                        view: AnyView(HeadlessKeyboardView(traits: traits, text: text.wrappedValue, isMultiline: isMultiline, items: items)),
+                        view: AnyView(HeadlessKeyboardView(traits: traits, text: text.wrappedValue, isMultiline: isMultiline, items: items, isOfLogin: isSecret || traits.keyboardType == .emailAddress)),
                         anchor: CGRect(x: 0, y: 0, width: 0, height: HeadlessKeyboardView.height(traits, items: items))
                     )
                 }
@@ -152,10 +158,10 @@ struct HeadlessEditing: ViewModifier {
                     GeometryReader { geometry in
                         Color.clear
                             .onAppear {
-                                reveal.field = geometry.frame(in: .global)
+                                reveal.has(geometry.frame(in: .named(ScrollReveal.content)), isNew: true)
                                 reveal.show()
                             }
-                            .onChange(of: geometry.frame(in: .global)) { reveal.field = $1 }
+                            .onChange(of: geometry.frame(in: .named(ScrollReveal.content))) { reveal.has($1, isNew: false) }
                             .onDisappear { reveal.field = nil }
                     }
                     .accessibilityHidden(true)
@@ -169,7 +175,12 @@ struct HeadlessEditing: ViewModifier {
             }
             .onTapGesture { if isEnabled { begin() } }
             .accessibilityAction { if isEnabled { begin() } }
-            .onAppear { if isEditing { begin() } }
+            .onAppear {
+                guard isEditing else { return }
+                // Asked for before it was there, and another field since: that one has it (FocusOnAppear, whose UIKit field
+                // brings the keyboard for SwiftUI's: ios-apps run 53045986155).
+                if let asked, asked < _HeadlessTextInput.begun { isEditing = false } else { begin() }
+            }
             .onChange(of: isEditing) { _, isEditing in
                 if isEditing { begin() } else { end() }
             }
@@ -207,6 +218,19 @@ struct HeadlessCaret: View {
         Text(verbatim: "\u{200B}").overlay {
             Capsule().fill(.tint).frame(width: 2, height: 21)
         }
+    }
+}
+
+private struct HeadlessEditingAskedKey: EnvironmentKey {
+    static var defaultValue: Date? { nil }
+}
+
+extension EnvironmentValues {
+    /// When a field that is edited as it comes on the screen was asked to be: UIKit's, before it is in a window.
+    @_spi(Headless)
+    public var _headlessEditingAsked: Date? {
+        get { self[HeadlessEditingAskedKey.self] }
+        set { self[HeadlessEditingAskedKey.self] = newValue }
     }
 }
 

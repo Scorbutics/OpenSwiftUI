@@ -37,6 +37,12 @@ package struct HitTestBindingModifier: ViewModifier, MultiViewModifier, Primitiv
 
 private class HitTestBindingResponder: DefaultLayoutViewResponder {
     override func bindEvent(_ event: any EventType) -> ResponderNode? {
+        #if !canImport(Darwin)
+        if let event = PlatformHitTestableEvent(event), event.hitTestRadius > 1 {
+            let point = event.hitTestLocation, hit = hitTest(globalPoint: point, radius: 1)
+            return responder(near: point, otherThan: hit) ?? hit ?? super.bindEvent(event)
+        }
+        #endif
         guard let event = PlatformHitTestableEvent(event),
               let responder = hitTest(
                 globalPoint: event.hitTestLocation,
@@ -46,6 +52,41 @@ private class HitTestBindingResponder: DefaultLayoutViewResponder {
         }
         return responder
     }
+
+    #if !canImport(Darwin)
+    /// What a finger beside `hit` takes too: the nearest view up to 14 points away, half of that each way at a corner, that
+    /// has a gesture more than what is under it has (motu's Edges, Outrigger's ios-apps run 53058942288; Emoji Quote's
+    /// picture opens from 11 points under it, run 53045986155). A scroll view is only taken where it is.
+    private func responder(near point: CGPoint, otherThan hit: ViewResponder?) -> ViewResponder? {
+        let taken = Self.gestures(of: hit)
+        for reach in [4.5, 7.5, 10.5, 12.5, 14.5] as [CGFloat] {
+            let half = reach / 2
+            for (x, y) in [(reach, 0), (-reach, 0), (0, reach), (0, -reach), (half, half), (half, -half), (-half, half), (-half, -half)] as [(CGFloat, CGFloat)] {
+                guard let other = hitTest(globalPoint: CGPoint(x: point.x + x, y: point.y + y), radius: 1), other !== hit else { continue }
+                let gestures = Self.gestures(of: other)
+                if gestures.count > taken.count, taken.isSubset(of: gestures) { return other }
+            }
+        }
+        return nil
+    }
+
+    /// The gestures a touch of `responder` goes to, but for those that scroll.
+    private static func gestures(of responder: ViewResponder?) -> Set<ObjectIdentifier> {
+        guard let responder else { return [] }
+        return Set(responder.sequence.compactMap { node in
+            guard let node = node as? any AnyGestureResponder, !scrolls(node.gestureType) else { return nil }
+            return ObjectIdentifier(node)
+        })
+    }
+
+    private static var scrolling: [ObjectIdentifier: Bool] = [:]
+    private static func scrolls(_ type: any Any.Type) -> Bool {
+        if let known = scrolling[ObjectIdentifier(type)] { return known }
+        let scrolls = _typeName(type, qualified: false).contains("ScrollDrag<")
+        scrolling[ObjectIdentifier(type)] = scrolls
+        return scrolls
+    }
+    #endif
 }
 
 // MARK: - HitTestBindingFilter

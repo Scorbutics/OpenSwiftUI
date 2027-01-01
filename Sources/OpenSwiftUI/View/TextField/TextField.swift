@@ -102,7 +102,7 @@ public struct TextField<Label>: View where Label: View {
         field
         #else
         field
-            .modifier(HeadlessEditing(text: edited, isMultiline: axis == .vertical, endsOnSubmit: editing == nil, isEditing: isEditing) { [submitActions, committed] in
+            .modifier(HeadlessEditing(text: edited, isMultiline: axis == .vertical, endsOnSubmit: editing == nil, isSecret: isSecure, isEditing: isEditing) { [submitActions, committed] in
                 // What is submitted is the value read, not the one before.
                 if let draft { typed?(draft) }
                 committed?()

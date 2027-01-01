@@ -48,7 +48,7 @@ public struct List<SelectionValue, Content>: View where SelectionValue: Hashable
     }
 
     public var body: some View {
-        ListBody(content: content, selection: selection.rows)
+        StaticIf(IsInStack.self) { ListBody(content: content, selection: selection.rows) } else: { ListBody(content: content, selection: selection.rows, isInStack: false) }
     }
 }
 
@@ -249,9 +249,13 @@ struct ListBody<Content: View>: View {
     let content: Content
     var selected: ListRowSelection?
 
-    init(content: Content, selection: ListRowSelection? = nil) {
+    /// Whether a stack or another container has it, not modifiers alone.
+    var isInStack = true
+
+    init(content: Content, selection: ListRowSelection? = nil, isInStack: Bool = true) {
         self.content = content
         selected = selection
+        self.isInStack = isInStack
     }
 
     @Environment(\.navigationSplitNext) private var splitNext
@@ -273,7 +277,11 @@ struct ListBody<Content: View>: View {
     @Environment(\.scrollConfiguration) private var scrollConfiguration
     @Environment(\.listSectionSpacing) private var sectionSpacing
 
-    /// Whether the list begins at the bar, not below something else on the page: its safe area says so.
+    @Environment(\.navigationPageRoot) private var page
+
+    /// Whether the list begins at the bar, not below something else on the page: its safe area says so, or that nothing but
+    /// padding is over it (motu's Elevenths, ios-apps run 53055075686: padded by 16 or 60 its first row is where it begins;
+    /// under a text, a colour, or padded in a ZStack, 35 further down).
     @State private var isAtBar = true
     @State private var reveal = ScrollReveal()
 
@@ -314,7 +322,7 @@ struct ListBody<Content: View>: View {
                 // A list takes the width it is offered (the oracle: a list in an HStack fills what
                 // its siblings leave).
                 .frame(maxWidth: .infinity)
-                .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.top > 0 }) { isAtBar = $0 }
+                .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.top > 0 }) { isAtBar = $0 || !isInStack && page?.isOneView == true }
                 .environment(\.listReveal, reveal)
                 .background { if let splitNext, let selection { Color.clear.modifier(NavigationSplitSelection(selection: selection, next: splitNext)) } }
                 .onChange(of: editMode?.wrappedValue.isEditing == true) { _, _ in selection?.clear() }

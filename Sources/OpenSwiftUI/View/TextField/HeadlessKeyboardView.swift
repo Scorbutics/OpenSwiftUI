@@ -19,6 +19,8 @@ struct HeadlessKeyboardView: View {
     var isMultiline: Bool
     /// The items of the toolbar on the keyboard.
     var items: [ToolbarStorage.Item] = []
+    /// Whether the field takes the password of the page, or the address it goes with.
+    var isOfLogin = false
 
     /// The page of the letters' keyboard.
     private enum Page { case letters, numbers, symbols }
@@ -38,10 +40,12 @@ struct HeadlessKeyboardView: View {
     /// The bar of suggestions, over the letters.
     static let suggestions: CGFloat = 45
 
-    /// The fields of passwords on the pages shown: on such a page iOS suggests nothing, for any of its fields, and its
-    /// keyboard has no bar for it (Geocache-ios-project's "Sign Up", motu's ios-apps run 52938910073: 291 points tall).
+    /// The fields of passwords on the pages shown. On a page of two, one to repeat the other, iOS suggests nothing, for any
+    /// of its fields, and its keyboard has no bar for it (Geocache-ios-project's "Sign Up", motu's ios-apps run 52938910073:
+    /// 291 points tall). On a page of one the bar is there, with "Passwords" in it for the fields of the login (motu's
+    /// Elevenths, ios-apps run 53055075686).
     @MainActor static var passwords: Set<ObjectIdentifier> = []
-    @MainActor private static var hasNoSuggestions: Bool { !passwords.isEmpty }
+    @MainActor private static var hasNoSuggestions: Bool { passwords.count > 1 }
 
     private var keys: Color { scheme == .dark ? Color(white: 0.42) : .white }
     private var others: Color { scheme == .dark ? Color(white: 0.27) : Color(red: 168 / 255, green: 173 / 255, blue: 186 / 255) }
@@ -120,8 +124,16 @@ struct HeadlessKeyboardView: View {
     private func letters(pitch: CGFloat, width: CGFloat) -> some View {
         let shifted = isShifted, wide = pitch - 6.2
         // The suggestions' two lines.
-        ForEach(Self.hasNoSuggestions ? [] : [1, 2], id: \.self) { i in
-            Capsule().fill(Color.gray.opacity(0.4)).frame(width: 1, height: 25).offset(x: width / 3 * CGFloat(i), y: 13)
+        let isPasswords = isOfLogin && Self.passwords.count == 1
+        ForEach(Self.hasNoSuggestions ? [] : isPasswords ? [30, width - 30] : [width / 3, width * 2 / 3], id: \.self) { x in
+            Capsule().fill(Color.gray.opacity(0.4)).frame(width: 1, height: 25).offset(x: x, y: 13)
+        }
+        if isPasswords {
+            HStack(spacing: 6) {
+                Image(systemName: "key.fill").font(.system(size: 17))
+                Text(verbatim: "Passwords").font(.system(size: 17))
+            }
+            .frame(width: width, height: Self.suggestions + 6)
         }
         ForEach(0 ..< 3, id: \.self) { row in
             let row = (index: row, keys: Array(rows[row]))

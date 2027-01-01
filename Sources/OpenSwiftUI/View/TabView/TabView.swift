@@ -281,8 +281,11 @@ private struct TabViewLayout: View {
                 // does not scroll, the bar has no background (motu's TabBarProbe, capture 51113133664).
                 let isCovered = covered.contains(selected)
                 BarFill(asked: asked[selected], isCovered: isCovered, look: _HeadlessTabBar.look(!isCovered).background, edge: .top)
-                    .frame(height: barHeight)
+                    // As wide as the tabs, however wide the page makes itself (PizzaDeliveryApp's rows, Outrigger's ios-apps run
+                    // 53045986155).
+                    .frame(width: frame.width, height: barHeight)
                 bar
+                    .frame(width: frame.width)
                     .environmentScheme(BarFill.scheme(asked[selected], isCovered: isCovered))
                     .padding(.bottom, home)
                     .accessibilityElement(children: .contain)

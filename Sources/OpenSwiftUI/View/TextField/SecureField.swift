@@ -82,7 +82,7 @@ public struct SecureField<Label>: View where Label: View {
             .overlay(alignment: .leading) {
                 if isEditing { HStack(spacing: 0) { Text(verbatim: bullets).hidden(); HeadlessCaret() }.accessibilityHidden(true) }
             }
-            .modifier(HeadlessEditing(text: typed, isEditing: $isEditing) { [submitActions, committed] in
+            .modifier(HeadlessEditing(text: typed, isSecret: true, isEditing: $isEditing) { [submitActions, committed] in
                 committed?()
                 submitActions.submit(.text)
             })

@@ -62,6 +62,14 @@ extension Image {
         package func resolve(in context: ImageResolutionContext) -> Image.Resolved {
             var resolved = base.resolve(in: context)
             resolved.image.resizingInfo = ResizingInfo(capInsets: capInsets, mode: resizingMode)
+            #if !OPENSWIFTUI_LINK_COREUI
+            // A symbol is resized as large as its glyph is, without what its box keeps around it (motu's Elevenths, ios-apps run
+            // 53055075686: 19 symbols 40 points high are as wide as their glyphs' shapes say).
+            if case let .vectorLayer(layer) = resolved.image.contents, let symbol = layer.contents as? HeadlessSymbolContents,
+               symbol.drawn.width > 0, symbol.drawn.height > 0 {
+                resolved.image.unrotatedPixelSize = symbol.drawn.size * resolved.image.scale
+            }
+            #endif
             return resolved
         }
 

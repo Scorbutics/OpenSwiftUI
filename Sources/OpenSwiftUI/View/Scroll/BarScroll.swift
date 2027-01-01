@@ -44,7 +44,23 @@ struct ContentUnderBottomBarKey: PreferenceKey {
     }
 }
 
+/// A navigation stack's page, as its views see it.
+final class NavigationPageRoot {
+    /// Whether it is of one view, not of several one under the other.
+    var isOneView = false
+}
+
+private struct NavigationPageRootKey: EnvironmentKey {
+    static var defaultValue: NavigationPageRoot? { nil }
+}
+
 extension EnvironmentValues {
+    /// The page this view is in.
+    var navigationPageRoot: NavigationPageRoot? {
+        get { self[NavigationPageRootKey.self] }
+        set { self[NavigationPageRootKey.self] = newValue }
+    }
+
     /// The navigation bar over this view, for the scroll view it follows.
     var navigationBarScroll: BarScroll? {
         get { self[NavigationBarScrollKey.self] }

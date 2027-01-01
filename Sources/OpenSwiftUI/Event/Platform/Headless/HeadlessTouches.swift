@@ -20,6 +20,10 @@ extension _HeadlessRenderer {
         case cancelled
     }
 
+    /// How wide a finger is: it takes what is up to some 14 points beside it, less at a corner, the nearest of two (motu's
+    /// Edges, Outrigger's ios-apps run 53058942288: 16 views and distances, all but a shadowed one's further reach).
+    private static var fingerRadius: CGFloat { 24 }
+
     /// Sends one finger's touch to the view's gestures: `location` in the view's points, `id` naming
     /// the finger across its phases, `time` on the renderer's clock (``renderFrame(after:)`` moves it;
     /// by default the clock as it is now). A gesture that ends on it (a tap, a drag) acts at once; what
@@ -38,7 +42,7 @@ extension _HeadlessRenderer {
             phase: eventPhase,
             location: location,
             globalLocation: location,
-            radius: 1,
+            radius: Self.fingerRadius,
             force: 0,
             maximumPossibleForce: 0,
             modifiers: [],

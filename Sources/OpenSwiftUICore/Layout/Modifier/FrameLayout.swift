@@ -58,7 +58,7 @@ public struct _FrameLayout: UnaryLayout, FrameLayoutCommon {
     package init(width: CGFloat?, height: CGFloat?, alignment: Alignment) {
         if isLinkedOnOrAfter(.v2) {
             let isWidthInvalid: Bool = if let width, width < 0 || !width.isFinite { true } else { false }
-            let isHeightInvalid: Bool = if let width, width < 0 || !width.isFinite { true } else { false }
+            let isHeightInvalid: Bool = if let height, height < 0 || !height.isFinite { true } else { false }
             if isWidthInvalid || isHeightInvalid {
                 Log.runtimeIssues("Invalid frame dimension (negative or non-finite).")
             }

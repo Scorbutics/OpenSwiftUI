@@ -151,3 +151,19 @@ extension _ViewListInputs {
 }
 
 #endif
+
+// MARK: - IsInStack
+
+/// Whether the view is in a container that arranges views, below a navigation stack's page: modifiers are none.
+package struct IsInStack: ViewInputBoolFlag {
+    package init() {}
+}
+
+/// Its content is in no container, whatever is around it.
+package struct IsInNoStack: PrimitiveViewModifier, ViewInputsModifier {
+    package init() {}
+
+    nonisolated package static func _makeViewInputs(modifier _: _GraphValue<Self>, inputs: inout _ViewInputs) {
+        inputs[IsInStack.self] = false
+    }
+}

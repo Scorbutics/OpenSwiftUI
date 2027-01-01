@@ -88,17 +88,35 @@ private struct ScrollViewport: Equatable, Sendable {
 final class ScrollReveal {
     /// The rows of the list the scroll view is.
     let rows = RowGestures()
-    var field: CGRect?
+    /// Where the field is in the content.
+    var field: CGRect? { didSet { if field == nil { before = nil } } }
     var viewport: CGRect = .zero
     var show: () -> Void = {}
 
-    /// How much further the content has to go for the field to be seen: nothing when it is. It stops where the field's
-    /// end is the keyboard's top (motu's recording of its own questions, run 51548095438: a field at 504, 34 tall, and
-    /// a form's at 516, 22 tall, over a keyboard at 538).
-    var distance: CGFloat {
+    /// The space of the content a scroll view moves.
+    static let content = "_HeadlessScrolledContent"
+
+    /// Where the content was before it went to show the field: nil when it did not, or was moved since.
+    var before: CGFloat?
+    /// When it went there. Until it has arrived, what is said of the field is on its way.
+    private var went = Date.distantPast
+    func goes(from offset: CGFloat) { before = offset; went = Date() }
+
+    /// A field begins to be edited, or is where it was not.
+    func has(_ field: CGRect, isNew: Bool) {
+        if isNew { before = nil } else if Date().timeIntervalSince(went) < 0.3 { return }
+        self.field = field
+    }
+
+    /// How much further than `offset` the content has to go for the field to be seen, `collapse` of the viewport being the
+    /// title's that was scrolled away: nothing when it is. It stops where the field's end is the keyboard's top (motu's
+    /// recording of its own questions, run 51548095438: a field at 504, 34 tall, and a form's at 516, 22 tall, over a keyboard
+    /// at 538; Elevenths, run 53055075686).
+    func distance(from offset: CGFloat, collapse: CGFloat) -> CGFloat {
         guard let field, viewport.height > 0 else { return 0 }
-        if field.maxY > viewport.maxY { return field.maxY - viewport.maxY }
-        return field.minY < viewport.minY ? field.minY - viewport.minY : 0
+        let top = offset - collapse, bottom = top + viewport.height
+        if field.maxY > bottom { return field.maxY - bottom }
+        return field.minY < top ? field.minY - top : 0
     }
 }
 
@@ -241,6 +259,7 @@ private struct ScrollingContent<Content: View>: View {
                     position?.contentResized?(state)
                 }
                 .modifier(ScrollIDScope(registry: registry))
+                .coordinateSpace(.named(ScrollReveal.content))
                 .modifier(ScrollContentOrigin(host: requests))
                 .offset(x: -offsetX, y: -offsetY)
         }
@@ -317,6 +336,7 @@ private struct ScrollingContent<Content: View>: View {
                         isPullingSheet = value.translation.height > 0 ? from.height <= 0 : sheetPull.isLarger
                     }
                     start = from
+                    reveal.before = nil
                     if isPullingSheet { return }
                     if axes.contains(.horizontal) {
                         offsetX = ScrollMotion.banded(from.width - followed(value.translation.width), in: bounds(.horizontal))
@@ -412,6 +432,7 @@ private struct ScrollingContent<Content: View>: View {
 
     private func settle(from here: CGPoint, at there: CGPoint) {
         guard here != there else { return }
+        reveal.before = nil
         isMoved = true
         offsetX = there.x
         offsetY = there.y
@@ -453,14 +474,20 @@ private struct ScrollingContent<Content: View>: View {
     /// Moves the content so that the edited field is seen.
     private func showField() {
         guard isVertical, start == nil else { return }
-        let distance = reveal.distance
-        guard distance != 0 else { return }
-        if configuration.defaultAnchor != nil, !isMoved {
+        let isAtStart = configuration.defaultAnchor != nil && !isMoved
+        let here = isAtStart ? extent.start.height : offsetY
+        // From where it was: a sheet the field is in comes up under the keyboard, and has more room once it is there (not-now,
+        // ios-apps run 53045986155).
+        let from = reveal.before ?? here
+        let distance = reveal.distance(from: from, collapse: viewport.insets.top > 0 ? collapse : 0)
+        guard distance != 0 || reveal.before != nil else { return }
+        let target = min(max(from + distance, 0), max(extent.upper.height, 0))
+        guard target != here else { return }
+        if isAtStart {
             (offsetX, offsetY) = (extent.start.width, extent.start.height)
             isMoved = true
         }
-        let target = min(max(offsetY + distance, 0), max(extent.upper.height, 0))
-        guard target != offsetY else { return }
+        reveal.goes(from: from)
         withAnimation(.easeInOut(duration: 0.25)) {
             offsetY = target
             tellBars()

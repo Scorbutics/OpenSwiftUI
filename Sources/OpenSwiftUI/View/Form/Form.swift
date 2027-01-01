@@ -126,7 +126,7 @@ public struct GroupedFormStyle: FormStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        ListBody(content: configuration.content)
+        StaticIf(IsInStack.self) { ListBody(content: configuration.content) } else: { ListBody(content: configuration.content, isInStack: false) }
     }
 }
 

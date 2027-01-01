@@ -649,6 +649,7 @@ extension Layout {
             }
         }
         inputs.stackOrientation = properties.stackOrientation
+        inputs[IsInStack.self] = true
         if inputs.archivedView.isArchived {
             inputs.viewListOptions.formUnion(.needsArchivedAnimationTraits)
         }

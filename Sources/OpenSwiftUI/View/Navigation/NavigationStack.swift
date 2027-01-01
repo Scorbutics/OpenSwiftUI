@@ -771,6 +771,7 @@ private struct NavigationScrolled<Content: View>: View {
 
 /// What a level shows: one view as it is, several one under the other (SwiftLift's home, run 51857508525).
 private struct NavigationRootLayout: Layout {
+    var page: NavigationPageRoot
     private static var column: VStackLayout { VStackLayout() }
 
     func makeCache(subviews: Subviews) -> VStackLayout.Cache { Self.column.makeCache(subviews: subviews) }
@@ -782,6 +783,7 @@ private struct NavigationRootLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout VStackLayout.Cache) {
+        page.isOneView = subviews.count == 1
         if subviews.count == 1 { return subviews[0].place(at: bounds.origin, proposal: proposal) }
         Self.column.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
     }
@@ -794,6 +796,7 @@ private struct NavigationRootLayout: Layout {
 /// under it (the oracle, motu's ScrollEdgeProbe, capture 51113133664: a bar of 100⅓ points, blurred, its
 /// title in the middle, a line under it).
 private struct NavigationStackLayout<Root: View>: View, Animatable {
+    @State private var pageRoot = NavigationPageRoot()
     var root: Root
     var title: NavigationTitleStorage?
     /// How the title is displayed (nil: large).
@@ -909,7 +912,8 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         let bottom = max(safeBottom, givenBottom) + (hasBottomBar ? BottomBar.height : 0)
         let _: Void = barScroll.titleHeight = hasBar ? largeHeight : 0
         ZStack(alignment: .top) {
-            NavigationRootLayout { root }
+            NavigationRootLayout(page: pageRoot) { root.modifier(IsInNoStack()) }
+                .environment(\.navigationPageRoot, pageRoot)
                 .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
                 .environment(\.navigationBarCollapse, collapse + drawerAway)
                 .environment(\.isUnderLargeTitle, hasBar && (isLarge || isSearching))

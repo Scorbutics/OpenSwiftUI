@@ -440,6 +440,21 @@ extension GraphHost {
             }
             self.mayDeferUpdate = self.mayDeferUpdate && mayDeferUpdate
             if hasPendingTransactions {
+                #if !canImport(Darwin)
+                // An object tells all its observers of a change before it makes it. What the first of them asked for waits for
+                // the change, whatever another asked for since: done before the next is told, it finds the old value, and the
+                // new one is not shown (My-Secure-App's login, one run in two: ios-apps run 53045986155).
+                if !shouldDeferUpdate, let index = pendingTransactions.lastIndex(where: {
+                    $0.transactionID == transactionID && $0.transaction.mayConcatenate(with: transaction)
+                }), index < pendingTransactions.count - 1 {
+                    pendingTransactions[index].append(mutation)
+                    let waiting = Array(pendingTransactions[index...])
+                    pendingTransactions.removeSubrange(index...)
+                    flushTransactions()
+                    pendingTransactions.append(contentsOf: waiting)
+                    return waiting[0].traceID
+                }
+                #endif
                 let count = pendingTransactions.count
                 let didAppend = withUnsafeMutablePointer(to: &pendingTransactions[count - 1]) { last in
                     guard last.pointee.transactionID == transactionID,
