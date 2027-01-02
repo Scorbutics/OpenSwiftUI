@@ -24,7 +24,7 @@ public struct DismissAction: Sendable {
     }
 
     /// Dismisses the view if it is currently presented. If the view is not presented, it has no effect.
-    @MainActor
+    @MainActor @preconcurrency
     public func callAsFunction() {
         action()
     }

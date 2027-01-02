@@ -82,7 +82,9 @@ extension Transaction {
         static var defaultValue: Bool { false }
     }
 
-    package var scrollPositionUpdatePreservesVelocity: Bool {
+    /// Whether a scroll view that is moved to a position goes on as fast as it was going.
+    @available(OpenSwiftUI_v6_0, *)
+    public var scrollPositionUpdatePreservesVelocity: Bool {
         get { self[ScrollPreservesVelocityKey.self] }
         set { self[ScrollPreservesVelocityKey.self] = newValue }
     }

@@ -213,3 +213,29 @@ public struct AutomaticSymbolEffect: TransitionSymbolEffect, ContentTransitionSy
 extension SymbolEffect where Self == AutomaticSymbolEffect {
     public static var automatic: AutomaticSymbolEffect { AutomaticSymbolEffect() }
 }
+
+/// A symbol effect that draws a symbol stroke after stroke (iOS 26).
+public struct DrawOnSymbolEffect: IndefiniteSymbolEffect, TransitionSymbolEffect, Equatable {
+    var variant = _SymbolEffectVariant()
+    public var byLayer: DrawOnSymbolEffect { var e = self; e.variant.byLayer = true; return e }
+    public var wholeSymbol: DrawOnSymbolEffect { var e = self; e.variant.byLayer = false; return e }
+    public var individually: DrawOnSymbolEffect { var e = self; e.variant.byLayer = true; return e }
+}
+
+extension SymbolEffect where Self == DrawOnSymbolEffect {
+    public static var drawOn: DrawOnSymbolEffect { DrawOnSymbolEffect() }
+}
+
+/// A symbol effect that takes a symbol away stroke after stroke (iOS 26).
+public struct DrawOffSymbolEffect: IndefiniteSymbolEffect, TransitionSymbolEffect, Equatable {
+    var variant = _SymbolEffectVariant()
+    public var byLayer: DrawOffSymbolEffect { var e = self; e.variant.byLayer = true; return e }
+    public var wholeSymbol: DrawOffSymbolEffect { var e = self; e.variant.byLayer = false; return e }
+    public var individually: DrawOffSymbolEffect { var e = self; e.variant.byLayer = true; return e }
+    public var reversed: DrawOffSymbolEffect { var e = self; e.variant.direction = -1; return e }
+    public var nonReversed: DrawOffSymbolEffect { var e = self; e.variant.direction = 0; return e }
+}
+
+extension SymbolEffect where Self == DrawOffSymbolEffect {
+    public static var drawOff: DrawOffSymbolEffect { DrawOffSymbolEffect() }
+}

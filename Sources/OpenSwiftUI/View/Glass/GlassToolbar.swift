@@ -214,3 +214,36 @@ extension ToolbarItemPlacement {
     /// In place of the line under the large title.
     public static let largeSubtitle = Self(role: .largeNavigationTitleAccessory)
 }
+
+/// What opens a tab view's search field (iOS 26).
+public struct TabSearchActivation: Equatable, Sendable {
+    var isSelection: Bool
+
+    /// The system's choice.
+    public static let automatic = TabSearchActivation(isSelection: false)
+    /// Choosing the search's tab.
+    public static let searchTabSelection = TabSearchActivation(isSelection: true)
+}
+
+/// How a symbol's layers are filled (iOS 26).
+public struct SymbolColorRenderingMode: Hashable, Sendable {
+    var isGradient: Bool
+
+    /// Each in its colour.
+    public static let flat = SymbolColorRenderingMode(isGradient: false)
+    /// Each in its colour's gradient.
+    public static let gradient = SymbolColorRenderingMode(isGradient: true)
+}
+
+extension View {
+    /// Says what opens the search field of a tab view. Here it opens with a tap on the field, whatever is said.
+    nonisolated public func tabViewSearchActivation(_ activation: TabSearchActivation) -> some View { self }
+
+    /// Says how the symbols in the view are filled. Here each layer is in its colour.
+    nonisolated public func symbolColorRenderingMode(_ mode: SymbolColorRenderingMode?) -> some View { self }
+}
+
+extension Image {
+    /// Says how the symbol is filled. Here each layer is in its colour.
+    public func symbolColorRenderingMode(_ mode: SymbolColorRenderingMode?) -> Image { self }
+}

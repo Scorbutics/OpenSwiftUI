@@ -95,5 +95,29 @@ struct HeadlessFifteenthAppsTests {
         try tap("Go", r)
         #expect(drawn(r).contains(back), "\(drawn(r))")
     }
+
+    /// NanoQL: a tap on a link in a text opens it, one on the words beside it or under them nothing.
+    @Test
+    func aLinkInATextIsOpenedWhereItIs() throws {
+        final class Opened { var urls: [URL] = [] }
+        let opened = Opened()
+        let r = phone(
+            Text("[Terms](https://example.com/terms) and what else there is to say here, then [privacy](https://example.com/privacy)")
+                .frame(width: 300, height: 100, alignment: .topLeading)
+                .environment(\.openURL, OpenURLAction { opened.urls.append($0); return .handled })
+        )
+        let words = try #require(r.render().items.first { $0.text?.contains("Terms") == true }).frame
+        func tap(_ x: CGFloat, _ y: CGFloat) {
+            let at = CGPoint(x: CGFloat(words[0]) + x, y: CGFloat(words[1]) + y)
+            r.touch(.began, id: 1, at: at, time: r.currentTime)
+            _ = r.renderFrame(after: 0.05)
+            r.touch(.ended, id: 1, at: at, time: r.currentTime)
+            settle(r)
+        }
+        tap(20, 10)
+        #expect(opened.urls.map(\.lastPathComponent) == ["terms"])
+        tap(120, 10)
+        #expect(opened.urls.count == 1)
+    }
 }
 #endif

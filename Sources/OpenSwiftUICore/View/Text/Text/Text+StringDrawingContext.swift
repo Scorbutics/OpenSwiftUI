@@ -656,9 +656,40 @@ extension ResolvedStyledText {
             at point: CGPoint,
             in size: CGSize
         ) -> URL? {
+            #if canImport(Darwin)
             CoreGlue2.shared.linkURL(at: point, in: size, stringDrawing: self)
+            #else
+            nonDarwinLinkURL(at: point, in: size)
+            #endif
         }
     }
+
+    #if !canImport(Darwin)
+    /// The link of the word at a point, where the headless renderer draws it (HeadlessSnapshot, `headlessGlyphs`).
+    private func nonDarwinLinkURL(at point: CGPoint, in size: CGSize) -> URL? {
+        guard let storage else { return nil }
+        let scale = drawingScale(size: size)
+        let layout = NonDarwinTextLayout(
+            scale == 1 ? storage : storage.scaled(by: scale), width: size.width + 0.5,
+            lineLimit: layoutProperties.lineLimit, height: size.height + 0.5
+        )
+        let isReversed = layoutProperties.layoutDirection == .rightToLeft
+        var top: CGFloat = 0
+        for line in layout.lines {
+            defer { top += line.height }
+            guard point.y >= top, point.y < top + line.height else { continue }
+            let slack = max(0, size.width - line.width)
+            let start: CGFloat = switch layoutProperties.multilineTextAlignment {
+            case .leading: isReversed ? slack : 0
+            case .center: slack / 2
+            case .trailing: isReversed ? 0 : slack
+            }
+            return line.fragments.first { point.x >= start + $0.x && point.x <= start + $0.x + $0.width }
+                .flatMap { URL(urlValue: $0.attributes[.kitLink]) }
+        }
+        return nil
+    }
+    #endif
 
     // FIXME
     package class TextLayoutManager: ResolvedStyledText {
