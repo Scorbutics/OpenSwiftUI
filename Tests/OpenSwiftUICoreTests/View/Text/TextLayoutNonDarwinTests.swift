@@ -53,6 +53,18 @@ struct TextLayoutNonDarwinTests {
         NonDarwinTextLayout(NSAttributedString(string: string), width: width, lineLimit: lineLimit, height: height, measure: measure)
     }
 
+    /// Chinese has no spaces: a line is full, a full stop never begins one, and a quotation mark never ends one.
+    @Test
+    func aLineEndsBetweenIdeographs() {
+        func lines(_ text: String, _ width: CGFloat) -> [String] {
+            layout(text, width: width).lines.map { $0.fragments.map(\.text).joined(separator: " ") }
+        }
+        #expect(lines("一二三四五六七。八", 50) == ["一二三四五", "六七。八"])
+        #expect(lines("一二三四五。六", 50) == ["一二三四", "五。六"])
+        #expect(lines("一二三四“五”六", 50) == ["一二三四", "“五”六"])
+        #expect(lines("App 一二三四", 60) == ["App 一二", "三四"])
+    }
+
     /// What follows a tab starts at the next stop, 28 points apart (motu's recording of StrikeOut).
     @Test
     func aTabGoesOnAtTheNextStop() {

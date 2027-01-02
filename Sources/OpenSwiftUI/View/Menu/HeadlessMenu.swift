@@ -35,7 +35,7 @@ struct HeadlessMenu<Label: View, Content: View>: View {
         } else {
             Button(action: primaryAction ?? { isPresented = true }) { label }
                 .opensMenu(isPresented: $isPresented, isAroundLabel: true) { content }
-                .modifier(NavigationBarMenuButton(isIcon: Label.self is any NavigationBarItemLabel.Type))
+                .modifier(NavigationBarMenuButton(isIcon: isNavigationBarIcon(Label.self)))
         }
     }
 }
@@ -70,6 +70,23 @@ private struct NavigationBarMenuButton: ViewModifier {
 
 /// A button's label with an icon and a title: in a bar the button is an item that shows the icon.
 protocol NavigationBarItemLabel {}
+
+/// Whether a button with the label is an item that shows an icon: on iOS 26 an image alone is one too, and so is one of several.
+func isNavigationBarIcon(_ label: Any.Type) -> Bool {
+    label is any NavigationBarItemLabel.Type || _HeadlessLook.isGlass && label is any GlassBarIcon.Type
+}
+
+protocol GlassBarIcon {}
+
+extension Image: GlassBarIcon {}
+
+extension Label: GlassBarIcon {}
+
+extension ProgressView: GlassBarIcon {}
+
+extension ModifiedContent: GlassBarIcon where Content: GlassBarIcon {}
+
+extension _ConditionalContent: GlassBarIcon where TrueContent: GlassBarIcon, FalseContent: GlassBarIcon {}
 
 extension Label: NavigationBarItemLabel {}
 
@@ -215,7 +232,7 @@ private struct MenuCard: ViewModifier {
 /// What parts a menu's sections, and its rows' line.
 private struct MenuGapColor: View {
     @Environment(\.colorScheme) private var scheme
-    var body: some View { scheme == .dark ? Color.black.opacity(0.18) : Color.black.opacity(0.08) }
+    var body: some View { scheme == .dark ? _HeadlessLook.pick(Color.black.opacity(0.18), glass: Color.white.opacity(0.1)) : Color.black.opacity(0.08) }
 }
 
 extension View {
@@ -266,8 +283,9 @@ struct ContextMenuLayer: View {
             let lifted = lift == nil || content.preview != nil ? there : ContextMenuLift.rect(of: there, in: proxy.size)
             let backdrop = ContextMenuBackdrop(hole: content.preview == nil ? lifted : .null, cornerRadius: cornerRadius)
             ZStack(alignment: .topLeading) {
-                backdrop.fill(.ultraThinMaterial, style: FillStyle(eoFill: true))
-                    .overlay { backdrop.fill(Color.black.opacity(0.16), style: FillStyle(eoFill: true)) }
+                // (iOS 26 dims what is around, and blurs none of it: TwentySix, ios-apps-26 run 53280030438.)
+                backdrop.fill(_HeadlessLook.pick(AnyShapeStyle(.ultraThinMaterial), glass: AnyShapeStyle(Color.black.opacity(0.19))), style: FillStyle(eoFill: true))
+                    .overlay { if !_HeadlessLook.isGlass { backdrop.fill(Color.black.opacity(0.16), style: FillStyle(eoFill: true)) } }
                     .accessibilityHidden(true)
                     .onAppear { lift?.wrappedValue = ContextMenuLift(from: there, to: lifted) }
                 ContextMenuPlacement(anchor: lifted) {

@@ -8,7 +8,7 @@
 //  scroll view around the rows has the finger first, and hands it over here.
 
 @_spi(ForOpenSwiftUIOnly)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 import Foundation
 
 // MARK: - RowGestures
@@ -238,7 +238,7 @@ struct RowSwipe: ViewModifier {
 
     private func isFull(_ offset: CGFloat) -> Bool {
         let actions = shown(at: offset > 0 ? .leading : .trailing)
-        return actions.first?.allowsFullSwipe == true && size.width > 0 && abs(offset) > Self.fullShare * size.width
+        return actions.first?.allowsFullSwipe == true && size.width > 0 && abs(offset) > max(Self.fullShare * size.width, _HeadlessLook.pick(0, glass: buttons.width + RowActionMetrics.width / 2))
     }
 
     /// The row's width of actions at rest: known once they are drawn.
@@ -275,7 +275,7 @@ struct RowSwipe: ViewModifier {
                 return
             }
             let there = offset + velocity * 0.1
-            let stays = there * offset > 0 && abs(there) > buttons.width / 2
+            let stays = there * offset > 0 && abs(there) > min(buttons.width / 2, _HeadlessLook.pick(.infinity, glass: RowActionMetrics.width))
             withAnimation(RowActionMetrics.animation) { offset = stays ? (offset < 0 ? -1 : 1) * buttons.width : 0 }
             if !stays { list?.rows.closeOpen() }
         }
@@ -337,12 +337,12 @@ private struct RowActionStyle: PrimitiveButtonStyle {
             one.trigger = configuration.trigger
             return configuration.label
                 .labelStyle(RowActionLabelStyle(isTall: isTall))
-                .font(.system(size: 15))
+                .font(_HeadlessLook.pick(.system(size: 15), glass: .system(size: 13, weight: .medium)))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, _HeadlessLook.pick(6, glass: 14))
                 .fixedSize(horizontal: true, vertical: false)
-                .frame(minWidth: RowActionMetrics.width, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: _HeadlessLook.pick(RowActionMetrics.width, glass: 0), maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     configuration.trigger()
@@ -354,7 +354,8 @@ private struct RowActionStyle: PrimitiveButtonStyle {
                     configuration.trigger()
                     afterAction?()
                 }
-                .background { color }
+                // (iOS 26: a capsule, 4 from the row's top and end.)
+                .background { if _HeadlessLook.isGlass { Capsule(style: .continuous).fill(color) } else { color } }
                 .preference(key: RowActionButtonsKey.self, value: [one])
         }
 
@@ -370,7 +371,12 @@ private struct RowActionLabelStyle: LabelStyle {
     var isTall: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        if isTall {
+        if _HeadlessLook.isGlass {
+            HStack(spacing: 4) {
+                configuration.icon.symbolVariant(.fill).accessibilityHidden(true)
+                configuration.title
+            }
+        } else if isTall {
             VStack(spacing: 4) {
                 configuration.icon.symbolVariant(.fill).font(.system(size: 19)).accessibilityHidden(true)
                 configuration.title
@@ -397,6 +403,7 @@ private struct RowActionsLayout: Layout {
         let widths = subviews.map { $0.sizeThatFits(ProposedViewSize(width: nil, height: bounds.height)).width }
         let total = widths.reduce(0, +)
         guard total > 0 else { return }
+        if _HeadlessLook.isGlass { return placeGlass(subviews, widths: widths, in: bounds) }
         buttons.width = total
         // From the row outward: the last action is next to it.
         var gone: CGFloat = 0
@@ -407,6 +414,22 @@ private struct RowActionsLayout: Layout {
             let x = edge == .trailing ? bounds.minX + start : bounds.maxX - start - width
             subviews[index].place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
             gone += share
+        }
+    }
+
+    /// iOS 26's: each as wide as the widest, 10⅓ from the row, from each other and from the list's card (TwentySix, ios-apps-26 run 53280030438:
+    /// 87 by 44 in a row of 52).
+    private func placeGlass(_ subviews: Subviews, widths: [CGFloat], in bounds: CGRect) {
+        let gap: CGFloat = 10 + 1.0 / 3, top: CGFloat = 4, count = CGFloat(widths.count), own = widths.max() ?? 0
+        buttons.width = count * (own + gap) + gap
+        let width = max(0, (shown - gap) / count - gap)
+        for (index, subview) in subviews.enumerated() {
+            let isFirst = index == 0
+            let wide = isFull && isFirst ? max(0, shown - 2 * gap) : width
+            let outer = gap + CGFloat(index) * (width + gap)
+            let x = edge == .trailing ? bounds.maxX - outer - wide : bounds.minX + outer
+            let isSeen = (!isFull || isFirst) && width > own / 3
+            subview.place(at: CGPoint(x: isSeen ? x : x + 10000, y: bounds.minY + top), proposal: ProposedViewSize(width: max(wide, 1), height: max(0, bounds.height - 2 * top)))
         }
     }
 }

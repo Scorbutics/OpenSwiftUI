@@ -12,7 +12,7 @@
 //  under a title alone. Icon and description in the secondary colour, everything centred. The
 //  label is one element, read by its title; the description and each action are their own.
 
-public import OpenSwiftUICore
+@_spi(Headless) public import OpenSwiftUICore
 
 // MARK: - ContentUnavailableView
 
@@ -66,7 +66,8 @@ public struct ContentUnavailableView<Label, Description, Actions>: View where La
                 .foregroundStyle(.secondary)
                 .padding(.bottom, Self.descriptionTrailingSpace)
             if Self.hasActions {
-                VStack {
+                // (iOS 26: 20 apart, MetriBar, ios-apps-26 run 53273717246.)
+                VStack(spacing: _HeadlessLook.pick(nil, glass: 20)) {
                     actions
                 }
                 .font(.subheadline)
@@ -89,7 +90,8 @@ extension ContentUnavailableView: Sendable {}
 /// of 291 does not (motu's Twenty, ios-apps run 52254263390: between 30 and 44 each side of 402, not known closer).
 private struct ContentUnavailableMargins: ViewModifier, Layout {
     var narrow: CGFloat
-    static var wide: CGFloat { 36 }
+    /// (iOS 26: a line 335 wide in 402, and none of 353: SqwizzeyFlow and MetriBar, ios-apps-26 run 53273717246.)
+    static var wide: CGFloat { _HeadlessLook.pick(36, glass: 32) }
 
     func body(content: Content) -> some View { self { content } }
 

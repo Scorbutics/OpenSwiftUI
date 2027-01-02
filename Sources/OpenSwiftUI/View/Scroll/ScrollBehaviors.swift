@@ -95,6 +95,8 @@ struct ScrollConfiguration {
     var defaultAnchor: UnitPoint?
     var targetBehavior: (any ScrollTargetBehavior)?
     var contentMargins = EdgeInsets()
+    /// The edges the app gave margins for.
+    var contentMarginEdges: Edge.Set = []
 }
 
 private struct ScrollConfigurationKey: EnvironmentKey {

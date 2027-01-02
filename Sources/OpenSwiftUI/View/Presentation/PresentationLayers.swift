@@ -137,9 +137,13 @@ struct PresentedLayerSource: View {
                 id: id, kind: kind, version: PresentationCounters.nextVersion(),
                 view: AnyView(view.transformEnvironment(\.self) {
                     // The keyboard is over what is on top, which the root says.
-                    let keyboard = $0.headlessKeyboard
+                    let keyboard = $0.headlessKeyboard, scheme = $0.headlessWindowScheme
                     $0 = inherited
                     $0.headlessKeyboard = keyboard
+                    if let scheme, scheme != inherited.headlessWindowScheme, inherited.colorScheme == inherited.headlessWindowScheme {
+                        $0.colorScheme = scheme
+                        $0.headlessWindowScheme = scheme
+                    }
                 }), anchor: anchor,
                 dimming: dimming
             ),

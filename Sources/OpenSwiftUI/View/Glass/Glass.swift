@@ -119,12 +119,12 @@ struct GlassPane<S: Shape>: View {
 
     var body: some View {
         let isDark = colorScheme == .dark
-        // (How it is in the dark is not measured.)
+        // (In the dark, the same pages asked for dark, ios-apps-26 run 53280030438: 23 over a dimmed 15, 15 over black.)
         let curve: GraphicsFilter.Curve = switch (kind, isDark) {
         case (.alert, false): .init((0.48, 0.74, 1, 0.965))
         case (.menu, false): .init((0.48, 0.74, 1, 0.98))
         case (.sheet, false): .init((0.45, 0.7, 1, 0.98))
-        case (_, true): .init((0.11, 0.14, 0.2, 0.35))
+        case (_, true): .init((0.06, 0.11, 0.2, 0.35))
         }
         BackdropView(effect: BackdropEffect(color: .clear, filters: [
             .blur(BlurStyle(radius: 20, isOpaque: true)), .luminanceCurve(.init(curve: curve, amount: 1)), .saturation(kind == .sheet ? 0.58 : 0.77),

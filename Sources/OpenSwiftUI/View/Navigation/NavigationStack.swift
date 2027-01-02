@@ -908,7 +908,8 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         )
         // An empty title said to be inline is none (TwitterCloneSwiftUI's `navigationBarTitle("", displayMode: .inline)`,
         // motu's ios-apps run 52720735771: its list begins where the status bar ends).
-        let isEmptyTitle = mode == .inline && title?.title?._resolveText(in: EnvironmentValues()).isEmpty == true
+        // (iOS 26: nor is any other empty one, PatsApp, ios-apps-26 run 53273717246.)
+        let isEmptyTitle = (mode == .inline || _HeadlessLook.isGlass) && title?.title?._resolveText(in: EnvironmentValues()).isEmpty == true
         let titleText = isEmptyTitle ? nil : title?.title
         // A title, or a principal item in its place, keeps the large title's band (the oracle,
         // capture 50331892333: ToolbarItemPlacement.principal with no title, a 96-point bar).
@@ -1192,7 +1193,8 @@ struct NavigationBar: View {
     static let inlineLargeTop: CGFloat = 13
     /// The drawer under the bar that holds a search field (the oracle, capture 50331892333:
     /// SearchFieldPlacement.navigationBarDrawer, a 52-point band under the 44).
-    static let drawerHeight: CGFloat = 52
+    /// (iOS 26: 60, its field 44: barcode-stash and music-apple-app, ios-apps-26 run 53273717246.)
+    static var drawerHeight: CGFloat { _HeadlessLook.pick(52, glass: 60) }
     static let largeTitleHeight: CGFloat = 52
     /// The large title's top in its 52 points (the oracle: its label at 3).
     static var largeTitleTop: CGFloat { _HeadlessLook.pick(3, glass: 3 + 2.0 / 3) }
@@ -1295,7 +1297,7 @@ struct NavigationBar: View {
             }
             ZStack {
                 if !items.principal.isEmpty {
-                    row(items.principal, at: nil)
+                    row(items.principal, at: nil).environment(\.isInGlassBar, true)
                 } else if let title, largeHeight == 0 {
                     VStack(spacing: 0) {
                         (_HeadlessNavigationBar.look(false).titleColor.map { title.foregroundColor($0) } ?? title)
@@ -1471,11 +1473,11 @@ private struct NavigationSearchFieldView: View {
     var field: NavigationSearchField
     var searching: NavigationSearching?
 
-    static let height: CGFloat = 36
+    static var height: CGFloat { _HeadlessLook.pick(36, glass: 44) }
     static let top: CGFloat = 1
-    static let iconLeading: CGFloat = 6
+    static var iconLeading: CGFloat { _HeadlessLook.pick(6, glass: 11) }
     static var iconWidth: CGFloat { 20 + 1.0 / 3 }
-    static var textLeading: CGFloat { 31 + 1.0 / 3 }
+    static var textLeading: CGFloat { _HeadlessLook.pick(31 + 1.0 / 3, glass: 39 + 1.0 / 3) }
 
     var body: some View {
         let isOn = searching?.isOn == true
@@ -1496,7 +1498,7 @@ private struct NavigationSearchFieldView: View {
         let isEditing = searching?.isEditing ?? .constant(false)
         return ZStack(alignment: .leading) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(_HeadlessLook.isGlass ? .primary : .secondary)
                 .frame(width: Self.iconWidth)
                 .padding(.leading, Self.iconLeading)
                 .accessibilityHidden(true)
@@ -1513,7 +1515,7 @@ private struct NavigationSearchFieldView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.height)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: _HeadlessLook.pick(10, glass: Self.height / 2), style: .continuous)
                 .fill(Color(platformSystemName: "tertiarySystemFill")!)
         )
         .contentShape(Rectangle())
@@ -1536,7 +1538,7 @@ private struct NavigationSearchFieldView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(Text("Clear text"))
-                    .padding(.trailing, 5 + 2.0 / 3)
+                    .padding(.trailing, _HeadlessLook.pick(5 + 2.0 / 3, glass: 12))
             }
         }
     }

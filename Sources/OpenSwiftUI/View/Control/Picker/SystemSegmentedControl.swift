@@ -126,7 +126,36 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
     func body(configuration: ResolvedSegmentedControl) -> some View {
         let segments = Array(configuration.segments)
         let selected = configuration.selectedIndex.wrappedValue
-        return SegmentedControlSize {
+        return Group {
+            if isInGlassBar { onGlass(configuration, segments: segments, selected: selected) } else { inPage(configuration, segments: segments, selected: selected) }
+        }
+    }
+
+    @Environment(\.isInGlassBar) private var isInGlassBar
+
+    /// iOS 26's in the middle of a bar: on a capsule of glass, 4 around its segments of 36, each as wide as the widest title and 21
+    /// more (TwentySix, ios-apps-26 run 53280030438: "One" and "Two" 47, in 102 by 44).
+    private func onGlass(_ configuration: ResolvedSegmentedControl, segments: [Subview], selected: Int?) -> some View {
+        GlassSegmentsLayout {
+            ForEach(segments.indices, id: \.self) { index in
+                Button { configuration.selectedIndex.wrappedValue = index } label: {
+                    title(segments[index], isSelected: selected == index, configuration)
+                        .padding(.horizontal, 10.5)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background { if selected == index { Capsule(style: .continuous).fill(Color.primary.opacity(0.07)) } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SegmentButtonStyle())
+                .disabled(!segments[index][IsSelectionEnabledTraitKey.self])
+                .accessibilityAddTraits(selected == index ? .isSelected : [])
+            }
+        }
+        .padding(GlassBar.around)
+        .background { GlassFill(shape: Capsule(style: .continuous)) }
+    }
+
+    private func inPage(_ configuration: ResolvedSegmentedControl, segments: [Subview], selected: Int?) -> some View {
+        SegmentedControlSize {
             control(configuration, segments: segments, selected: selected)
             ForEach(segments.indices, id: \.self) { index in
                 title(segments[index], isSelected: selected == index, configuration)
@@ -190,6 +219,25 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
             }
         }
         .frame(height: Self.height)
+    }
+}
+
+private struct GlassSegmentsLayout: Layout {
+    private func width(_ proposal: ProposedViewSize, _ subviews: Subviews) -> CGFloat {
+        let own = subviews.map { $0.sizeThatFits(.unspecified).width }.max()?.rounded(.up) ?? 0
+        guard let room = proposal.width, room.isFinite, !subviews.isEmpty else { return own }
+        return min(own, room / CGFloat(subviews.count))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: width(proposal, subviews) * CGFloat(subviews.count), height: GlassBar.itemHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = bounds.width / CGFloat(max(subviews.count, 1))
+        for (index, view) in subviews.enumerated() {
+            view.place(at: CGPoint(x: bounds.minX + CGFloat(index) * width, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+        }
     }
 }
 

@@ -17,7 +17,8 @@ private enum CalendarMetrics {
     static var title: CGFloat { 37 + 2.0 / 3 }
     static var weekdays: CGFloat { 32 + 2.0 / 3 }
     static var weekdayTop: CGFloat { 15 }
-    static var days: CGFloat { 230 }
+    /// (iOS 26: 44 a week in one of six, TwentySix, ios-apps-26 run 53280030438.)
+    static var days: CGFloat { _HeadlessLook.pick(230, glass: 264) }
     static var daysWithTime: CGFloat { 264 }
     static var bottom: CGFloat { 7 + 2.0 / 3 }
     static var time: CGFloat { 44 }

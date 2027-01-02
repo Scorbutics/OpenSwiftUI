@@ -270,6 +270,7 @@ private struct TabViewLayout: View {
                 tab(index, top: isMore ? window.statusBarHeight + MoreTabs.barHeight : top, barHeight: barHeight, below: window.size.height - frame.maxY)
                     .environment(\._headlessWindow, isMore ? window.lowered(by: MoreTabs.barHeight) : isPaged ? self.window?.lowered(by: window.safeArea.top - window.statusBarHeight) : self.window)
                     .environment(\.navigationSpan, isPaged ? nil : navigationSpan)
+                    .environment(\.tabBarFollower, index == selected ? followed : nil)
                     .environment(\.tabBarTop, isPaged ? nil : frame.maxY - barHeight)
                     .offset(y: shift / 2)
                 if isMore, index == selected, !isMoreOpen {
@@ -311,6 +312,8 @@ private struct TabViewLayout: View {
         .onChange(of: selected) { old, _ in
             if isPaged { visited.insert(old) }
             isMoreOpen = false
+            isMinimized = false
+            follower.last = nil
         }
     }
 
@@ -369,6 +372,25 @@ private struct TabViewLayout: View {
         )
     }
 
+    @Environment(\.tabBarMinimizeBehavior)
+    private var minimizing
+
+    /// Whether the page's scrolling has made the bar small, and what tells it.
+    @State
+    private var isMinimized = false
+    @State
+    private var follower = TabBarFollower()
+
+    private var followed: TabBarFollower? {
+        guard _HeadlessLook.isGlass, minimizing.kind == .onScrollDown || minimizing.kind == .onScrollUp, !isPaged else { return nil }
+        let isDown = minimizing.kind == .onScrollDown
+        follower.turned = { goesDown in
+            let isSmall = goesDown == isDown
+            if isSmall != isMinimized { withAnimation(.spring(response: 0.35, dampingFraction: 1)) { isMinimized = isSmall } }
+        }
+        return follower
+    }
+
     @Environment(\.tabViewBottomAccessory)
     private var accessory
 
@@ -390,31 +412,58 @@ private struct TabViewLayout: View {
             visited.insert(selected)
             select(tab)
         }
+        let isSmall = isMinimized && followed != nil && items.indices.contains(shown)
         return VStack(spacing: 8) {
-            if let glassAccessory {
-                glassAccessory
+            if !isSmall, let glassAccessory {
+                // (Its glass is there when nothing is in it: music-apple-app, ios-apps-26 run 53273717246.)
+                ZStack { Color.clear; glassAccessory }
                     .environment(\.tabViewBottomAccessoryPlacement, .expanded)
                     .frame(maxWidth: .infinity)
                     .frame(height: Self.accessoryHeight)
                     .background { GlassFill(shape: Capsule(style: .continuous)) }
                     .padding(.horizontal, GlassTabs<EmptyView>.margin)
             }
-            HStack(spacing: 8) {
-                GlassTabs(count: items.count, selected: shown, width: room) { index in
+            if isSmall {
+                // Small: the selected tab's icon and the search's, each on a disc of 48 (TwentySix, ios-apps-26 run 53280030438), what was over the bar
+                // between them.
+                HStack(spacing: 8) {
+                    TabBarItem(content: items[shown], isSelected: true, unselected: nil, isAlone: true, aloneHeight: 48) { withAnimation { isMinimized = false } }
+                        .frame(width: 48, height: 48).background { GlassFill(shape: Circle()) }
+                    if let glassAccessory {
+                        ZStack { Color.clear; glassAccessory }
+                            .environment(\.tabViewBottomAccessoryPlacement, .inline)
+                            .frame(height: Self.accessoryHeight)
+                            .background { GlassFill(shape: Capsule(style: .continuous)) }
+                    } else { Spacer(minLength: 0) }
+                    if let search {
+                        TabBarItem(content: TabBarItem.Content(values: subviews[search].containerValues), isSelected: false, unselected: nil, isAlone: true, aloneHeight: 48) { isMinimized = false; open(search) }
+                            .frame(width: 48, height: 48).background { GlassFill(shape: Circle()) }
+                    }
+                }
+                .padding(.horizontal, 28)
+                .padding(.top, 7)
+                .frame(height: TabBar.height + min(home, 34), alignment: .top)
+            } else {
+            HStack(spacing: 0) {
+                // Under a view of its own it is as wide as that; its search is at the other side (the same run).
+                GlassTabs(count: items.count, selected: shown, width: room, isWide: glassAccessory != nil) { index in
                     TabBarItem(content: items[index], isSelected: index == shown, unselected: _HeadlessTabBar.look(true).unselected) {
                         if index < inBar.count { open(inBar[index]) } else { isMoreOpen = true }
                     }
                 }
                 if let search {
+                    Spacer(minLength: 8)
                     let isOn = search == selected && !isMoreOpen
                     TabBarItem(content: TabBarItem.Content(values: subviews[search].containerValues), isSelected: isOn, unselected: nil, isAlone: true) { open(search) }
                         .frame(width: GlassTabs<EmptyView>.height, height: GlassTabs<EmptyView>.height)
                         .background { GlassFill(shape: Circle()) }
                 }
             }
+            .frame(maxWidth: search == nil ? nil : room + GlassTabs<EmptyView>.height + 8)
             .frame(maxWidth: .infinity)
             // Past the bar's own height, over the home indicator's room.
             .frame(height: TabBar.height + min(home, 34), alignment: .top)
+            }
         }
     }
 
@@ -679,6 +728,7 @@ private struct TabBarItem: View {
     var unselected: Color?
     /// Whether it is on glass of its own, its icon alone.
     var isAlone = false
+    var aloneHeight = GlassTabs<EmptyView>.height
     var select: @MainActor () -> Void
 
     @Environment(\.tintColor)
@@ -698,12 +748,12 @@ private struct TabBarItem: View {
         ZStack(alignment: .top) {
             Rectangle().fill(Color.clear)
             if let label = content.label {
-                label.labelStyle(TabItemLabelStyle(isAlone: isAlone))
+                label.input(TabItemLabelInput.self).labelStyle(TabItemLabelStyle(isAlone: isAlone))
             }
             if let badge = content.badge { GeometryReader { TabBadge(label: badge, cell: $0.size.width) } }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: isAlone ? GlassTabs<EmptyView>.height : Self.cellHeight)
+        .frame(height: isAlone ? aloneHeight : Self.cellHeight)
         .foregroundStyle(isSelected ? tint ?? .accentColor : unselected ?? (_HeadlessLook.isGlass ? Color.primary.opacity(0.9) : scheme == .dark ? Color(white: 117 / 255) : Color(red: 0.6, green: 0.6, blue: 0.6)))
         .contentShape(Rectangle())
         .onTapGesture { select() }
@@ -768,7 +818,7 @@ private struct TabItemLabelStyle: LabelStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         if isAlone {
-            configuration.icon.font(.system(size: 24, weight: .medium)).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
+            configuration.icon.symbolVariant(.fill).font(.system(size: 24, weight: .medium)).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
                 // Its title is said, not shown.
                 .overlay { configuration.title.opacity(0) }
         } else {
@@ -1141,9 +1191,9 @@ private struct TabIdentifiedView<Value, Content, Label>: View where Value: Hasha
 
     var body: some View {
         if let value {
-            content.tag(value).containerValue(\.tabItemLabel, AnyView(label)).containerValue(\.tabItem.isSearch, isSearch)
+            content.tag(value).containerValue(\.tabItemLabel, TabItemParts.label(of: label)).containerValue(\.tabItem.isSearch, isSearch)
         } else {
-            content.containerValue(\.tabItemLabel, AnyView(label)).containerValue(\.tabItem.isSearch, isSearch)
+            content.containerValue(\.tabItemLabel, TabItemParts.label(of: label)).containerValue(\.tabItem.isSearch, isSearch)
         }
     }
 }

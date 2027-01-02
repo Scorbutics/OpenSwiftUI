@@ -85,10 +85,40 @@ struct HeadlessGlassLookTests {
         })
         let home = try text("Home", in: items), stars = try text("Stars", in: items)
         #expect(stars[0] - home[0] > 70 && abs(home[1] - stars[1]) < 0.1)
-        // The search is on a disc of its own, 62 wide and 8 after the capsule, its title not drawn: the two are as far to
-        // the left of the middle as half of that.
+        // The search is on a disc of its own at the other side, its title not drawn: the tabs are at 25 and 111, 94 wide
+        // (ios-apps-26 run 53280030438).
         #expect(!items.contains { $0.text == "Search" })
-        #expect(abs((home[0] + stars[0] + stars[2]) / 2 - (201 - 35)) < 3, "\(home) \(stars)")
+        #expect(abs(home[0] + home[2] / 2 - 72) < 1 && abs(stars[0] + stars[2] / 2 - 158) < 1, "\(home) \(stars)")
+    }
+
+    /// A tab's label is its icon over its title, whatever the app draws it as.
+    @Test
+    func aTabsLabelHasTheBarsStyle() throws {
+        struct Side: LabelStyle {
+            func makeBody(configuration: Configuration) -> some View { HStack { configuration.icon; configuration.title } }
+        }
+        let items = items(TabView {
+            Tab { Text("One") } label: { Label("Styled", systemImage: "house").labelStyle(Side()) }
+            Tab { Text("Two") } label: { HStack { Text("Stacked"); Image(systemName: "star") } }
+        })
+        let one = try text("Styled", in: items), two = try text("Stacked", in: items)
+        #expect(abs(one[1] - two[1]) < 0.1 && one[3] < 14, "\(one) \(two)")
+    }
+
+    /// An alert that is there when the app opens is as dark as the page asks to be.
+    @Test
+    func whatIsPresentedAtOnceIsInTheAppsScheme() throws {
+        struct Scheme: View {
+            @Environment(\.colorScheme) private var scheme
+            var body: some View { Text(scheme == .dark ? "dark" : "light") }
+        }
+        struct Page: View {
+            @State private var isShown = true
+            var body: some View {
+                Text("Page").sheet(isPresented: $isShown) { Scheme() }.preferredColorScheme(.dark)
+            }
+        }
+        #expect(items(Page()).contains { $0.text == "dark" })
     }
 
     @Test

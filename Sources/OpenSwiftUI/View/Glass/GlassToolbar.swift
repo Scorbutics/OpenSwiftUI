@@ -101,6 +101,31 @@ public struct TabBarMinimizeBehavior: Hashable, Sendable {
     public static let never = TabBarMinimizeBehavior(kind: .never)
 }
 
+/// Tells a tab bar which way its page is scrolled.
+final class TabBarFollower {
+    var turned: (Bool) -> Void = { _ in }
+    var last: CGFloat?
+
+    /// Once it has gone 10 points one way; at its top it has come back, whatever it did.
+    func moved(_ offset: CGFloat) {
+        guard let last else { self.last = max(0, offset); return }
+        if offset <= 0 { self.last = 0; turned(false); return }
+        guard abs(offset - last) >= 10 else { return }
+        turned(offset > last)
+        self.last = offset
+    }
+}
+
+private struct TabBarFollowerKey: EnvironmentKey { static var defaultValue: TabBarFollower? { nil } }
+
+extension EnvironmentValues {
+    /// The tab bar that makes itself small as the page scrolls.
+    var tabBarFollower: TabBarFollower? {
+        get { self[TabBarFollowerKey.self] }
+        set { self[TabBarFollowerKey.self] = newValue }
+    }
+}
+
 /// Where the view at a tab view's bottom is.
 public enum TabViewBottomAccessoryPlacement: Hashable, Sendable {
     /// In the tab bar made small.

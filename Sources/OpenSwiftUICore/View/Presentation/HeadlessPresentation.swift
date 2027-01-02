@@ -401,6 +401,20 @@ package struct HeadlessPresentationRoot: View {
     }
 }
 
+private struct HeadlessWindowSchemeKey: EnvironmentKey {
+    static var defaultValue: ColorScheme? { nil }
+}
+
+extension EnvironmentValues {
+    /// The window's own scheme, which what is presented has where its presenter has it: a layer there as the app opens
+    /// is made before the window knows what its page asks for (motu's TwentySix, ios-apps-26 run 53280030438: an alert
+    /// over a page asking for dark is dark).
+    package var headlessWindowScheme: ColorScheme? {
+        get { self[HeadlessWindowSchemeKey.self] }
+        set { self[HeadlessWindowSchemeKey.self] = newValue }
+    }
+}
+
 /// What `preferredColorScheme(_:)` asks for, which is of the nearest presentation, a sheet or the window, as its
 /// documentation has it: the window's own background too, black in the dark (motu's recording of LightBulb,
 /// run 51821589681, whose whole page is).
@@ -421,6 +435,7 @@ private struct PreferredColorSchemeFollower: ViewModifier {
                 }
             }
             .transformEnvironment(\.colorScheme) { if let preferred { $0 = preferred } }
+            .transformEnvironment(\.headlessWindowScheme) { if isWindow { $0 = preferred ?? colorScheme } }
             .onPreferenceChange(PreferredColorSchemeKey.self) { preferred = $0 }
             .transformPreference(PreferredColorSchemeKey.self) { $0 = nil }
     }

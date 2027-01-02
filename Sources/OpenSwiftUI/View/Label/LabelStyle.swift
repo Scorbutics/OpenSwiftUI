@@ -117,6 +117,11 @@ struct ResolvedLabelStyle: StyleableView {
 
 struct MultiViewLabel: ViewInputBoolFlag {}
 
+#if !canImport(Darwin)
+/// A tab's label is its icon over its title in the bar, whatever style the app gives it there.
+struct TabItemLabelInput: ViewInputBoolFlag {}
+#endif
+
 // MARK: - LabelItemRole
 
 enum LabelItemRole: Hashable {
@@ -149,9 +154,19 @@ private struct LabelStyleWritingModifier<Style>: ViewModifier where Style: Label
         } else {
             effectiveStyle = nil
         }
+        #if canImport(Darwin)
         return content
             .modifier(LabelStyleModifier(style: style))
             .environment(\.effectiveLabelStyle, effectiveStyle)
+        #else
+        return StaticIf(TabItemLabelInput.self) {
+            content
+        } else: {
+            content
+                .modifier(LabelStyleModifier(style: style))
+                .environment(\.effectiveLabelStyle, effectiveStyle)
+        }
+        #endif
     }
 }
 

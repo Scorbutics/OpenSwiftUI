@@ -269,6 +269,34 @@ package struct NonDarwinTextLayout {
         return nil
     }
 
+    /// Chinese and Japanese signs, kana and their marks (Korean is written with spaces).
+    private static func isIdeographic(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x2E80 ... 0x30FF, 0x31A0 ... 0x4DBF, 0x4E00 ... 0x9FFF, 0xF900 ... 0xFAFF, 0xFF01 ... 0xFF60, 0x20000 ... 0x3FFFF: true
+        default: false
+        }
+    }
+
+    /// What begins no line, and what ends none (the non-starters, closing and opening marks of Unicode's line breaking, UAX 14).
+    private static let beginsNoLine = Set("、。，．！？；：）」』】〕〉》〗〙〛”’…‥ー々〻ゝゞヽヾ・゠〜)]},.!?:;%％ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ")
+    private static let endsNoLine = Set("（「『【〔〈《〖〘〚“‘([{＄￥$¥£#")
+
+    /// The last place beside an ideograph where a line may end, and for which `fits` holds.
+    private static func lastBreak(in word: Substring, where fits: (String.Index) -> Bool) -> String.Index? {
+        var last: String.Index?
+        var index = word.startIndex
+        while let next = word.index(index, offsetBy: 1, limitedBy: word.endIndex), next < word.endIndex {
+            let before = word[index], after = word[next]
+            if before.unicodeScalars.contains(where: isIdeographic) || after.unicodeScalars.contains(where: isIdeographic),
+               !endsNoLine.contains(before), !beginsNoLine.contains(after) {
+                guard fits(next) else { break }
+                last = next
+            }
+            index = next
+        }
+        return last
+    }
+
     /// Which way a word is written: by its first letter, or none of its own (punctuation, symbols). A number runs from
     /// the left, and sits as its neighbours do.
     private enum Direction { case left, right, number, none }
@@ -428,8 +456,24 @@ package struct NonDarwinTextLayout {
                 if attachment == nil, tracking == 0, let part = Self.breakWithin(rest[..<wordEnd]) { wordEnd = part }
                 var word = rest[rest.startIndex ..< wordEnd]
                 let spaceEnd = rest[wordEnd...].firstIndex { $0 != " " } ?? rest.endIndex
-                let space = rest[wordEnd ..< spaceEnd]
-                rest = rest[spaceEnd...]
+                var space = rest[wordEnd ..< spaceEnd]
+                // Written without spaces: the line ends after the last sign of it that fits, and its marks stay with what they
+                // are beside (Exporter's Chinese, ios-apps-26 run 53273717246).
+                if !charWrapping, attachment == nil, tracking == 0, word.unicodeScalars.contains(where: Self.isIdeographic) {
+                    let available = maxWidth - (lineHasContent ? line.width + pendingSpace : 0)
+                    if advance(word) > available {
+                        if let end = Self.lastBreak(in: word, where: { advance(word[..<$0]) <= available }) {
+                            space = rest[end ..< end]
+                            rest = rest[end...]
+                            word = word[..<end]
+                        } else if lineHasContent {
+                            line.trailingSpace = max(0, min(pendingSpace, maxWidth - line.width))
+                            close()
+                            include(font, shift: shift, spacing: spacing)
+                            continue
+                        } else { rest = rest[spaceEnd...] }
+                    } else { rest = rest[spaceEnd...] }
+                } else { rest = rest[spaceEnd...] }
 
                 // Wrapping by word, a word wider than a whole line starts a line of its own and is cut
                 // between characters there, as CoreText cuts it.

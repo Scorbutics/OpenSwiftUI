@@ -112,9 +112,17 @@ struct GlassBarItems: View {
     }
 }
 
+private struct IsInGlassBarKey: EnvironmentKey { static var defaultValue: Bool { false } }
+
 private struct IsOnTintedGlassKey: EnvironmentKey { static var defaultValue: Bool { false } }
 
 extension EnvironmentValues {
+    /// Whether the view is in the middle of a bar of glass.
+    var isInGlassBar: Bool {
+        get { self[IsInGlassBarKey.self] }
+        set { self[IsInGlassBarKey.self] = newValue }
+    }
+
     /// Whether the view is on glass of a strong colour, where a button's label is white.
     var isOnTintedGlass: Bool {
         get { self[IsOnTintedGlassKey.self] }
@@ -318,10 +326,12 @@ struct GlassTabs<Cell: View>: View {
     var count: Int
     var selected: Int
     var width: CGFloat
+    /// Whether its items share all its room, none over another.
+    var isWide = false
     @ViewBuilder var cell: (Int) -> Cell
 
-    /// The widest title.
-    @State private var title: CGFloat = 0
+    /// The titles' widths.
+    @State private var titles: [Int: CGFloat] = [:]
 
     static var height: CGFloat { 62 }
     static var margin: CGFloat { 21 }
@@ -331,17 +341,29 @@ struct GlassTabs<Cell: View>: View {
     var body: some View {
         let n = CGFloat(max(count, 1))
         let most = (width - 2 * GlassBar.around + Self.overlap * (n - 1)) / n
-        let cellWidth = min(max(94, title + 40), most)
-        HStack(spacing: -Self.overlap) {
+        let cellWidth = min(max(94, (titles.values.max() ?? 0) + 40), most)
+        let (widths, overlap) = widths(equal: cellWidth, most: most)
+        HStack(spacing: -overlap) {
             ForEach(0 ..< count, id: \.self) { index in
                 cell(index)
-                    .onPreferenceChange(GlassTabTitleKey.self) { if $0 > title { title = $0 } }
-                    .frame(width: cellWidth, height: Self.itemHeight)
+                    .onPreferenceChange(GlassTabTitleKey.self) { if titles[index] != $0 { titles[index] = $0 } }
+                    .frame(width: widths[index], height: Self.itemHeight)
                     .background { if index == selected { Capsule(style: .continuous).fill(Color.primary.opacity(0.07)) } }
             }
         }
         .padding(GlassBar.around)
         .background { GlassFill(shape: Capsule(style: .continuous)) }
+    }
+
+    /// Each as wide as the others, or, where a title needs more than that, as its own needs, 74 at least, and further over each
+    /// other until all are in (SqwizzeyFlow's five, ios-apps-26 run 53273717246: 74, 74, 81, 97 and 88, each 15½ over the next).
+    private func widths(equal: CGFloat, most: CGFloat) -> ([CGFloat], CGFloat) {
+        // (Two have 176 each; music-apple-app's four have no such room, and are over each other as they are anywhere.)
+        let share = (width - 2 * GlassBar.around) / CGFloat(max(count, 1))
+        if isWide, share >= equal { return (Array(repeating: share, count: count), 0) }
+        guard count > 1, (titles.values.max() ?? 0) + 33 > most else { return (Array(repeating: equal, count: count), Self.overlap) }
+        let widths = (0 ..< count).map { max(74, (titles[$0] ?? 0) + 33) }
+        return (widths, max(Self.overlap, (widths.reduce(0, +) - (width - 2 * GlassBar.around)) / CGFloat(count - 1)))
     }
 }
 

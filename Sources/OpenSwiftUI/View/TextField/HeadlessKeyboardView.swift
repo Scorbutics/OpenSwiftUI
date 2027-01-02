@@ -175,12 +175,12 @@ struct HeadlessKeyboardView: View {
         bar(width: width - 207)
             .offset(x: 103.7, y: 215)
         Key(color: isReturnBlue ? .blue : others, size: CGSize(width: 94, height: 42)) {
-            Text(verbatim: returnTitle).font(.system(size: 16)).foregroundStyle(isReturnBlue ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.primary.opacity(isReturnOff ? 0.35 : 1)))
+            returnFace.font(.system(size: 16)).foregroundStyle(isReturnBlue ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.primary.opacity(isReturnOff ? 0.35 : 1)))
         } action: { if !isReturnOff { _HeadlessTextInput.submit() } }
         .offset(x: width - 97, y: 215)
-        Image(systemName: "face.smiling").font(.system(size: 26)).foregroundStyle(scheme == .dark ? .white : Color(red: 80 / 255, green: 87 / 255, blue: 93 / 255))
+        Image(systemName: "face.smiling").font(.system(size: 26)).foregroundStyle(scheme == .dark ? .white : _HeadlessLook.isGlass ? .black : Color(red: 80 / 255, green: 87 / 255, blue: 93 / 255))
             .position(x: 42.5, y: 296)
-        Image(systemName: "mic").font(.system(size: 25)).foregroundStyle(scheme == .dark ? .white : Color(red: 80 / 255, green: 87 / 255, blue: 93 / 255))
+        Image(systemName: "mic").font(.system(size: 25)).foregroundStyle(scheme == .dark ? .white : _HeadlessLook.isGlass ? .black : Color(red: 80 / 255, green: 87 / 255, blue: 93 / 255))
             .position(x: width - 42.7, y: 295)
     }
 
@@ -212,6 +212,21 @@ struct HeadlessKeyboardView: View {
     private var isReturnBlue: Bool { !isReturnOff && ![.return, .next, .continue].contains(traits.submitLabel.kind) }
 
     private var returnTitle: String { "\(traits.submitLabel.kind)" }
+
+    /// iOS 26's shows a symbol where there is one for what it does (swift-todo's and sample-native-app's, ios-apps-26 run 53273717246).
+    @ViewBuilder
+    private var returnFace: some View {
+        if _HeadlessLook.isGlass, let symbol = returnSymbol { Image(systemName: symbol).imageScale(.large) } else { Text(verbatim: returnTitle) }
+    }
+
+    private var returnSymbol: String? {
+        switch traits.submitLabel.kind {
+        case .return: "return"
+        case .done: "checkmark"
+        case .search: "magnifyingglass"
+        default: nil
+        }
+    }
 
     // MARK: Digits
 

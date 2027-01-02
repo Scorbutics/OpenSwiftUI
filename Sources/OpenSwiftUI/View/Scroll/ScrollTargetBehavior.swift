@@ -208,6 +208,7 @@ extension View {
     ) -> some View {
         transformEnvironment(\.scrollConfiguration) { configuration in
             guard placement.role != .scrollIndicators else { return }
+            configuration.contentMarginEdges.formUnion(edges)
             if edges.contains(.top) { configuration.contentMargins.top = insets.top }
             if edges.contains(.leading) { configuration.contentMargins.leading = insets.leading }
             if edges.contains(.bottom) { configuration.contentMargins.bottom = insets.bottom }

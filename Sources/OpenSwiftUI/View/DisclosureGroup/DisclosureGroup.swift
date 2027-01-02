@@ -5,7 +5,7 @@
 //  Written from the public interface and documentation of SwiftUI (MIT).
 //
 
-public import OpenSwiftUICore
+@_spi(Headless) public import OpenSwiftUICore
 
 // MARK: - DisclosureGroup
 
@@ -226,7 +226,8 @@ private struct DisclosureGroupBody: View {
                 Image(systemName: "chevron.forward")
                     .font(.system(size: 13, weight: .semibold))
                     .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
-                    .foregroundStyle(.tint)
+                    // (iOS 26: black, Exporter and barcode-stash, ios-apps-26 run 53273717246.)
+                    .foregroundStyle(_HeadlessLook.isGlass ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
                     .accessibilityHidden(true)
             }
             .padding(.vertical, isInList ? 0 : Self.labelPadding)

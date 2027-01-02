@@ -5,7 +5,7 @@
 //  Status: Non-Darwin only. A label where no style is set: in a list's row, or anywhere else.
 
 #if !canImport(Darwin)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 struct HeadlessLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -48,7 +48,7 @@ private struct ListRowLabel: View {
     private var foregroundStyle
 
     /// The tint, or what the app draws the label in (motu's recording of CookieJar, run 51936490132).
-    private var iconStyle: AnyShapeStyle { isEnabled ? foregroundStyle ?? AnyShapeStyle(.tint) : AnyShapeStyle(.gray) }
+    private var iconStyle: AnyShapeStyle { isEnabled || _HeadlessLook.isGlass ? foregroundStyle ?? AnyShapeStyle(.tint) : AnyShapeStyle(.gray) }
 
     private static let iconWidth: CGFloat = 28
     private static let spacing: CGFloat = 16

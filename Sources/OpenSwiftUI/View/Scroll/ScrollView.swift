@@ -199,6 +199,9 @@ private struct ScrollingContent<Content: View>: View {
     @Environment(\.navigationBarCollapse)
     private var collapse
 
+    @Environment(\.tabBarFollower)
+    private var tabBar
+
     /// Whether content is left past the viewport's end, under a bar there.
     @State private var isUnderBottomBar = false
 
@@ -237,6 +240,7 @@ private struct ScrollingContent<Content: View>: View {
                     environment.scrollConfiguration.defaultAnchor = nil
                     environment.scrollConfiguration.targetBehavior = nil
                     environment.scrollConfiguration.contentMargins = EdgeInsets()
+                    environment.scrollConfiguration.contentMarginEdges = []
                     if viewport.size != .zero {
                         environment.containerRelativeSize = CGSize(
                             width: viewport.size.width,
@@ -246,6 +250,7 @@ private struct ScrollingContent<Content: View>: View {
                     // The bars follow the outermost scroll view.
                     guard isVertical else { return }
                     environment.navigationBarScroll = nil
+                    if isVertical { environment.tabBarFollower = nil }
                     environment.navigationBarCollapse = 0
                     environment.isUnderLargeTitle = false
                 }
@@ -513,6 +518,7 @@ private struct ScrollingContent<Content: View>: View {
         let insets = insets ?? viewport.insets
         let offset = configuration.defaultAnchor != nil && !isMoved ? extent.start.height : offsetY
         if insets.top > 0 { navigationBar?.moved(offset) }
+        tabBar?.moved(offset)
         // The bar at the bottom follows a scroll view that begins under what is over the page, or at its top: over one
         // with something of the page above it, it has no background (rick-and-morty's characters under their filter,
         // motu's run 52068125286; its other two lists have one). The top is the tab's own, wherever the tabs are (its Smalls,

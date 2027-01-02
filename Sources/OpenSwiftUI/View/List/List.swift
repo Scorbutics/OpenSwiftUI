@@ -319,6 +319,13 @@ struct ListBody<Content: View>: View {
                     }
                     .padding(.bottom, style.isPlain ? 0 : style.hasCards ? ListMetrics.endGap : ListMetrics.sectionGap)
                 }
+                // `contentMargins` at its sides are instead of its cards' own (snap-style's 10, ios-apps-26 run 53273717246).
+                .transformEnvironment(\.self) { [style] environment in
+                    guard style.hasCards, environment.scrollConfiguration.contentMarginEdges.isSuperset(of: .horizontal) else { return }
+                    environment.listCardMargin = environment.scrollConfiguration.contentMargins.leading
+                    environment.scrollConfiguration.contentMargins.leading = 0
+                    environment.scrollConfiguration.contentMargins.trailing = 0
+                }
                 // A list takes the width it is offered (the oracle: a list in an HStack fills what
                 // its siblings leave).
                 .frame(maxWidth: .infinity)
@@ -412,13 +419,25 @@ enum ListMetrics {
     static let plainBackground = Color(_headlessSystem: "systemBackground")!
 }
 
+private struct ListCardMarginKey: EnvironmentKey { static var defaultValue: CGFloat? { nil } }
+
+extension EnvironmentValues {
+    /// The cards' margin the app asked for.
+    fileprivate var listCardMargin: CGFloat? {
+        get { self[ListCardMarginKey.self] }
+        set { self[ListCardMarginKey.self] = newValue }
+    }
+}
+
 /// A card's place in the list: its margin from both edges, by the list's width.
 private struct ListCardLayout: Layout {
     var hasCards: Bool
     var window: CGFloat?
+    /// What the app asked for instead, `contentMargins`.
+    var given: CGFloat?
 
     private func margin(_ width: CGFloat?) -> CGFloat {
-        hasCards ? ListMetrics.margin(listWidth: width ?? 0, window: window) : 0
+        hasCards ? given ?? ListMetrics.margin(listWidth: width ?? 0, window: window) : 0
     }
 
     private func inner(_ proposal: ProposedViewSize) -> ProposedViewSize {
@@ -576,6 +595,7 @@ private struct ListRowLines: Layout {
 struct ListSectionView: View {
     let section: SectionConfiguration
     let selection: ListRowSelection?
+    @Environment(\.listCardMargin) private var given
     let pixelLength: CGFloat
     let style: _ListStyleKind
     let isFirst: Bool
@@ -596,12 +616,14 @@ struct ListSectionView: View {
             if !section.header.isEmpty {
                 ListSectionHeader(header: section.header, style: style, isProminent: (section.header.first?[ListHeaderProminenceTraitKey.self] ?? section.content.first?[ListHeaderProminenceTraitKey.self] ?? prominence) == .increased, isFirst: isFirst)
                     // The section before keeps a footer's room, though it has none.
-                    .padding(.top, isFirst || followsFooter || style.isPlain ? 0 : max(0, ListMetrics.gapUnderCard + addedSpacing))
+                    .padding(.top, isFirst || followsFooter || style.isPlain ? 0
+                        // (iOS 26: what was asked for is over the header: snap-style's 28, ios-apps-26 run 53273717246.)
+                        : max(0, _HeadlessLook.isGlass && addedSpacing != 0 ? ListMetrics.sectionGap + addedSpacing : ListMetrics.gapUnderCard + addedSpacing))
                     .zIndex(1)
             } else if !style.isPlain, !isUnderLargeTitle {
                 Color.clear.frame(height: max(0, (followsFooter ? ListMetrics.gapUnderFooter : ListMetrics.sectionGap) + addedSpacing))
             }
-            ListCardLayout(hasCards: style.hasCards, window: window?.size.width) {
+            ListCardLayout(hasCards: style.hasCards, window: window?.size.width, given: given) {
                 LazyRows(axis: .vertical, ahead: 0, find: { [content = section.content] in content.firstOffset(withID: $0) }) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(rows, id: \.element.id) { pair in
@@ -649,6 +671,7 @@ struct ListSectionView: View {
 /// cell, read after the section's header). In an inset list, it is drawn as the header is.
 struct ListSectionFooter: View {
     @Environment(\._headlessWindow) private var window
+    @Environment(\.listCardMargin) private var given
     let footer: SubviewsCollection
     let style: _ListStyleKind
 
@@ -656,7 +679,7 @@ struct ListSectionFooter: View {
     static var bottom: CGFloat { _HeadlessLook.pick(12, glass: 7 + 2.0 / 3) }
 
     var body: some View {
-        ListCardLayout(hasCards: style.hasCards, window: window?.size.width) {
+        ListCardLayout(hasCards: style.hasCards, window: window?.size.width, given: given) {
             ListCellLayout(
                 hasCards: style.hasCards, window: window?.size.width,
                 // Its own, as a row's (github-contributions's footer, run 51463261083: 16 above and below).
@@ -683,6 +706,7 @@ struct ListSectionFooter: View {
 /// type, in a 26.33-point cell 22 below what is over it (capture 51113133664).
 struct ListSectionHeader: View {
     @Environment(\._headlessWindow) private var window
+    @Environment(\.listCardMargin) private var given
     let header: SubviewsCollection
     let style: _ListStyleKind
     var isProminent = false
@@ -708,7 +732,7 @@ struct ListSectionHeader: View {
     static var prominentFont: Font { .system(size: 20, weight: .semibold) }
 
     var body: some View {
-        ListCardLayout(hasCards: style.hasCards, window: window?.size.width) {
+        ListCardLayout(hasCards: style.hasCards, window: window?.size.width, given: given) {
             ListCellLayout(
                 hasCards: style.hasCards, window: window?.size.width,
                 insets: header.first?[ListRowInsetsTraitKey.self],
