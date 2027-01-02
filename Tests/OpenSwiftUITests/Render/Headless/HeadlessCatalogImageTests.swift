@@ -94,6 +94,20 @@ struct HeadlessCatalogImageTests {
         return _HeadlessRenderer(rootView: AnyView(view), width: 200, scale: scale).render().items.filter { $0.kind == .image }
     }
 
+    /// Colours are multiplied as they are written, a picture's pixels as they are drawn (motu's Sixteenths, run 53249008169).
+    @Test
+    func aMultipliedColorTonesAPicture() throws {
+        let half = Color(red: 0.5, green: 0.5, blue: 0.5)
+        let tone = try #require(images(Image("catalog_dog").colorMultiply(half)).first?.tone)
+        #expect([tone[0], tone[6], tone[12], tone[18]] == [0.5, 0.5, 0.5, 1])
+        // One after another, as one.
+        let twice = try #require(images(Image("catalog_dog").colorMultiply(half).colorMultiply(half)).first?.tone)
+        #expect([twice[0], twice[6], twice[12], twice[18]] == [0.25, 0.25, 0.25, 1])
+        let orange = Rectangle().fill(Color(red: 1, green: 149 / 255, blue: 0)).frame(width: 20, height: 20).colorMultiply(half)
+        let fill = try #require(_HeadlessRenderer(rootView: AnyView(orange), width: 200, scale: 3).render().items.compactMap(\.color).first)
+        #expect([fill.red, fill.green, fill.blue].map { Int(($0 * 255).rounded(.down)) } == [127, 74, 0])
+    }
+
     /// An app's own symbol is as large as its type says: at 100 points, small, its drawing is the template's own size.
     @Test
     func anAppsOwnSymbolIsDrawnFromItsTemplate() throws {

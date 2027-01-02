@@ -663,7 +663,6 @@ extension _HeadlessSnapshot.RGBA {
         self.init(red: color.red, green: color.green, blue: color.blue, alpha: color.opacity)
     }
 
-    /// This colour multiplied by `color`, component by component in linear light.
     /// Black at the opacity its luminance in linear light is.
     var luminanceAsAlpha: Self {
         let own = Color.Resolved(red: red, green: green, blue: blue, opacity: alpha)
@@ -671,13 +670,10 @@ extension _HeadlessSnapshot.RGBA {
         return Self(Color.Resolved(linearRed: 0, linearGreen: 0, linearBlue: 0, opacity: luminance * own.opacity))
     }
 
+    /// This colour multiplied by `color`, component by component as they are written, not in linear light (motu's
+    /// Sixteenths, run 53249008169: orange by half grey is 128, 75, 0).
     func multiplied(by color: Color.Resolved) -> Self {
-        var own = Color.Resolved(red: red, green: green, blue: blue, opacity: alpha)
-        own.linearRed *= color.linearRed
-        own.linearGreen *= color.linearGreen
-        own.linearBlue *= color.linearBlue
-        own.opacity *= color.opacity
-        return Self(own)
+        Self(red: red * color.red, green: green * color.green, blue: blue * color.blue, alpha: alpha * color.opacity)
     }
 }
 
@@ -698,16 +694,7 @@ extension _HeadlessSnapshot.Item {
     /// Gives every colour the item draws with what a colour filter makes of it; an image's pixels, as it is drawn.
     mutating func apply(_ m: _ColorMatrix) {
         if kind == .image, color == nil {
-            let rows = [m.m11, m.m12, m.m13, m.m14, m.m15, m.m21, m.m22, m.m23, m.m24, m.m25,
-                        m.m31, m.m32, m.m33, m.m34, m.m35, m.m41, m.m42, m.m43, m.m44, m.m45]
-            if let inner = tone {
-                tone = (0 ..< 20).map { i in
-                    let row = i / 5 * 5, column = i % 5
-                    return (0 ..< 4).reduce(column == 4 ? rows[row + 4] : 0) { $0 + rows[row + $1] * inner[$1 * 5 + column] }
-                }
-            } else {
-                tone = rows
-            }
+            tone = toned(by: m)
         }
         color = color?.toned(by: m)
         if var gradient {
@@ -722,8 +709,29 @@ extension _HeadlessSnapshot.Item {
         if let cast = shadow { shadow?.color = cast.color.toned(by: m) }
     }
 
-    /// Multiplies every colour the item draws with by `color` (`colorMultiply(_:)`).
-    mutating func multiply(by color: Color.Resolved) { recolor { $0.multiplied(by: color) } }
+    /// Multiplies every colour the item draws with by `color` (`colorMultiply(_:)`); a picture's pixels, as it is drawn.
+    mutating func multiply(by color: Color.Resolved) {
+        if kind == .image, self.color == nil {
+            var m = _ColorMatrix()
+            m.m11 = color.red
+            m.m22 = color.green
+            m.m33 = color.blue
+            m.m44 = color.opacity
+            tone = toned(by: m)
+        }
+        recolor { $0.multiplied(by: color) }
+    }
+
+    /// The colour matrix of the item's picture, with `m` after the one it has.
+    private func toned(by m: _ColorMatrix) -> [Float] {
+        let rows = [m.m11, m.m12, m.m13, m.m14, m.m15, m.m21, m.m22, m.m23, m.m24, m.m25,
+                    m.m31, m.m32, m.m33, m.m34, m.m35, m.m41, m.m42, m.m43, m.m44, m.m45]
+        guard let inner = tone else { return rows }
+        return (0 ..< 20).map { i in
+            let row = i / 5 * 5, column = i % 5
+            return (0 ..< 4).reduce(column == 4 ? rows[row + 4] : 0) { $0 + rows[row + $1] * inner[$1 * 5 + column] }
+        }
+    }
 
     /// Every colour the item draws with, as `change` makes it.
     mutating func recolor(_ change: (_HeadlessSnapshot.RGBA) -> _HeadlessSnapshot.RGBA) {
