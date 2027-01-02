@@ -6,6 +6,9 @@
 //  Status: Complete
 //  ID: BB7900A03A030BC988C08113497314C3 (SwiftUICore)
 
+#if !canImport(CoreGraphics)
+import Foundation
+#endif
 public import OpenCoreGraphicsShims
 package import OpenSwiftUI_SPI
 
@@ -76,6 +79,23 @@ private struct CGImageProvider: ImageProvider {
     var decorative: Bool
 
     func resolve(in context: ImageResolutionContext) -> Image.Resolved {
+        #if !canImport(CoreGraphics)
+        // Drawn from the file the platform's layer keeps it in, in its own pixels (`scale` of them to a point).
+        if let (path, size) = _HeadlessPictures.file?(image),
+           var resolved = AssetCatalogImages.resolve(
+               name: path, bundle: .main, label: AccessibilityImageLabel(label), decorative: decorative, in: context
+           ) {
+            if size != .zero, scale > 0 {
+                resolved.image.contents = .vectorLayer(VectorImageLayer(HeadlessBitmapContents(
+                    name: path, file: URL(fileURLWithPath: path), size: size * (1 / scale)
+                )))
+                resolved.image.scale = scale
+                resolved.image.unrotatedPixelSize = size
+            }
+            resolved.image.orientation = orientation
+            return resolved
+        }
+        #endif
         var graphicsImage = GraphicsImage(
             contents: .cgImage(image),
             scale: scale,
@@ -104,7 +124,7 @@ extension CGImage {
         #if canImport(CoreGraphics)
         CGSize(width: CGFloat(width), height: CGFloat(height))
         #else
-        _openSwiftUIPlatformUnimplementedFailure()
+        _HeadlessPictures.file?(self)?.size ?? .zero
         #endif
     }
 
@@ -151,3 +171,12 @@ extension CGImage {
     }
     #endif
 }
+
+#if !canImport(CoreGraphics)
+/// Where a picture that is no view's own is kept, as the platform's layer says: a `CGImage` here holds nothing.
+@_spi(Headless)
+public enum _HeadlessPictures {
+    /// The path of a picture's file, and its size in pixels; or an image's name in the bundle, and no size.
+    nonisolated(unsafe) public static var file: ((CGImage) -> (path: String, size: CGSize)?)?
+}
+#endif

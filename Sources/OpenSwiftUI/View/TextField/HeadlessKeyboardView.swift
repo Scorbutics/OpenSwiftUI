@@ -67,9 +67,10 @@ struct HeadlessKeyboardView: View {
     }
 
     private var bar: some View {
-        HStack(spacing: NavigationBar.itemSpacing) {
+        HStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { items[$0].view }
         }
+        .environment(\.barItemPlace, .keyboard)
         .padding(.horizontal, NavigationBar.margin)
         .frame(maxWidth: .infinity)
         .frame(height: Self.barHeight)

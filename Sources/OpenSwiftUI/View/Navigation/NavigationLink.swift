@@ -81,6 +81,9 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     /// The id of the destination this link pushed and is still pushed.
     @State private var pushed: Int?
 
+    /// How many times its bound value was set by a tap on it.
+    @State private var follows = 0
+
     @Environment(\.linkHost)
     private var links
 
@@ -131,8 +134,15 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
     private func follow() {
         if let isActive {
             isActive.wrappedValue = true
-            // A constant binding stays false, and the link still pushes (as the oracle's does).
-            if pushed == nil { show(animated: true) }
+            if isActive.wrappedValue {
+                // Shown once the view that holds the binding has made its destination again: what that says of the selection
+                // is in the page's state as it is made (motu's recording of SwiftUIProgrammaticNavigation, ios-apps run
+                // 53223790130: an item that opens being edited). Asked for here, where nothing watches the binding.
+                follows += 1
+            } else if pushed == nil {
+                // A constant binding stays false, and the link still pushes (as the oracle's does).
+                show(animated: true)
+            }
         } else {
             show(animated: true)
         }
@@ -143,6 +153,9 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
         .disabled(!leads)
         .onAppear { if isActive?.wrappedValue == true, pushed == nil { show(animated: false) } }
         .onDisappear { if let id = pushed, let push { links?.left { push.pop(id) } } }
+        .onChange(of: follows) { _, _ in
+            if isActive?.wrappedValue == true, pushed == nil { show(animated: true) }
+        }
         .onChange(of: isActive?.wrappedValue ?? false) { _, active in
             if active, pushed == nil {
                 show(animated: true)

@@ -1047,11 +1047,12 @@ struct NavigationBackButton: View {
 
 /// Gives the back button what is left between the bar's leading edge and the title in its middle.
 private struct NavigationBackRoom: Layout {
-    /// The bar's margins: the button begins at its edge, and `width` is what is between them.
+    /// The bar's margin: the button begins at its edge, and `width` is what is from there to the other margin.
     var margin: CGFloat
     /// What the items after it take (CatCodes, run 52839443848: "Back", not "HTTP Codes", before a symbol).
     var taken: CGFloat = 0
-    /// How far the button is at least from the title.
+    /// How far the button is at least from the title (motu's recording of cwc_swiftui-views-specialist, ios-apps run
+    /// 53223790130: "Screens", 93 wide, is "Back" where the title begins at 96.7).
     static let gap: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -1069,7 +1070,7 @@ private struct NavigationBackRoom: Layout {
         guard let width = proposal.width, width.isFinite else { return nil }
         guard subviews.count > 1 else { return width }
         let title = subviews[1].sizeThatFits(.unspecified).width
-        return max(0, (width + 2 * margin - title) / 2 - Self.gap - taken)
+        return max(0, (width + margin - title) / 2 - Self.gap - taken)
     }
 }
 
@@ -1301,6 +1302,10 @@ enum BarItemPlace: Equatable {
     case inner
     /// An item of the bottom toolbar.
     case bottom
+    /// An item of the bar over the keyboard: its buttons have an inner item's room and no space between them, their symbols
+    /// at the large scale, but not a bordered button's (motu's recording of KeyboardActions, ios-apps run 53223790130: two
+    /// chevrons 40 wide, from 16 and from 56, and a bordered cross 41⅔ wide).
+    case keyboard
 }
 
 /// The room a bar's button has around its label (motu's recording of its app Bars, run 51826904194), whatever makes
@@ -1327,6 +1332,7 @@ struct NavigationBarButtonRoom: ViewModifier {
     func body(content: Content) -> some View {
         let isIcon = isIcon ?? isItem
         content
+            .transformEnvironment(\.imageScale) { if place == .keyboard { $0 = .large } }
             .padding(.leading, room(isIcon, at: .leading))
             .padding(.trailing, room(isIcon, at: .trailing))
             .padding(.vertical, place == nil || isIcon ? 0 : Self.height)
