@@ -36,7 +36,8 @@ private enum HeadlessSystemColor: ColorProvider {
         if let type = AssetCatalogs.systemColors[name + "Color"] { self = .type(type); return }
         switch name {
         case "placeholderText": self = .type(.tertiary)
-        case "link": self = .type(.blue)
+        // (A link keeps its blue on iOS 26.)
+        case "link": self = _HeadlessLook.isGlass ? .grey(0x007AFF, 0x0984FF) : .type(.blue)
         case "systemFill": self = .type(.primaryFill)
         case "secondarySystemFill": self = .type(.secondaryFill)
         case "tertiarySystemFill": self = .type(.tertiaryFill)

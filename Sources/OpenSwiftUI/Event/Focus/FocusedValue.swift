@@ -41,6 +41,15 @@ public struct FocusedValue<Value>: DynamicProperty {
         content = .keyPath(keyPath)
     }
 
+    /// A new property wrapper for the object of a type that the focused view
+    /// publishes.
+    ///
+    /// - Parameter objectType: The type of the object to read.
+    @available(OpenSwiftUI_v5_0, *)
+    public init(_ objectType: Value.Type) where Value: AnyObject, Value: Observable {
+        content = .keyPath(\.[object: FocusedObjectType<Value>()])
+    }
+
     /// The value for the focus key given the current scope and state of the
     /// focused view hierarchy.
     ///
@@ -350,6 +359,35 @@ extension View {
         })
     }
 
+}
+
+// MARK: - Focused objects
+
+/// The key under which an object is published by its type alone.
+struct FocusedObjectType<Object>: Hashable, FocusedValueKey {
+    typealias Value = Object
+}
+
+extension FocusedValues {
+    subscript<Object>(object _: FocusedObjectType<Object>) -> Object? {
+        get { self[FocusedObjectType<Object>.self] }
+        set { self[FocusedObjectType<Object>.self] = newValue }
+    }
+}
+
+@available(OpenSwiftUI_v5_0, *)
+extension View {
+    /// Publishes an object to the views that ask for one of its type, while this
+    /// view or one in it has the focus.
+    nonisolated public func focusedValue<T>(_ object: T?) -> some View where T: AnyObject, T: Observable {
+        focusedValue(\.[object: FocusedObjectType<T>()], object)
+    }
+
+    /// Publishes an object to the views that ask for one of its type, while the
+    /// scene is active.
+    nonisolated public func focusedSceneValue<T>(_ object: T?) -> some View where T: AnyObject, T: Observable {
+        focusedSceneValue(\.[object: FocusedObjectType<T>()], object)
+    }
 }
 
 // MARK: - FocusedValueKey

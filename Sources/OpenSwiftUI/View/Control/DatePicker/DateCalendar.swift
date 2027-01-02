@@ -279,7 +279,7 @@ struct CompactDateButtons: View {
             .padding(.horizontal, 12)
             .frame(height: height)
             .background(
-                RoundedRectangle(cornerRadius: 8 + 1.0 / 3, style: .continuous)
+                RoundedRectangle(cornerRadius: _HeadlessLook.pick(8 + 1.0 / 3, glass: height / 2), style: .continuous)
                     .fill(Color(platformSystemName: "tertiarySystemFill")!)
             )
             .contentShape(Rectangle())

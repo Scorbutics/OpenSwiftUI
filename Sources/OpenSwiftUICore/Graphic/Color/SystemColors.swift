@@ -277,9 +277,31 @@ extension EnvironmentValues {
 // MARK: - DefaultSystemColorDefinition_PhoneTV
 
 struct DefaultSystemColorDefinition_PhoneTV: SystemColorDefinition {
+    #if !canImport(Darwin)
+    /// The colours that are others on iOS 26 (motu's TwentySix, ios-apps-26 run 53256070733, a swatch of each in both schemes; those
+    /// of a higher contrast are not measured).
+    private static func glass(_ type: SystemColorType, isDark: Bool) -> Color.Resolved? {
+        switch type {
+        case .red: isDark ? systemRGB(255, 66, 69) : systemRGB(255, 56, 60)
+        case .orange: isDark ? systemRGB(255, 146, 48) : systemRGB(255, 141, 40)
+        case .mint: isDark ? systemRGB(0, 218, 195) : systemRGB(0, 200, 179)
+        case .teal: isDark ? systemRGB(0, 210, 224) : systemRGB(0, 195, 208)
+        case .cyan: isDark ? systemRGB(60, 211, 254) : systemRGB(0, 192, 232)
+        case .blue: isDark ? systemRGB(0, 145, 255) : systemRGB(0, 136, 255)
+        case .indigo: isDark ? systemRGB(109, 124, 255) : systemRGB(97, 85, 245)
+        case .purple: isDark ? systemRGB(219, 52, 242) : systemRGB(203, 48, 224)
+        case .brown: isDark ? systemRGB(183, 138, 102) : systemRGB(172, 127, 94)
+        default: nil
+        }
+    }
+    #endif
+
     static func value(for type: SystemColorType, environment: EnvironmentValues) -> Color.Resolved {
         let colorScheme = environment.colorScheme
         let colorSchemeContrast = environment.colorSchemeContrast
+        #if !canImport(Darwin)
+        if _HeadlessLook.isGlass, colorSchemeContrast == .standard, let color = glass(type, isDark: colorScheme == .dark) { return color }
+        #endif
         return switch colorScheme {
         case .light:
             switch type {

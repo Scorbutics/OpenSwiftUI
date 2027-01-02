@@ -95,7 +95,7 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle {
             Button(role: configuration.role, action: configuration.trigger) {
                 // Around the stack a label is, not each of its views: a spacer beside a text stays one (motu's Touchdown,
                 // run 52525879179: "ADD TO CART" on one line).
-                HStack { configuration.label }.modifier(NavigationBarButtonRoom())
+                HStack { configuration.label }.modifier(NavigationBarButtonRoom()).modifier(GlassConfirm(isOn: configuration.role == .confirm))
             }
             .buttonStyle(PlatformFallbackButtonStyle())
             .modifier(NavigationBarButtonMargin())

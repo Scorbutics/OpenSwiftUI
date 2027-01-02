@@ -330,6 +330,7 @@ struct PopUpButton<SelectionValue>: View where SelectionValue: Hashable {
                 } else {
                     LabeledContent { button } label: { configuration.label }
                         .modifier(OpensOptions(isPresented: $isPresented))
+                        .modifier(LowInRow(by: 7))
                 }
             } source: {
                 configuration.label

@@ -83,7 +83,7 @@ struct PresentationModifier: ViewModifier {
             if binding.wrappedValue { isDismissed = true }
         }
         let isRegular = sizeClass == .regular
-        let isPopover = regularKind == .popover && (isRegular || adaptation == .popover || adaptation == .none)
+        let isPopover = regularKind == .popover && (kind == .popover || isRegular || adaptation == .popover || adaptation == .none)
         let anchor = regularKind == .popover ? place.rect(in: anchor) : anchor
         let context = PresentationContext(
             dismiss: dismiss, anchor: anchor, isRegular: isRegular, isPopover: isPopover, adapt: { adaptation = $0 }
@@ -361,7 +361,7 @@ struct PopoverLayer<Content: View>: View {
     @Environment(\._headlessWindow) private var window
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    static var cornerRadius: CGFloat { 13 }
+    static var cornerRadius: CGFloat { _HeadlessLook.pick(13, glass: 34) }
     static var arrowWidth: CGFloat { 26 }
 
     var body: some View {
@@ -371,7 +371,7 @@ struct PopoverLayer<Content: View>: View {
                 .contentShape(Rectangle())
                 .onTapGesture { dismiss() }
                 .accessibilityHidden(true)
-            PopoverShadow(cornerRadius: Self.cornerRadius)
+            PopoverShadow(cornerRadius: Self.cornerRadius).opacity(_HeadlessLook.pick(1, glass: 0.9))
             arrow
             arrow.rotationEffect(.degrees(180))
             content
@@ -379,8 +379,7 @@ struct PopoverLayer<Content: View>: View {
                 .fixedSize()
                 // No less than 68 points tall on an iPhone.
                 .frame(minHeight: sizeClass == .regular ? nil : 68)
-                .background(.background)
-                .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+                .modifier(PopoverBox(shape: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)))
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
         }
@@ -390,9 +389,21 @@ struct PopoverLayer<Content: View>: View {
 
     private var arrow: some View {
         PopoverArrow()
-            .fill(.background)
+            .fill(_HeadlessLook.pick(AnyShapeStyle(.background), glass: AnyShapeStyle(Color(_light: Color(white: 0.965), dark: Color(white: 0.2)))))
             .frame(width: Self.arrowWidth, height: PresentedLayer.popoverArrowHeight)
             .accessibilityHidden(true)
+    }
+}
+
+private struct PopoverBox<S: Shape>: ViewModifier {
+    var shape: S
+
+    func body(content: Content) -> some View {
+        if _HeadlessLook.isGlass {
+            content.clipShape(shape).background { GlassPane(kind: .alert, shape: shape, hasShadow: false) }
+        } else {
+            content.background(.background).clipShape(shape)
+        }
     }
 }
 
@@ -432,14 +443,17 @@ private struct PopoverLayout: Layout {
         let away = CGPoint(x: bounds.minX - 10000, y: bounds.minY)
         subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
         let x = min(max(tip.x - box.width / 2, bounds.minX + margin), max(bounds.maxX - margin - box.width, bounds.minX + margin))
-        let place = CGPoint(x: x, y: isAbove ? tip.y - arrow - box.height : tip.y + arrow)
+        var place = CGPoint(x: x, y: isAbove ? tip.y - arrow - box.height : tip.y + arrow)
+        // (How iOS 26 has one at a view as large as the page, which has no room beside it, is not measured: over it, no arrow.)
+        let isOver = _HeadlessLook.isGlass && (place.y < bounds.minY + safeArea.top || place.y + box.height > bounds.maxY - safeArea.bottom)
+        if isOver { place.y = max(bounds.minY + safeArea.top, min(place.y, bounds.maxY - safeArea.bottom - box.height)) }
         // The arrow keeps off the box's corners: an iPhone's is at 36 from the side where its view is nearer than 25
         // (motu's Smalls, run 52091484155: at 36 for a view 16 from it, at the view's own 25 on the other side).
         let from = tip.x - x, near = min(36, box.width / 2)
         let arrowX = x + (from < 25 ? max(from, near) : box.width - from < 24.5 ? min(from, box.width - near) : from)
         subviews[1].place(at: place, proposal: ProposedViewSize(box))
-        subviews[2].place(at: isAbove ? away : CGPoint(x: arrowX, y: tip.y), anchor: .top, proposal: .unspecified)
-        subviews[3].place(at: isAbove ? CGPoint(x: arrowX, y: tip.y) : away, anchor: .bottom, proposal: .unspecified)
+        subviews[2].place(at: isAbove || isOver ? away : CGPoint(x: arrowX, y: tip.y), anchor: .top, proposal: .unspecified)
+        subviews[3].place(at: isAbove && !isOver ? CGPoint(x: arrowX, y: tip.y) : away, anchor: .bottom, proposal: .unspecified)
         subviews[4].place(at: place, proposal: ProposedViewSize(box))
     }
 }
@@ -709,6 +723,61 @@ private struct DialogCancelStyle: PrimitiveButtonStyle {
     }
 }
 
+// MARK: - Glass alerts and dialogs
+
+/// What an alert and a dialog of iOS 26 say over their buttons, and these, all capsules 48 high (TwentySix, ios-apps-26 run
+/// 53256070733: an alert of 320 by 264, its title 30 in and 22 down, at the leading side, the message 7 under it, the first
+/// button 20 under that, 16 in, 8 from the next; a dialog of 240 by 180, its title in the middle).
+private struct GlassAlertContent: View {
+    var title: Text?
+    var message: AnyView?
+    var actions: AnyView
+    var isDialog = false
+    var dismiss: DismissAction
+
+    static let side: CGFloat = 16
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if title != nil || message != nil {
+                VStack(alignment: isDialog ? .center : .leading, spacing: 7) {
+                    if let title { title.font(isDialog && message == nil ? .body : .headline) }
+                    if let message { message.font(.subheadline.inLabel).foregroundStyle(title == nil ? .primary : .secondary) }
+                }
+                .multilineTextAlignment(isDialog ? .center : .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.top, 6)
+                .padding(.bottom, isDialog && message == nil ? 18 : 20 + 1.0 / 3)
+                .frame(maxWidth: .infinity, alignment: isDialog ? .center : .leading)
+            }
+            AlertButtons(actions: AnyView(
+                actions
+                    .buttonStyle(AlertButtonStyle(dismiss: dismiss, isDialog: isDialog))
+                    .textFieldStyle(AlertFieldStyle())
+                    .environment(\.afterButtonAction, dismiss)
+            ), isDialog: isDialog)
+        }
+        .padding(Self.side)
+    }
+}
+
+/// A confirmation dialog of iOS 26: in a popover 240 wide at its view, its cancel action not in it.
+struct GlassDialog: View {
+    var title: Text?
+    var message: AnyView?
+    var actions: AnyView
+    var anchor: CGRect
+    var dismiss: DismissAction
+
+    var body: some View {
+        PopoverLayer(
+            content: GlassAlertContent(title: title, message: message, actions: actions, isDialog: true, dismiss: dismiss).frame(width: 240),
+            place: PopoverPlace(edge: .bottom), anchor: anchor, dismiss: dismiss
+        )
+    }
+}
+
 // MARK: - Alert
 
 /// An alert as an iPhone draws it: the window dimmed, and centered over it a 270-point card with its
@@ -727,6 +796,14 @@ struct AlertLayer: View {
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .accessibilityHidden(true)
+            if _HeadlessLook.isGlass {
+                let shape = RoundedRectangle(cornerRadius: 36.4, style: .continuous)
+                GlassAlertContent(title: title, message: message, actions: actions, dismiss: dismiss)
+                    .frame(width: 320)
+                    .clipShape(shape)
+                    .background { GlassPane(kind: .alert, shape: shape) }
+                    .accessibilityElement(children: .contain)
+            } else {
             VStack(spacing: 0) {
                 VStack(spacing: 2) {
                     title
@@ -761,6 +838,7 @@ struct AlertLayer: View {
                 .accessibilityHidden(true)
             }
             .accessibilityElement(children: .contain)
+            }
         }
         .environment(\.isPresented, true)
         .accessibilityElement(children: .contain)
@@ -782,7 +860,7 @@ private struct AlertFieldStyle: TextFieldStyle {
                 RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(_light: .white, dark: Color(red: 28.0 / 255, green: 28.0 / 255, blue: 30.0 / 255)))
                 RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(_light: Color(white: 0, opacity: 0.25), dark: Color(white: 1, opacity: 0.2)), lineWidth: 1.0 / 3)
             }
-            .padding(.horizontal, 15)
+            .padding(.horizontal, _HeadlessLook.pick(15, glass: 0))
             .containerValue(\.alertAction, .field)
             // The first field has the keyboard as the alert comes (the same recording).
             .environment(\.headlessEditsAtOnce, true)
@@ -808,6 +886,7 @@ extension ContainerValues {
 /// comes first in the app).
 private struct AlertButtons: View {
     var actions: AnyView
+    var isDialog = false
 
     var body: some View {
         Group(subviews: actions) { actions in
@@ -817,7 +896,14 @@ private struct AlertButtons: View {
                 VStack(spacing: 0) { ForEach(fields) { $0 } }
                     .padding(.bottom, 12)
             }
-            if buttons.isEmpty {
+            if _HeadlessLook.isGlass {
+                // Two are side by side here too, in an alert (not measured).
+                let shown = isDialog ? buttons.filter { $0.containerValues.alertAction != .cancel } : buttons
+                let row = !isDialog && buttons.count == 2 ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
+                row {
+                    if buttons.isEmpty { Button("OK") {} } else { ForEach(shown) { $0 } }
+                }
+            } else if buttons.isEmpty {
                 Button("OK") {}
             } else if buttons.count == 2 {
                 VStack(spacing: 0) {
@@ -866,6 +952,7 @@ private struct AlertHairline: View {
 /// red when it destroys; tapped (or pressed by a screen reader), it acts and dismisses the alert.
 private struct AlertButtonStyle: PrimitiveButtonStyle {
     var dismiss: DismissAction
+    var isDialog = false
 
     func makeBody(configuration: Configuration) -> some View {
         let role = configuration.role
@@ -873,22 +960,36 @@ private struct AlertButtonStyle: PrimitiveButtonStyle {
             configuration.trigger()
             dismiss()
         } label: {
-            configuration.label
-                .font(role == .cancel ? .body.weight(.semibold) : .body)
-                .foregroundStyle(role == .destructive ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tint))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
+            if _HeadlessLook.isGlass {
+                configuration.label
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(role == .destructive ? Color.red : Color.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Capsule())
+            } else {
+                configuration.label
+                    .font(role == .cancel ? .body.weight(.semibold) : .body)
+                    .foregroundStyle(role == .destructive ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tint))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
         }
-        .buttonStyle(AlertButtonLook())
+        .buttonStyle(AlertButtonLook(isGlass: _HeadlessLook.isGlass))
         .containerValue(\.alertAction, role == .cancel ? .cancel : .button)
     }
 }
 
 /// The label as it is, and a light gray behind it while pressed.
 private struct AlertButtonLook: ButtonStyle {
+    var isGlass = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .background {
+                if isGlass { Capsule(style: .continuous).fill(Color(_light: Color(white: 0, opacity: 0.12), dark: Color(white: 1, opacity: 0.12))) }
+            }
             .background(configuration.isPressed ? Color(_light: Color(white: 0, opacity: 0.08), dark: Color(white: 1, opacity: 0.1)) : Color.clear)
     }
 }

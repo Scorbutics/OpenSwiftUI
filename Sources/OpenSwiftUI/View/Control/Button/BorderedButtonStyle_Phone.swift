@@ -45,7 +45,11 @@ struct BorderedButtonStyle_Phone: ButtonStyle {
         case .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5:
             .small
         }
+        #if canImport(Darwin)
         return button.imageScale(scale)
+        #else
+        return GlassBarBordered(configuration: configuration, tint: isProminent ? tint ?? controlTint ?? .accentColor : nil, other: button.imageScale(scale))
+        #endif
     }
 }
 
@@ -380,4 +384,29 @@ private enum ResolvedTint {
     case automatic
 }
 
+#endif
+
+#if !canImport(Darwin)
+/// In a bar of iOS 26 a bordered button has no border of its own: the bar's glass is, in a prominent one's colour.
+private struct GlassBarBordered<Other: View>: View {
+    var configuration: ButtonStyleConfiguration
+    var tint: Color?
+    var other: Other
+
+    @Environment(\.barItemPlace) private var place
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        if case .glass? = place {
+            HStack { configuration.label }
+                .defaultForegroundStyle(!isEnabled ? AnyShapeStyle(.tertiary) : tint != nil ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+                .buttonDefaultRenderingMode()
+                .modifier(NavigationBarButtonRoom())
+                .opacity(configuration.isPressed ? 0.75 : 1)
+                .preference(key: GlassBarTintKey.self, value: isEnabled ? tint : nil)
+        } else {
+            other
+        }
+    }
+}
 #endif

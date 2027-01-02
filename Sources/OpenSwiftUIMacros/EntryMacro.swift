@@ -78,11 +78,26 @@ package struct EntryMacro: AccessorMacro, PeerMacro {
             throw MacroExpansionErrorMessage("@Entry requires either a type annotation or an initial value")
         }
 
+        // The values the property is among say which key it is: a focused value has no default, and is what its optional wraps.
+        let values = context.lexicalContext.first?.as(ExtensionDeclSyntax.self)?.extendedType.trimmedDescription.split(separator: ".").last
+        if values == "FocusedValues" {
+            let type = binding.typeAnnotation?.type
+            guard let wrapped = type?.as(OptionalTypeSyntax.self)?.wrappedType
+                ?? type?.as(IdentifierTypeSyntax.self)?.genericArgumentClause?.arguments.first?.argument.as(TypeSyntax.self)
+            else { throw MacroExpansionErrorMessage("@Entry in FocusedValues requires an optional type") }
+            return ["private struct \(raw: keyName): FocusedValueKey { typealias Value = \(wrapped.trimmed) }"]
+        }
+        let key = switch values {
+        case "Transaction": "OpenSwiftUICore.TransactionKey"
+        case "ContainerValues": "OpenSwiftUICore.ContainerValueKey"
+        default: "OpenSwiftUICore.EnvironmentKey"
+        }
+
         let keyStruct = StructDeclSyntax(
             modifiers: [DeclModifierSyntax(name: .keyword(.private))],
             name: .identifier(keyName),
             inheritanceClause: InheritanceClauseSyntax {
-                InheritedTypeSyntax(type: IdentifierTypeSyntax(name: .identifier("OpenSwiftUICore.EnvironmentKey")))
+                InheritedTypeSyntax(type: IdentifierTypeSyntax(name: .identifier(key)))
             }
         ) {
             // Create the variable declaration

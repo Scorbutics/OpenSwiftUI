@@ -254,7 +254,7 @@ private struct TabViewLayout: View {
         let home = span != nil ? safeArea.bottom
             : max(0, min(window.safeArea.bottom, frame.maxY - (window.size.height - window.safeArea.bottom)))
         let shift = span.map { max(0, $0.lowerBound - frame.minY - safeArea.top) - max(0, frame.maxY - $0.upperBound - safeArea.bottom) } ?? 0
-        let barHeight = isPaged || isBarHidden ? home : TabBar.height + home
+        let barHeight = isPaged || isBarHidden ? home : TabBar.height + home + (glassAccessory == nil ? 0 : Self.accessoryHeight + 8)
         let more = more
         ZStack(alignment: .bottom) {
             if isMoreOpen, !more.isEmpty {
@@ -287,15 +287,21 @@ private struct TabViewLayout: View {
                 // Content under the bar shows through it blurred; at the content's end, and over what
                 // does not scroll, the bar has no background (motu's TabBarProbe, capture 51113133664).
                 let isCovered = covered.contains(selected)
-                BarFill(asked: asked[selected], isCovered: isCovered, look: _HeadlessTabBar.look(!isCovered).background, edge: .top)
+                BarFill(asked: asked[selected], isCovered: isCovered || _HeadlessLook.isGlass, look: _HeadlessTabBar.look(!isCovered).background, edge: .top)
                     // As wide as the tabs, however wide the page makes itself (PizzaDeliveryApp's rows, Outrigger's ios-apps run
                     // 53045986155).
                     .frame(width: frame.width, height: barHeight)
+                if _HeadlessLook.isGlass {
+                    glassBar
+                        .frame(width: frame.width, height: barHeight, alignment: .bottom)
+                        .accessibilityElement(children: .contain)
+                } else {
                 bar
                     .frame(width: frame.width)
                     .environmentScheme(BarFill.scheme(asked[selected], isCovered: isCovered))
                     .padding(.bottom, home)
                     .accessibilityElement(children: .contain)
+                }
             }
         }
         .frame(width: frame.width, height: frame.height)
@@ -361,6 +367,61 @@ private struct TabViewLayout: View {
                 select(inBar[shown])
             }
         )
+    }
+
+    @Environment(\.tabViewBottomAccessory)
+    private var accessory
+
+    /// The view over iOS 26's tab bar.
+    private var glassAccessory: AnyView? { _HeadlessLook.isGlass ? accessory : nil }
+    private static var accessoryHeight: CGFloat { 48 }
+
+    /// iOS 26's bar: the tabs on a capsule whose top is where the bar's is, and the search's tab on a disc after it, 21 from
+    /// the screen's sides together (motu's TwentySix, runs 53251533664 and 53256070733).
+    private var glassBar: some View {
+        let more = more, all = listed.filter { !more.contains($0) }
+        let search = all.last { subviews[$0].containerValues.tabItem.isSearch }
+        let inBar = all.filter { $0 != search }
+        let items = inBar.map { TabBarItem.Content(values: subviews[$0].containerValues) } + (more.isEmpty ? [] : [.more])
+        let shown = isMoreOpen || more.contains(selected) ? inBar.count : inBar.firstIndex(of: selected) ?? -1
+        let room = min(frame.width - 2 * GlassTabs<EmptyView>.margin, 500) - (search == nil ? 0 : GlassTabs<EmptyView>.height + 8)
+        func open(_ tab: Int) {
+            isMoreOpen = false
+            visited.insert(selected)
+            select(tab)
+        }
+        return VStack(spacing: 8) {
+            if let glassAccessory {
+                glassAccessory
+                    .environment(\.tabViewBottomAccessoryPlacement, .expanded)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: Self.accessoryHeight)
+                    .background { GlassFill(shape: Capsule(style: .continuous)) }
+                    .padding(.horizontal, GlassTabs<EmptyView>.margin)
+            }
+            HStack(spacing: 8) {
+                GlassTabs(count: items.count, selected: shown, width: room) { index in
+                    TabBarItem(content: items[index], isSelected: index == shown, unselected: _HeadlessTabBar.look(true).unselected) {
+                        if index < inBar.count { open(inBar[index]) } else { isMoreOpen = true }
+                    }
+                }
+                if let search {
+                    let isOn = search == selected && !isMoreOpen
+                    TabBarItem(content: TabBarItem.Content(values: subviews[search].containerValues), isSelected: isOn, unselected: nil, isAlone: true) { open(search) }
+                        .frame(width: GlassTabs<EmptyView>.height, height: GlassTabs<EmptyView>.height)
+                        .background { GlassFill(shape: Circle()) }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            // Past the bar's own height, over the home indicator's room.
+            .frame(height: TabBar.height + min(home, 34), alignment: .top)
+        }
+    }
+
+    /// What the window's own safe area keeps under the bar.
+    private var home: CGFloat {
+        guard let window else { return 0 }
+        return max(0, min(window.safeArea.bottom, frame.maxY - (window.size.height - window.safeArea.bottom)))
     }
 
     /// The tab selected, and the page a finger is bringing in beside it.
@@ -616,6 +677,8 @@ private struct TabBarItem: View {
     var content: Content
     var isSelected: Bool
     var unselected: Color?
+    /// Whether it is on glass of its own, its icon alone.
+    var isAlone = false
     var select: @MainActor () -> Void
 
     @Environment(\.tintColor)
@@ -624,23 +687,24 @@ private struct TabBarItem: View {
     @Environment(\.colorScheme)
     private var scheme
 
-    static let cellHeight: CGFloat = 48
-    static let iconTop: CGFloat = 2 + 2 / 3
+    /// (iOS 26: 54, the icon's middle 20 under its top and the title 36⅓.)
+    static var cellHeight: CGFloat { _HeadlessLook.pick(48, glass: 54) }
+    static var iconTop: CGFloat { _HeadlessLook.pick(2 + 2 / 3, glass: 5 + 2.0 / 3) }
     static let iconHeight: CGFloat = 28 + 1 / 3
-    static let titleTop: CGFloat = 34 + 1 / 3
+    static var titleTop: CGFloat { _HeadlessLook.pick(34 + 1 / 3, glass: 35) }
 
     var body: some View {
         let values = content.values
         ZStack(alignment: .top) {
             Rectangle().fill(Color.clear)
             if let label = content.label {
-                label.labelStyle(TabItemLabelStyle())
+                label.labelStyle(TabItemLabelStyle(isAlone: isAlone))
             }
             if let badge = content.badge { GeometryReader { TabBadge(label: badge, cell: $0.size.width) } }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: Self.cellHeight)
-        .foregroundStyle(isSelected ? tint ?? .accentColor : unselected ?? (scheme == .dark ? Color(white: 117 / 255) : Color(red: 0.6, green: 0.6, blue: 0.6)))
+        .frame(height: isAlone ? GlassTabs<EmptyView>.height : Self.cellHeight)
+        .foregroundStyle(isSelected ? tint ?? .accentColor : unselected ?? (_HeadlessLook.isGlass ? Color.primary.opacity(0.9) : scheme == .dark ? Color(white: 117 / 255) : Color(red: 0.6, green: 0.6, blue: 0.6)))
         .contentShape(Rectangle())
         .onTapGesture { select() }
         .disabled(values.isDisabled)
@@ -698,7 +762,16 @@ private struct TabItemAccessibility: ViewModifier {
 
 /// A tab item's label: its icon over its title, the icon not read (the item is named by its title).
 private struct TabItemLabelStyle: LabelStyle {
+    var isAlone = false
+
+    @State private var width: CGFloat = 0
+
     func makeBody(configuration: Configuration) -> some View {
+        if isAlone {
+            configuration.icon.font(.system(size: 24, weight: .medium)).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
+                // Its title is said, not shown.
+                .overlay { configuration.title.opacity(0) }
+        } else {
         ZStack(alignment: .top) {
             configuration.icon
                 // iOS fills a tab bar's symbols (SymbolVariants' documentation).
@@ -709,7 +782,10 @@ private struct TabItemLabelStyle: LabelStyle {
                 .accessibilityHidden(true)
             configuration.title
                 .font(.system(size: 10, weight: .medium))
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+                .preference(key: GlassTabTitleKey.self, value: _HeadlessLook.isGlass ? width : 0)
                 .padding(.top, TabBarItem.titleTop)
+        }
         }
     }
 }
@@ -720,6 +796,8 @@ private struct TabItemLabelStyle: LabelStyle {
 struct TabItemValues {
     var isDisabled = false
     var isHidden = false
+    /// Whether the tab is the search's.
+    var isSearch = false
     var accessibilityLabel: Text?
     var accessibilityHint: Text?
     var accessibilityValue: Text?
@@ -732,6 +810,7 @@ private struct TabItemLabelKey: ContainerValueKey {
 }
 
 private struct TabItemDisabledKey: ContainerValueKey { static var defaultValue: Bool { false } }
+private struct TabItemSearchKey: ContainerValueKey { static var defaultValue: Bool { false } }
 private struct TabItemHiddenKey: ContainerValueKey { static var defaultValue: Bool { false } }
 private struct TabItemAccessibilityLabelKey: ContainerValueKey { static var defaultValue: Text? { nil } }
 private struct TabItemAccessibilityHintKey: ContainerValueKey { static var defaultValue: Text? { nil } }
@@ -753,6 +832,7 @@ extension ContainerValues {
             TabItemValues(
                 isDisabled: self[TabItemDisabledKey.self],
                 isHidden: self[TabItemHiddenKey.self],
+                isSearch: self[TabItemSearchKey.self],
                 accessibilityLabel: self[TabItemAccessibilityLabelKey.self],
                 accessibilityHint: self[TabItemAccessibilityHintKey.self],
                 accessibilityValue: self[TabItemAccessibilityValueKey.self],
@@ -763,6 +843,7 @@ extension ContainerValues {
         set {
             self[TabItemDisabledKey.self] = newValue.isDisabled
             self[TabItemHiddenKey.self] = newValue.isHidden
+            self[TabItemSearchKey.self] = newValue.isSearch
             self[TabItemAccessibilityLabelKey.self] = newValue.accessibilityLabel
             self[TabItemAccessibilityHintKey.self] = newValue.accessibilityHint
             self[TabItemAccessibilityValueKey.self] = newValue.accessibilityValue
@@ -864,6 +945,7 @@ public struct Tab<Value, Content, Label> {
     var value: Value?
     var content: Content
     var label: Label
+    var isSearch = false
 }
 
 @available(*, unavailable)
@@ -887,7 +969,7 @@ extension Tab: TabContent where Value: Hashable, Content: View, Label: View {
     public typealias TabValue = Value
 
     public var _identifiedView: some View {
-        TabIdentifiedView(value: value, content: content, label: label)
+        TabIdentifiedView(value: value, content: content, label: label, isSearch: isSearch)
     }
 
     public var body: Tab<Value, Content, Label> { return self }
@@ -934,6 +1016,38 @@ extension Tab: TabContent where Value: Hashable, Content: View, Label: View {
 @available(OpenSwiftUI_v6_0, *)
 extension Tab where Value == Never, Content: View, Label: View {
     @_disfavoredOverload
+    public init<S>(_ title: S, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel, S: StringProtocol {
+        self.init(title, systemImage: systemImage, content: content)
+        isSearch = role == .search
+    }
+
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
+        self.init(titleKey, systemImage: systemImage, content: content)
+        isSearch = role == .search
+    }
+
+    @_disfavoredOverload
+    public init<S>(_ title: S, image: String, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel, S: StringProtocol {
+        self.init(title, image: image, content: content)
+        isSearch = role == .search
+    }
+
+    public init(_ titleKey: LocalizedStringKey, image: String, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
+        self.init(titleKey, image: image, content: content)
+        isSearch = role == .search
+    }
+
+    public init(role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
+        self.init("Search", systemImage: "magnifyingglass", content: content)
+        isSearch = role == .search
+    }
+
+    public init(role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+        self.init(content: content, label: label)
+        isSearch = role == .search
+    }
+
+    @_disfavoredOverload
     public init<S>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel, S: StringProtocol {
         self.init(value: nil, content: content(), label: DefaultTabLabel(label: .init(title, systemImage: systemImage)))
     }
@@ -979,12 +1093,14 @@ extension Tab where Value: Hashable, Content: View, Label: View {
         _ title: S, image: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
     ) where Label == DefaultTabLabel, S: StringProtocol {
         self.init(title, image: image, value: value, content: content)
+        isSearch = role == .search
     }
 
     nonisolated public init(
         _ titleKey: LocalizedStringKey, image: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
     ) where Label == DefaultTabLabel {
         self.init(titleKey, image: image, value: value, content: content)
+        isSearch = role == .search
     }
 
     @_disfavoredOverload
@@ -992,23 +1108,27 @@ extension Tab where Value: Hashable, Content: View, Label: View {
         _ title: S, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
     ) where Label == DefaultTabLabel, S: StringProtocol {
         self.init(title, systemImage: systemImage, value: value, content: content)
+        isSearch = role == .search
     }
 
     nonisolated public init(
         _ titleKey: LocalizedStringKey, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
     ) where Label == DefaultTabLabel {
         self.init(titleKey, systemImage: systemImage, value: value, content: content)
+        isSearch = role == .search
     }
 
     /// A tab with a role and no label is named for its role.
     nonisolated public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
         self.init("Search", systemImage: "magnifyingglass", value: value, content: content)
+        isSearch = role == .search
     }
 
     nonisolated public init(
         value: Value, role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label
     ) {
         self.init(value: value, content: content, label: label)
+        isSearch = role == .search
     }
 }
 
@@ -1017,12 +1137,13 @@ private struct TabIdentifiedView<Value, Content, Label>: View where Value: Hasha
     var value: Value?
     var content: Content
     var label: Label
+    var isSearch = false
 
     var body: some View {
         if let value {
-            content.tag(value).containerValue(\.tabItemLabel, AnyView(label))
+            content.tag(value).containerValue(\.tabItemLabel, AnyView(label)).containerValue(\.tabItem.isSearch, isSearch)
         } else {
-            content.containerValue(\.tabItemLabel, AnyView(label))
+            content.containerValue(\.tabItemLabel, AnyView(label)).containerValue(\.tabItem.isSearch, isSearch)
         }
     }
 }

@@ -10,7 +10,7 @@
 
 public import Foundation
 @_spi(ForOpenSwiftUIOnly)
-public import OpenSwiftUICore
+@_spi(Headless) public import OpenSwiftUICore
 
 /// A scrollable view.
 ///
@@ -427,7 +427,9 @@ private struct ScrollingContent<Content: View>: View {
         let upper = extent.upper
         let toX = axes.contains(.horizontal) ? rest(x, rect.minX, rect.width, size.width, anchor?.x, upper.width) : x
         let toY = axes.contains(.vertical) ? rest(y, rect.minY, rect.height, size.height, anchor?.y, upper.height) : y
-        settle(from: CGPoint(x: x, y: y), at: CGPoint(x: toX, y: toY))
+        // Under the small bar (TwentySix, ios-apps-26 run 53256070733; not told for iOS 18).
+        let title = _HeadlessLook.isGlass && anchor != nil && toY > 0 ? navigationBar?.titleHeight ?? 0 : 0
+        settle(from: CGPoint(x: x, y: y), at: CGPoint(x: toX, y: min(toY + title, upper.height)))
         return true
     }
 

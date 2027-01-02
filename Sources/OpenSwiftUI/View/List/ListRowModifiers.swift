@@ -136,7 +136,11 @@ extension View {
 // MARK: - Row and header heights
 
 private struct DefaultMinListRowHeightKey: EnvironmentKey {
+    #if canImport(Darwin)
     static var defaultValue: CGFloat { 44 }
+    #else
+    static var defaultValue: CGFloat { ListMetrics.minRowHeight }
+    #endif
 }
 
 private struct DefaultMinListHeaderHeightKey: EnvironmentKey {

@@ -155,10 +155,10 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
             let count = max(segments.count, 1)
             let frames = Self.segmentFrames(width: geometry.size.width, count: count)
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 8.91, style: .continuous)
+                RoundedRectangle(cornerRadius: _HeadlessLook.pick(8.91, glass: Self.height / 2), style: .continuous)
                     .fill(Color(platformSystemName: "tertiarySystemFill")!)
                 ForEach(1 ..< count, id: \.self) { index in
-                    if selected != index, selected != index - 1 {
+                    if !_HeadlessLook.isGlass, selected != index, selected != index - 1 {
                         Rectangle()
                             .fill(Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255, opacity: 0.3))
                             .frame(width: 1, height: Self.height - 16)
@@ -166,11 +166,11 @@ private struct SystemSegmentedControlStyle: SegmentedControlStyle {
                     }
                 }
                 if let selected, selected < count {
-                    RoundedRectangle(cornerRadius: 6.93, style: .continuous)
+                    RoundedRectangle(cornerRadius: _HeadlessLook.pick(6.93, glass: Self.height / 2 - Self.inset), style: .continuous)
                         .fill(Color(_light: .white, dark: Color(red: 229 / 255, green: 229 / 255, blue: 241 / 255, opacity: 0.31)))
                         .frame(width: frames[selected].width - 2 * Self.inset, height: Self.height - 2 * Self.inset)
-                        .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 3)
-                        .shadow(color: Color.black.opacity(0.04), radius: 0.5, x: 0, y: 0.5)
+                        .shadow(color: Color.black.opacity(_HeadlessLook.pick(0.12, glass: 0)), radius: 4, x: 0, y: 3)
+                        .shadow(color: Color.black.opacity(_HeadlessLook.pick(0.04, glass: 0)), radius: 0.5, x: 0, y: 0.5)
                         .offset(x: frames[selected].x + Self.inset, y: Self.inset)
                 }
                 ForEach(segments.indices, id: \.self) { index in

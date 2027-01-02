@@ -293,7 +293,7 @@ struct ToolbarMakeEntries: StatefulRule {
         self._behavior = OptionalAttribute()
         self._defaultVisibility = OptionalAttribute()
         self._isHidden = OptionalAttribute()
-        self._options = OptionalAttribute()
+        self._options = OptionalAttribute(inputs.base.toolbarCustomizationOptions)
         self._defaultItemKind = OptionalAttribute()
         self.subgraph = Subgraph.current!
         self.implicitID = inputs.implicitID

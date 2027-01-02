@@ -5,7 +5,7 @@
 //  Status: WIP. What a scroll view tells the bars over it, and the background they then draw.
 
 import Foundation
-package import OpenSwiftUICore
+@_spi(Headless) package import OpenSwiftUICore
 
 /// How a scroll view tells the navigation bar over it how far its content is scrolled from its top.
 final class BarScroll {
@@ -137,6 +137,8 @@ struct BarFill: View {
                 .accessibilityHidden(true)
         } else if let look {
             look
+        } else if _HeadlessLook.isGlass, asked?.backgroundVisibility.role != .visible {
+            if Self.isShown(asked, isCovered: isCovered) { GlassEdge(edge: edge == .top ? .bottom : .top) }
         } else if Self.isShown(asked, isCovered: isCovered) {
             BarBackground(edge: edge).environmentScheme(asked?.colorScheme)
         }

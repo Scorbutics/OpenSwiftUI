@@ -185,3 +185,31 @@ extension _GraphInputs {
         mapEnvironment(id: .toolbarCustomizationOptions, \.toolbarCustomizationOptions)
     }
 }
+
+// MARK: - SharedBackgroundModifier
+
+/// Adds to the options of the items whether they have no glass behind them (iOS 26's `sharedBackgroundVisibility(_:)`).
+struct SharedBackgroundModifier: PrimitiveToolbarContentModifier {
+    var isHidden: Bool
+
+    nonisolated static func _makeToolbar(
+        content: _GraphValue<Self>,
+        inputs: _ToolbarInputs,
+        body: @escaping (_Graph, _ToolbarInputs) -> _ToolbarOutputs
+    ) -> _ToolbarOutputs {
+        var inputs = inputs
+        inputs.base.environment = Attribute(ChildEnvironment(environment: inputs.base.environment, modifier: content.value))
+        return body(_Graph(), inputs)
+    }
+
+    private struct ChildEnvironment: Rule {
+        @Attribute var environment: EnvironmentValues
+        @Attribute var modifier: SharedBackgroundModifier
+
+        var value: EnvironmentValues {
+            var environment = environment
+            if modifier.isHidden { environment.toolbarCustomizationOptions.insert(.hasNoBackground) }
+            return environment
+        }
+    }
+}

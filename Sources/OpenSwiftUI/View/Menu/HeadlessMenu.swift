@@ -13,7 +13,7 @@
 import Foundation
 import OpenAttributeGraphShims
 @_spi(Private) @_spi(ForOpenSwiftUIOnly)
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 
 // MARK: - HeadlessMenu
 
@@ -57,9 +57,11 @@ private struct NavigationBarMenuButton: ViewModifier {
     }
 
     private struct BarStyle: ButtonStyle {
+        @Environment(\.glassBarLabel) private var glassBarLabel
+
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
-                .foregroundStyle(.tint)
+                .foregroundStyle(glassBarLabel.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))
                 .opacity(configuration.isPressed ? 0.2 : 1)
                 .modifier(NavigationBarButtonRoom(isIcon: true))
         }
@@ -109,11 +111,14 @@ private struct OpensMenu<Menu: View>: ViewModifier {
     @Environment(\.layoutDirection) private var direction
 
     func body(content: Content) -> some View {
-        let isInBar = if case .edge? = place { true } else { false }
+        let isInBar = switch place { case .edge?, .glass?: true; default: false }
         // What is behind a menu keeps its tint (motu's Rooms, run 52219247254).
-        content.presenting(.card, isPresented: $isPresented) { context in
+        // (In iOS 26 a menu's own label becomes the menu.)
+        content.opacity(_HeadlessLook.isGlass && isAroundLabel && isPresented ? 0 : 1).presenting(.card, isPresented: $isPresented) { context in
             var anchor = context.anchor
-            if isInBar, anchor.height < Self.barHeight {
+            if _HeadlessLook.isGlass {
+                // The menu is over the control, from its top, or its bottom in the window's lower half.
+            } else if isInBar, anchor.height < Self.barHeight {
                 // At a navigation bar's end it hangs from the bar's own button, as tall as the bar and 8 wider at each
                 // side than what it shows (Allium's and FileManager's 34-point symbols, motu's runs 52068125286 and
                 // 52137570800: a menu from 144 to 394 whose top is at 101, as under Harbour's button from 349.33 to 394).
@@ -125,7 +130,7 @@ private struct OpensMenu<Menu: View>: ViewModifier {
                 let (left, right) = direction == .leftToRight ? (outsets.leading, outsets.trailing) : (outsets.trailing, outsets.leading)
                 anchor = CGRect(x: anchor.minX - left, y: anchor.minY - outsets.top, width: anchor.width + left + right, height: anchor.height + outsets.top + outsets.bottom)
             }
-            return AnyView(MenuLayer(content: menu(), anchor: anchor, mayBeOver: isAroundLabel || (mayBeOver && !isInBar), mayTurn: isAroundLabel, around: around, dismiss: context.dismiss))
+            return AnyView(MenuLayer(content: menu(), anchor: anchor, mayBeOver: isAroundLabel && !(_HeadlessLook.isGlass && isInBar) || (mayBeOver && !isInBar), mayTurn: isAroundLabel, around: _HeadlessLook.pick(around, glass: 0), dismiss: context.dismiss))
         }
     }
 
@@ -162,9 +167,16 @@ extension EnvironmentValues {
 
 private enum MenuMetrics {
     static let width: CGFloat = 250
-    static let rowHeight: CGFloat = 43 + 2.0 / 3
-    static let cornerRadius: CGFloat = 13
+    /// (iOS 26, TwentySix, ios-apps-26 run 53256070733: rows of 42 with no line between them, 10 over and under them, an
+    /// icon 40 in and a title 64 in, a line 24 in, in the middle of 21, between two sections.)
+    static var rowHeight: CGFloat { _HeadlessLook.pick(43 + 2.0 / 3, glass: 42) }
+    static var cornerRadius: CGFloat { _HeadlessLook.pick(13, glass: 34) }
     static let margin: CGFloat = 16
+    static let glassIcon: CGFloat = 40
+    static let glassTitle: CGFloat = 64 + 1.0 / 3
+    static let glassPlainTitle: CGFloat = 28
+    static let glassGap: CGFloat = 21
+    static let glassEnds: CGFloat = 10
     static let gap: CGFloat = 8
     /// From the window's edges, and from the control.
     static let clearance: CGFloat = 8
@@ -188,9 +200,15 @@ private struct MenuCard: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius, style: .continuous)
+        if _HeadlessLook.isGlass {
+            content
+                .clipShape(shape)
+                .background { GlassPane(kind: .menu, shape: shape) }
+        } else {
         content
             .clipShape(shape)
             .background { shape.fill(scheme == .dark ? Color(red: 31 / 255, green: 33 / 255, blue: 35 / 255) : Color(white: 0.97)).shadow(color: .black.opacity(0.2), radius: 32) }
+        }
     }
 }
 
@@ -400,6 +418,7 @@ private struct MenuPlacement: Layout {
         let anchor = anchor.offsetBy(dx: bounds.minX - origin.x, dy: bounds.minY - origin.y)
         let width = min(MenuMetrics.width, bounds.width - 2 * clearance)
         let wanted = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        if _HeadlessLook.isGlass { return placeGlass(subviews[1], in: bounds, at: anchor, width: width, wanted: wanted) }
         let under = bounds.maxY - clearance - (anchor.maxY + MenuMetrics.controlGap)
         let over = anchor.minY - MenuMetrics.controlGap - (bounds.minY + clearance)
         // Where it fits neither under nor over, it is over the control too, as long as the window but for the control's
@@ -416,6 +435,23 @@ private struct MenuPlacement: Layout {
             at: CGPoint(
                 x: min(max(x, bounds.minX + clearance), max(bounds.maxX - clearance - width, bounds.minX + clearance)),
                 y: isUnder ? anchor.maxY + MenuMetrics.controlGap : !covers ? anchor.minY - MenuMetrics.controlGap - height : isOver ? bounds.minY : bounds.maxY - height
+            ),
+            proposal: ProposedViewSize(width: width, height: height)
+        )
+    }
+}
+
+extension MenuPlacement {
+    private func placeGlass(_ card: LayoutSubview, in bounds: CGRect, at anchor: CGRect, width: CGFloat, wanted: CGFloat) {
+        let clearance = MenuMetrics.clearance
+        let height = min(wanted, bounds.height - 2 * clearance)
+        let side = anchor.midX - bounds.midX
+        let x = abs(side) < 1 ? anchor.midX - width / 2 : side < 0 ? anchor.minX : anchor.maxX - width
+        let y = isOver ? anchor.maxY - height : anchor.minY
+        card.place(
+            at: CGPoint(
+                x: min(max(x, bounds.minX + clearance), max(bounds.maxX - clearance - width, bounds.minX + clearance)),
+                y: min(max(y, bounds.minY + clearance), max(bounds.maxY - clearance - height, bounds.minY + clearance))
             ),
             proposal: ProposedViewSize(width: width, height: height)
         )
@@ -461,6 +497,8 @@ private struct MenuRows<Content: View>: View {
 
     /// Whether there is a menu in it: its rows' titles leave its arrow room.
     @State private var hasArrow = false
+    /// Whether one of its rows has an icon or a mark, which iOS 26 has before the titles.
+    @State private var hasIcon = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -473,18 +511,18 @@ private struct MenuRows<Content: View>: View {
             ) { sections in
                 ForEach(Array(turned(sections).enumerated()), id: \.element.id) { index, section in
                     if index > 0 {
-                        MenuGapColor().frame(height: MenuMetrics.gap)
+                        if _HeadlessLook.isGlass { GlassMenuLine() } else { MenuGapColor().frame(height: MenuMetrics.gap) }
                     }
                     ForEach(section.header) { header in
                         header
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, MenuMetrics.margin)
+                            .padding(.horizontal, _HeadlessLook.pick(MenuMetrics.margin, glass: MenuMetrics.glassPlainTitle))
                             .padding(EdgeInsets(top: 10, leading: 0, bottom: 8, trailing: 0))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     ForEach(Array(turned(section.content).enumerated()), id: \.element.id) { pair in
-                        if pair.offset > 0 || !section.header.isEmpty {
+                        if !_HeadlessLook.isGlass, pair.offset > 0 || !section.header.isEmpty {
                             MenuHairline()
                         }
                         pair.element
@@ -494,7 +532,11 @@ private struct MenuRows<Content: View>: View {
             }
         }
         .font(.body)
+        .padding(.vertical, _HeadlessLook.pick(0, glass: MenuMetrics.glassEnds))
         .frame(maxWidth: .infinity)
+        .environment(\.menuHasIcon, hasIcon)
+        .onPreferenceChange(MenuIconKey.self) { hasIcon = $0 }
+        .transformPreference(MenuIconKey.self) { $0 = false }
         .environment(\.menuArrowRoom, hasArrow ? MenuMetrics.arrowRoom : 0)
         .onPreferenceChange(MenuArrowKey.self) { hasArrow = $0 }
         .transformPreference(MenuArrowKey.self) { $0 = false }
@@ -506,6 +548,31 @@ private struct MenuRows<Content: View>: View {
 private struct MenuArrowKey: PreferenceKey {
     static var defaultValue: Bool { false }
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+private struct MenuIconKey: PreferenceKey {
+    static var defaultValue: Bool { false }
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+private struct MenuHasIconKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+
+extension EnvironmentValues {
+    fileprivate var menuHasIcon: Bool {
+        get { self[MenuHasIconKey.self] }
+        set { self[MenuHasIconKey.self] = newValue }
+    }
+}
+
+private struct GlassMenuLine: View {
+    var body: some View {
+        MenuGapColor()
+            .frame(height: 1)
+            .padding(.horizontal, 24)
+            .frame(height: MenuMetrics.glassGap)
+    }
 }
 
 private struct MenuArrowRoomKey: EnvironmentKey {
@@ -529,7 +596,7 @@ private struct MenuDividerStyle: DividerStyle {
         private var pixelLength
 
         var body: some View {
-            MenuGapColor().frame(height: MenuMetrics.gap - 2 * pixelLength)
+            if _HeadlessLook.isGlass { GlassMenuLine() } else { MenuGapColor().frame(height: MenuMetrics.gap - 2 * pixelLength) }
         }
     }
 }
@@ -556,7 +623,34 @@ private struct MenuRow<Label: View, Mark: View>: View {
     @Environment(\.menuArrowRoom)
     private var arrowRoom
 
+    @Environment(\.menuHasIcon)
+    private var hasIcon
+
     var body: some View {
+        if _HeadlessLook.isGlass { glass } else { row }
+    }
+
+    /// Its icon or its mark is before the title; a menu's arrow is at the end.
+    private var glass: some View {
+        HStack(spacing: MenuMetrics.gap) {
+            label.frame(maxWidth: .infinity, alignment: .leading)
+            if let arrow { arrow.font(.system(size: 13, weight: .semibold)).accessibilityHidden(true) }
+        }
+        .padding(.leading, hasIcon ? MenuMetrics.glassTitle : MenuMetrics.glassPlainTitle)
+        .padding(.trailing, MenuMetrics.margin)
+        .overlay(alignment: .leading) {
+            if let mark {
+                mark.font(.system(size: 15, weight: .semibold)).frame(width: 2 * (MenuMetrics.glassIcon - 20)).offset(x: 20).accessibilityHidden(true)
+                    .preference(key: MenuIconKey.self, value: true)
+            }
+        }
+        .padding(.vertical, 10)
+        .frame(minHeight: MenuMetrics.rowHeight)
+        .opacity(isEnabled ? 1 : 0.3)
+        .contentShape(Rectangle())
+    }
+
+    private var row: some View {
         HStack(spacing: MenuMetrics.gap) {
             label
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -631,11 +725,24 @@ struct MenuToggleStyle: ToggleStyle {
 /// A label in a menu: its title, then its icon at the row's end.
 private struct MenuLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
+        if _HeadlessLook.isGlass {
+            configuration.title
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    configuration.icon
+                        .font(.system(size: 15))
+                        .imageScale(.large)
+                        .frame(width: 40)
+                        .offset(x: MenuMetrics.glassIcon - MenuMetrics.glassTitle - 20)
+                        .preference(key: MenuIconKey.self, value: true)
+                }
+        } else {
         HStack(spacing: MenuMetrics.gap) {
             configuration.title
                 .frame(maxWidth: .infinity, alignment: .leading)
             configuration.icon
                 .frame(width: MenuMetrics.iconWidth)
+        }
         }
     }
 }

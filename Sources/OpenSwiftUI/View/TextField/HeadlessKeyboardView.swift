@@ -10,7 +10,7 @@
 
 #if !canImport(Darwin)
 import OpenAttributeGraphShims
-import OpenSwiftUICore
+@_spi(Headless) import OpenSwiftUICore
 import OpenCoreGraphicsShims
 
 struct HeadlessKeyboardView: View {
@@ -48,8 +48,8 @@ struct HeadlessKeyboardView: View {
     @MainActor private static var hasNoSuggestions: Bool { passwords.count > 1 }
 
     private var keys: Color { scheme == .dark ? Color(white: 0.42) : .white }
-    private var others: Color { scheme == .dark ? Color(white: 0.27) : Color(red: 168 / 255, green: 173 / 255, blue: 186 / 255) }
-    private var ground: Color { scheme == .dark ? Color(white: 0.17) : Color(red: 207 / 255, green: 210 / 255, blue: 217 / 255) }
+    private var others: Color { scheme == .dark ? Color(white: 0.27) : _HeadlessLook.isGlass ? .white : Color(red: 168 / 255, green: 173 / 255, blue: 186 / 255) }
+    private var ground: Color { scheme == .dark ? Color(white: 0.17) : _HeadlessLook.isGlass ? Color(red: 225 / 255, green: 225 / 255, blue: 229 / 255) : Color(red: 207 / 255, green: 210 / 255, blue: 217 / 255) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -84,7 +84,7 @@ struct HeadlessKeyboardView: View {
         GeometryReader { proxy in
             let pitch = proxy.size.width / 10
             ZStack(alignment: .topLeading) {
-                ground
+                UnevenRoundedRectangle(topLeadingRadius: _HeadlessLook.pick(0, glass: 27), topTrailingRadius: _HeadlessLook.pick(0, glass: 27)).fill(ground)
                 // A touch between two keys reaches nothing under them.
                 Color.clear.contentShape(Rectangle()).onTapGesture {}
                 if traits.keyboardType.isPad {
@@ -198,7 +198,7 @@ struct HeadlessKeyboardView: View {
         HStack(spacing: 6) {
             if traits.keyboardType != .URL {
                 Key(color: keys, size: CGSize(width: width - CGFloat(marks.count) * (mark + 6), height: 42)) {
-                    Text(verbatim: "space").font(.system(size: 16))
+                    Text(verbatim: _HeadlessLook.pick("space", glass: "")).font(.system(size: 16))
                 } action: { type(" ") }
             }
             ForEach(marks, id: \.self) { m in

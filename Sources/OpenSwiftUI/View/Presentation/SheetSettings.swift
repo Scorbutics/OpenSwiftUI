@@ -49,10 +49,52 @@ extension PresentationDetent {
     func height(of full: CGFloat) -> CGFloat {
         switch storage {
         case .large: full
-        case .medium: (full * 0.56).rounded()
+        // (iOS 26, TwentySix, run 53256070733: from 414⅓ to 866 of 874, 8 from the window's other edges.)
+        case .medium: _HeadlessLook.pick((full * 0.56).rounded(), glass: full * 0.5472)
         case let .fraction(part): min(full * part, full)
         case let .height(height): min(height, full)
         }
+    }
+}
+
+/// A sheet of iOS 26 that is not full height: off the window's edges, its lower corners rounder (TwentySix, ios-apps-26 run
+/// 53256070733: 38.7 above, 55.7 under).
+struct GlassSheet: Equatable {
+    static let margin: CGFloat = 8
+    static let lowerRadius: CGFloat = 55.7
+
+    /// How far past the safe area it goes.
+    var below: CGFloat
+}
+
+/// A sheet's outline: of one that reaches the window's edge, its top corners; of one that does not, all four.
+struct SheetCorners: Shape {
+    var radius: CGFloat
+    var low: GlassSheet?
+
+    /// The same, for what goes on to the window's edge itself.
+    var within: SheetPane { SheetPane(radius: radius) }
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        guard let low else { return SheetTopCorners(radius: radius).path(in: rect) }
+        var tall = rect
+        tall.size.height += low.below
+        return UnevenRoundedRectangle(
+            topLeadingRadius: radius, bottomLeadingRadius: GlassSheet.lowerRadius, bottomTrailingRadius: GlassSheet.lowerRadius, topTrailingRadius: radius, style: .continuous
+        ).path(in: tall)
+    }
+}
+
+/// The outline of a low sheet's glass, which goes on under it to the window's edge: to 8 from there.
+struct SheetPane: Shape {
+    var radius: CGFloat
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        var short = rect
+        short.size.height -= GlassSheet.margin
+        return UnevenRoundedRectangle(
+            topLeadingRadius: radius, bottomLeadingRadius: GlassSheet.lowerRadius, bottomTrailingRadius: GlassSheet.lowerRadius, topTrailingRadius: radius, style: .continuous
+        ).path(in: short)
     }
 }
 
@@ -81,6 +123,8 @@ struct PageSheet<Content: View>: View {
             )
             let isUsable = isLow && isUsable(at: detent, full: full)
             let radius = settings?.cornerRadius ?? PresentedLayer.sheetCornerRadius
+            let isGlass = isLow && _HeadlessLook.isGlass
+            let outline = SheetCorners(radius: radius, low: isGlass && keyboard.height == 0 ? GlassSheet(below: max(0, window.safeAreaInsets.bottom - GlassSheet.margin)) : nil)
             ZStack(alignment: .bottom) {
                 if !isUsable {
                     // The whole window is the sheet's: a touch over the receded presenter reaches nothing, and one over
@@ -96,10 +140,11 @@ struct PageSheet<Content: View>: View {
                         .ignoresSafeArea()
                 }
                 ZStack(alignment: .top) {
-                    background(radius)
+                    background(radius, glass: isGlass ? outline : nil)
                         .ignoresSafeArea(edges: .bottom)
                     content
                         .presented(dismiss)
+                        .padding(.bottom, isGlass ? 6 : 0)
                         .environment(\.isInPageSheet, true)
                         .environment(\.sheetPull, SheetPull(isLarger: detents.last.map { $0 != detent } ?? false) {
                             moved(by: $0, from: detent, among: detents, full: full)
@@ -107,15 +152,16 @@ struct PageSheet<Content: View>: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if settings?.dragIndicator == .visible || (detents.count > 1 && settings?.dragIndicator != .hidden) {
                         Capsule()
-                            .fill(Color(_light: Color(red: 196.0 / 255, green: 196.0 / 255, blue: 198.0 / 255), dark: Color(red: 98.0 / 255, green: 98.0 / 255, blue: 103.0 / 255)))
+                            .fill(_HeadlessLook.isGlass ? Color(_light: Color(white: 0, opacity: 0.27), dark: Color(white: 1, opacity: 0.27)) : Color(_light: Color(red: 196.0 / 255, green: 196.0 / 255, blue: 198.0 / 255), dark: Color(red: 98.0 / 255, green: 98.0 / 255, blue: 103.0 / 255)))
                             .frame(width: 36, height: 5)
                             .padding(.top, 5)
                             .accessibilityLabel(Text(verbatim: "Sheet Grabber"))
                             .accessibilityAddTraits(.isButton)
                     }
                 }
-                .clipShape(SheetTopCorners(radius: radius))
+                .clipShape(outline)
                 .frame(height: height)
+                .padding(.horizontal, isGlass ? GlassSheet.margin : 0)
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(isUsable ? [] : .isModal)
                 .gesture(DragGesture().onEnded { drag in
@@ -151,8 +197,10 @@ struct PageSheet<Content: View>: View {
     }
 
     @ViewBuilder
-    private func background(_ radius: CGFloat) -> some View {
-        if let background = settings?.background {
+    private func background(_ radius: CGFloat, glass: SheetCorners?) -> some View {
+        if let glass, settings?.background == nil {
+            GlassPane(kind: .sheet, shape: glass.within)
+        } else if let background = settings?.background {
             background.clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius))
         } else {
             UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius).fill(.background)

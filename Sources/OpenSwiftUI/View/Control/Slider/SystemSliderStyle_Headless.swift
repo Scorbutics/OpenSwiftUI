@@ -43,11 +43,19 @@ private struct HeadlessSlider: View {
 
     @State private var isEditing = false
 
-    static let thumb: CGFloat = 28
+    /// (iOS 26, motu's TwentySix, ios-apps-26 run 53251533664: a capsule 37 by 24 on a track 6 tall.)
+    static var thumb: CGFloat { _HeadlessLook.pick(28, glass: 37) }
 
-    static let track: CGFloat = 4
+    static var disc: CGSize { _HeadlessLook.pick(CGSize(width: 27, height: 27), glass: CGSize(width: 37, height: 24)) }
+
+    static var track: CGFloat { _HeadlessLook.pick(4, glass: 6) }
 
     static let trackInset: CGFloat = 1
+
+    @ViewBuilder
+    private var thumb: some View {
+        if _HeadlessLook.isGlass { Capsule().fill(Color.white) } else { Circle().fill(Color.white) }
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -66,12 +74,12 @@ private struct HeadlessSlider: View {
                     .padding(.leading, Self.trackInset)
                 // A 27-point disc in the thumb's 28-point slot, a hairline shadow all round and a
                 // soft one below (as the oracle's thumb measures).
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: Self.thumb - 1, height: Self.thumb - 1)
+                thumb
+
+                    .frame(width: Self.disc.width, height: Self.disc.height)
                     .shadow(color: Color.black.opacity(0.08), radius: 1, x: 0, y: 0)
                     .shadow(color: Color.black.opacity(0.15), radius: 5, x: 0, y: 3)
-                    .frame(width: Self.thumb, height: Self.thumb)
+                    .frame(width: Self.thumb, height: 28)
                     .offset(x: center - Self.thumb / 2)
             }
             .frame(width: width, height: geometry.size.height)

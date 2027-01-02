@@ -59,6 +59,7 @@ private struct ListRowLabel: View {
                 .imageScale(.large)
                 .foregroundStyle(iconStyle)
                 .frame(width: Self.iconWidth)
+                .modifier(LowInRow(by: 4))
             configuration.title
                 .multilineTextAlignment(.leading)
                 // Disabled, only the icon is dimmed (XiaoWaiStudio's settings, run 51857508525).

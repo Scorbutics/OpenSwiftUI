@@ -359,38 +359,43 @@ enum ListMetrics {
     static let endGap: CGFloat = 20
     /// The same under another section's footer (the oracle: the footer's cell ends at 249, the card
     /// begins at 266.67).
-    static let gapUnderFooter: CGFloat = 17 + 2.0 / 3
+    static var gapUnderFooter: CGFloat { _HeadlessLook.pick(17 + 2.0 / 3, glass: 17 + 1.0 / 3) }
     /// Between a section that has no footer and the next one's header (motu's recordings of Weather, NYTimes,
     /// cronica and github-contributions, run 51463261083: a card ends at 323, the next header's cell begins at
     /// 340.67).
     static let gapUnderCard: CGFloat = 17 + 2.0 / 3
     /// Above a plain list's header (the oracle: its cell begins at 22).
     static let plainHeaderGap: CGFloat = 22
+    /// Above it, for the first: none on iOS 26 (motu's TwentySix, ios-apps-26 run 53251533664, which the iOS 26 figures below are
+    /// from too: the cell begins at the bar's end, the next ones 22 under the rows before).
+    static var firstPlainHeaderGap: CGFloat { _HeadlessLook.pick(plainHeaderGap, glass: 0) }
     /// A list with no rows.
     static var emptyHeight: CGFloat { 21 + 1.0 / 3 }
     /// A row's minimum height (the oracle: `defaultMinListRowHeight` is 44).
-    static let minRowHeight: CGFloat = 44
+    /// iOS 26's is 52 tall with a line of text in it.
+    static var minRowHeight: CGFloat { _HeadlessLook.pick(44, glass: 52) }
     /// What a row's content keeps above and below in a row of the minimum height, or else has it grow (the
     /// oracle, motu's RowHeightProbe, capture 51336562188: 34-point content in a 44-point row, 36.67-point
     /// content in one of 58.67; a text editor of one line, 36.33, in one of 44: motu's recording of StrikeOut,
     /// run 51936490132; a header's label has 4).
-    static let rowVerticalInset: CGFloat = 4
+    static var rowVerticalInset: CGFloat { _HeadlessLook.pick(4, glass: 15) }
     /// Above and below the content of a row that grows (the same capture: 60 in 82, 41.33 in 63.33).
-    static let tallRowVerticalInset: CGFloat = 11
-    static let cornerRadius: CGFloat = 10
+    /// iOS 26: 15, however tall (TwentySix, run 53256070733: 36.7 in 66.7, 30 in 60, 50 in 80).
+    static var tallRowVerticalInset: CGFloat { _HeadlessLook.pick(11, glass: 15) }
+    static var cornerRadius: CGFloat { _HeadlessLook.pick(10, glass: 26) }
     /// The margin of a list as wide as an iPhone's of 402.
-    static let wideMargin: CGFloat = 20
+    static var wideMargin: CGFloat { _HeadlessLook.pick(20, glass: 16) }
 
     /// The card's inset from the list's edges, by the list's width: 16 in one 300 wide, 20 from 322 (motu's Twelfths,
     /// ios-apps run 53094336233; where it changes between the two is the 320 both change at below).
     /// An iPhone narrower than 402 is documented with margins of 16, whatever is on it.
     static func margin(listWidth: CGFloat, window: CGFloat?) -> CGFloat {
-        listWidth <= 320 || (window ?? listWidth) < 400 ? 16 : 20
+        listWidth <= 320 || (window ?? listWidth) < 400 ? 16 : wideMargin
     }
 
     /// A row's content inset in a cell `width` wide: 16 in one of 320, 20 from 330 (the same run), and in a plain list's.
     static func margin(cellWidth width: CGFloat, hasCards: Bool, window: CGFloat?) -> CGFloat {
-        width <= 320 || (window ?? (hasCards ? width + 40 : width)) < 400 ? 16 : 20
+        width <= 320 || (window ?? (hasCards ? width + 40 : width)) < 400 ? 16 : wideMargin
     }
 
     /// The oracle's grouped background: 242, 242, 247.
@@ -398,6 +403,10 @@ enum ListMetrics {
     /// The oracle's separator: 198, 198, 200 over white.
     static let selectedBackground = Color(_headlessSystem: "systemGray4")!
     static let separator = Color(_headlessSystem: "separator")!
+    /// iOS 26's is a whole point high.
+    /// Nor does it reach the row's end.
+    static var separatorEnd: CGFloat { _HeadlessLook.pick(0, glass: wideMargin) }
+    static func separatorHeight(_ pixelLength: CGFloat) -> CGFloat { _HeadlessLook.pick(pixelLength, glass: 1) }
     /// A row's in a card, and a plain list's: the system's, for the colour scheme and a sheet.
     static let rowBackground = Color(_headlessSystem: "secondarySystemGroupedBackground")!
     static let plainBackground = Color(_headlessSystem: "systemBackground")!
@@ -537,6 +546,8 @@ private struct ListRowLines: Layout {
         var edge: VerticalEdge
         /// Whether it begins at the cell's own edge.
         var isWhole: Bool
+        /// How far from the row's end it ends, where the row sets no guide of its own.
+        var end: CGFloat = 0
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -552,7 +563,7 @@ private struct ListRowLines: Layout {
         for subview in subviews.dropFirst() {
             guard let line = subview[Line.self] else { continue }
             let leading = line.isWhole ? 0 : guides[.listRowSeparatorLeading]
-            let trailing = line.isWhole ? bounds.width : guides[.listRowSeparatorTrailing]
+            let trailing = line.isWhole ? bounds.width : guides[explicit: .listRowSeparatorTrailing] ?? guides[.listRowSeparatorTrailing] - line.end
             subview.place(
                 at: CGPoint(x: bounds.minX + leading, y: line.edge == .top ? bounds.minY : bounds.maxY),
                 anchor: line.edge == .top ? .topLeading : .bottomLeading,
@@ -583,7 +594,7 @@ struct ListSectionView: View {
         let footerIsRow = style == .plain
         VStack(alignment: .leading, spacing: 0) {
             if !section.header.isEmpty {
-                ListSectionHeader(header: section.header, style: style, isProminent: (section.header.first?[ListHeaderProminenceTraitKey.self] ?? section.content.first?[ListHeaderProminenceTraitKey.self] ?? prominence) == .increased)
+                ListSectionHeader(header: section.header, style: style, isProminent: (section.header.first?[ListHeaderProminenceTraitKey.self] ?? section.content.first?[ListHeaderProminenceTraitKey.self] ?? prominence) == .increased, isFirst: isFirst)
                     // The section before keeps a footer's room, though it has none.
                     .padding(.top, isFirst || followsFooter || style.isPlain ? 0 : max(0, ListMetrics.gapUnderCard + addedSpacing))
                     .zIndex(1)
@@ -623,7 +634,7 @@ struct ListSectionView: View {
     /// at the list's top (the oracle: none above a section that has no header, after another's footer).
     private var topSeparator: ListRow.Separator {
         if style == .grouped { return .cell }
-        return style.isPlain && (isFirst || !section.header.isEmpty) ? .content : .none
+        return style.isPlain && (isFirst || !section.header.isEmpty) && !_HeadlessLook.isGlass ? .content : .none
     }
 
     private var lastSeparator: ListRow.Separator {
@@ -641,8 +652,8 @@ struct ListSectionFooter: View {
     let footer: SubviewsCollection
     let style: _ListStyleKind
 
-    static let top: CGFloat = 6
-    static let bottom: CGFloat = 12
+    static var top: CGFloat { _HeadlessLook.pick(6, glass: 6) }
+    static var bottom: CGFloat { _HeadlessLook.pick(12, glass: 7 + 2.0 / 3) }
 
     var body: some View {
         ListCardLayout(hasCards: style.hasCards, window: window?.size.width) {
@@ -675,12 +686,16 @@ struct ListSectionHeader: View {
     let header: SubviewsCollection
     let style: _ListStyleKind
     var isProminent = false
+    /// Whether it is the list's first.
+    var isFirst = false
 
     /// The label's top in the cell, and the cell's height below it (the oracle: 17, and 39 in all).
-    static let top: CGFloat = 17
-    static let bottom: CGFloat = 6
-    static let plainInset: CGFloat = 4
-    static var plainFont: Font { .subheadline.weight(.semibold).inLabel }
+    /// iOS 26's is 40⅓ tall, in a card's list and in a plain one: as written, in semibold body type.
+    static var top: CGFloat { _HeadlessLook.pick(17, glass: 10) }
+    static var bottom: CGFloat { _HeadlessLook.pick(6, glass: 10) }
+    static var plainInset: CGFloat { _HeadlessLook.pick(4, glass: 10) }
+    static var plainFont: Font { _HeadlessLook.pick(.subheadline.weight(.semibold).inLabel, glass: glassFont) }
+    static var glassFont: Font { .system(.body, weight: .semibold) }
 
     /// Whether something in it is pressed: then each of its views is read, not the header as one (ProFlix's, run
     /// 51857508525).
@@ -704,8 +719,8 @@ struct ListSectionHeader: View {
                     ForEach(header) { $0 }
                 }
             }
-            .font(isProminent ? Self.prominentFont : style.isPlain ? Self.plainFont : .footnote.inLabel)
-            .textCase(style.isPlain || isProminent ? nil : .uppercase)
+            .font(isProminent ? Self.prominentFont : style.isPlain ? Self.plainFont : _HeadlessLook.pick(.footnote.inLabel, glass: Self.glassFont))
+            .textCase(style.isPlain || isProminent || _HeadlessLook.isGlass ? nil : .uppercase)
             // A label in it is as anywhere, not as in a row.
             .environment(\.isInListRow, false)
             .environment(\.isInListHeader, true)
@@ -723,7 +738,7 @@ struct ListSectionHeader: View {
             // header (the oracle: Section(header:) in a List reads its row, then its header).
             .accessibilitySortPriority(-1)
         }
-        .padding(.top, style.isPlain ? ListMetrics.plainHeaderGap : 0)
+        .padding(.top, style.isPlain ? isFirst ? ListMetrics.firstPlainHeaderGap : ListMetrics.plainHeaderGap : 0)
     }
 }
 
@@ -935,8 +950,8 @@ struct ListRow: View {
     }
 
     private func line(_ edge: VerticalEdge, _ separator: Separator, _ tint: Color) -> some View {
-        Rectangle().fill(tint).frame(height: pixelLength)
-            .layoutValue(key: ListRowLines.Line.self, value: ListRowLines.Line(edge: edge, isWhole: separator == .cell))
+        Rectangle().fill(tint).frame(height: ListMetrics.separatorHeight(pixelLength))
+            .layoutValue(key: ListRowLines.Line.self, value: ListRowLines.Line(edge: edge, isWhole: separator == .cell, end: ListMetrics.separatorEnd))
     }
 }
 
@@ -986,6 +1001,16 @@ struct ListRowLinkKey: PreferenceKey {
 
 private struct IsInListRowKey: EnvironmentKey {
     static var defaultValue: Bool { false }
+}
+
+/// What is in a list's row asks for no more height than a text there (TwentySix, ios-apps-26 run 53256070733: a switch of 28,
+/// a stepper of 32 and a label's symbol, each in a row of 52, its room above and below 15).
+struct LowInRow: ViewModifier {
+    var by: CGFloat
+
+    func body(content: Content) -> some View {
+        if _HeadlessLook.isGlass { content.padding(.vertical, -by) } else { content }
+    }
 }
 
 extension EnvironmentValues {

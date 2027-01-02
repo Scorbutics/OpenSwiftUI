@@ -79,8 +79,9 @@ package struct PresentedLayer: Identifiable, Equatable {
     /// response 2π/√522.35 = 0.275 s, in and out alike (SheetMotionProbe, capture 50736231446).
     /// How far under the window's top safe area a page sheet's top rests (SheetMotionProbe, capture
     /// 50736231446: at 72 under a 62-point safe area).
-    package static let sheetTopGap: CGFloat = 10
-    package static let sheetCornerRadius: CGFloat = 10
+    /// (iOS 26, motu's TwentySix, ios-apps-26 run 53256070733: at 62, its corners 38.5, what is behind it where it was.)
+    package static var sheetTopGap: CGFloat { _HeadlessLook.pick(10, glass: 0) }
+    package static var sheetCornerRadius: CGFloat { _HeadlessLook.pick(10, glass: 38.5) }
 
     package static let alertAnimation = Animation.spring(response: 2 * .pi / (522.35).squareRoot(), dampingFraction: 1)
 
@@ -99,7 +100,7 @@ package struct PresentedLayer: Identifiable, Equatable {
     /// What an alert and an action sheet dim the window with: darker in the dark, as a sheet does (motu's Night, run
     /// 52224904988: 28 to 15 under an alert, to 20 under a sheet).
     package static var dimming: Color { Color(_light: .black.opacity(actionSheetDimming), dark: .black.opacity(0.48)) }
-    static var sheetDimming: Color { Color(_light: .black.opacity(0.12), dark: .black.opacity(0.29)) }
+    static var sheetDimming: Color { Color(_light: .black.opacity(_HeadlessLook.pick(0.12, glass: 0.2)), dark: .black.opacity(_HeadlessLook.pick(0.29, glass: 0.48))) }
 
     /// How a popover comes and goes: its layers grow from scale 0.01 at its arrow's tip, and fade in,
     /// on a spring of stiffness 331.90, damping 29.15 and mass 1 (a response of 2π/√331.90 = 0.345 s,
@@ -232,9 +233,10 @@ package struct HeadlessPresentationRoot: View {
     }
 
     package var body: some View {
-        let isReceded = layers.contains { $0.kind == .sheet && lowSheets[$0.id] == nil }
-        let isDimmed = isReceded || layers.contains { $0.kind == .sheet && lowSheets[$0.id]?.isDimming == true }
-        let isTintDimmed = isDimmed || layers.contains { [.alert, .actionSheet, .formSheet, .popover].contains($0.kind) }
+        let isCovered = layers.contains { $0.kind == .sheet && lowSheets[$0.id] == nil }
+        let isReceded = isCovered && !_HeadlessLook.isGlass
+        let isDimmed = isCovered || layers.contains { $0.kind == .sheet && lowSheets[$0.id]?.isDimming == true }
+        let isTintDimmed = isDimmed || layers.contains { [.alert, .actionSheet, .formSheet, .popover].contains($0.kind) && !(_HeadlessLook.isGlass && $0.kind == .popover) }
         let keyboard = layers.last { $0.kind == .keyboard }
         // What is over the app, where the field is: only that moves for the keyboard (the oracle, motu's
         // recording of github-contributions, run 51463261083: an alert's field; the page under it stays).

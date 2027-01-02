@@ -110,6 +110,7 @@ private struct BorderlessButtonStyleBase: ButtonStyle {
     #if !canImport(Darwin)
     @Environment(\.barItemPlace) private var barItemPlace
     @Environment(\.tint) private var tint
+    @Environment(\.glassBarLabel) private var glassBarLabel
     @Environment(\.isRowsOwnButton) private var isRowsOwn
     #endif
 
@@ -125,6 +126,13 @@ private struct BorderlessButtonStyleBase: ButtonStyle {
         #else
         barItemPlace != nil && tint != nil ? nil : role
         #endif
+    }
+
+    private var barStyle: AnyShapeStyle {
+        #if !canImport(Darwin)
+        if let glassBarLabel { return AnyShapeStyle(glassBarLabel) }
+        #endif
+        return AnyShapeStyle(TintShapeStyle())
     }
 
     /// A row's own button has its lines at its leading edge (motu's Twenty, ios-apps run 52254263390).
@@ -162,7 +170,7 @@ private struct BorderlessButtonStyleBase: ButtonStyle {
         .defaultForegroundStyle(BorderlessButtonLabelShapeStyle(
             role: colouring(configuration.role),
             isEnabled: isEnabled,
-            defaultForegroundStyle: TintShapeStyle()
+            defaultForegroundStyle: barStyle
         ))
         return StaticIf(IsConditionallyBorderedPredicate.self) {
             ConditionallyBorderedButton(

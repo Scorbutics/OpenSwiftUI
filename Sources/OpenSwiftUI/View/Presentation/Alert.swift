@@ -11,7 +11,7 @@
 //
 
 public import Foundation
-public import OpenSwiftUICore
+@_spi(Headless) public import OpenSwiftUICore
 
 // MARK: - alert
 
@@ -429,8 +429,13 @@ extension View {
         message: AnyView?
     ) -> some View {
         let title = titleVisibility == .visible ? title : nil
-        return presenting(.actionSheet, regularKind: .popover, isPresented: isPresented) { context in
+        // iOS 26 has it in a popover at its view, over it where there is room, on an iPhone too, nothing dimmed (TwentySix,
+        // ios-apps-26 run 53256070733).
+        return presenting(_HeadlessLook.pick(.actionSheet, glass: .popover), regularKind: .popover, isPresented: isPresented, place: PopoverPlace(edge: _HeadlessLook.pick(nil, glass: .bottom))) { context in
             guard let actions else { return nil }
+            if _HeadlessLook.isGlass {
+                return AnyView(GlassDialog(title: title, message: message, actions: actions, anchor: context.anchor, dismiss: context.dismiss))
+            }
             guard context.isRegular else {
                 return AnyView(ActionSheetLayer(title: title, message: message, actions: actions, dismiss: context.dismiss))
             }

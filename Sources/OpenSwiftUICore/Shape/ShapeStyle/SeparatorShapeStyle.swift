@@ -36,6 +36,12 @@ extension SeparatorShapeStyle {
     static func color(in environment: EnvironmentValues) -> Color {
         let colorScheme = environment.colorScheme
         let colorSchemeContrast = environment.colorSchemeContrast
+        #if !canImport(Darwin)
+        // iOS 26's (motu's TwentySix, run 53256070733: 232 over white, 220 over 242; 42 over black, 56 over 28).
+        if _HeadlessLook.isGlass, colorSchemeContrast == .standard {
+            return colorScheme == .light ? Color(white: 0, opacity: 0.09) : Color(.sRGB, red: 84 / 255, green: 84 / 255, blue: 88 / 255, opacity: 0.5)
+        }
+        #endif
         return Color(
             .sRGB,
             red: colorScheme != .light ? 84 / 255 : 60 / 255,

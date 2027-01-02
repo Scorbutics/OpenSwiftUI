@@ -7,7 +7,7 @@
 //  ID: 7F5E2B4AB82752C449656AF5FDACFF02 (SwiftUI)
 
 public import Foundation
-public import OpenSwiftUICore
+@_spi(Headless) public import OpenSwiftUICore
 
 // MARK: - View + ButtonBorderShape
 
@@ -256,6 +256,10 @@ struct ResolvedBorderShape: Shape {
 
     nonisolated func path(in rect: CGRect) -> Path {
         let rect = rect.inset(by: padding)
+        #if !canImport(Darwin)
+        // iOS 26's are capsules at every size (motu's TwentySix).
+        if case .automatic = base.guts, _HeadlessLook.isGlass { return Capsule(style: .continuous).path(in: rect) }
+        #endif
         switch base.guts {
         case .automatic:
             if controlSize == .regular || controlSize == .large {

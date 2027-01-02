@@ -354,6 +354,25 @@ extension TextField {
     }
 }
 
+// MARK: - Selection
+
+@available(OpenSwiftUI_v6_0, *)
+extension TextField {
+    /// Creates a text field whose selection is bound.
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil) where Label == Text {
+        self.init(titleKey, text: text, prompt: prompt, axis: axis ?? .horizontal)
+    }
+
+    @_disfavoredOverload
+    nonisolated public init<S>(_ title: S, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil) where Label == Text, S: StringProtocol {
+        self.init(title, text: text, prompt: prompt, axis: axis ?? .horizontal)
+    }
+
+    nonisolated public init(text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil, @ViewBuilder label: () -> Label) {
+        self.init(text: text, prompt: prompt, axis: axis ?? .horizontal, label: label)
+    }
+}
+
 // MARK: - Formatted values
 
 @available(OpenSwiftUI_v3_0, *)

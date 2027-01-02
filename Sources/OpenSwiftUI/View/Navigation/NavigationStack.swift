@@ -650,12 +650,18 @@ private struct NavigationLevel<Content: View>: View {
         level.modifier(EditModeScopeModifier(isActive: true))
     }
 
+    /// The line under the title (`navigationSubtitle(_:)`).
+    @State
+    private var subtitle: Text?
+
     private var level: some View {
         GeometryReader { given in level(over: given.safeAreaInsets.bottom).ignoresSafeArea() }
         .onPreferenceChange(NavigationTitleKey.self) { title = $0 }
         .onPreferenceChange(ToolbarKey.self) { toolbar = $0 }
         .onPreferenceChange(NavigationBarAppearanceKey.self) { barAppearance = $0 }
         .onPreferenceChange(NavigationSearchKey.self) { search = $0 }
+        .onPreferenceChange(NavigationSubtitleKey.self) { subtitle = $0 }
+        .transformPreference(NavigationSubtitleKey.self) { $0 = nil }
         .onPreferenceChange(NavigationBackButtonHiddenKey.self) { isBackHidden = $0 }
         .onPreferenceChange(NavigationBarTakenKey.self) { isBarTaken = $0 }
         .transformPreference(NavigationBarTakenKey.self) { $0 = false }
@@ -708,6 +714,7 @@ private struct NavigationLevel<Content: View>: View {
                     appearance: barAppearance[.navigationBar],
                     isBarHidden: isBarTaken || barAppearance[.navigationBar]?.visibility == .hidden,
                     search: (search ?? (back == nil && !isInAnotherLevel ? searchAround : nil)).flatMap { $0.isInDrawer ? $0 : nil },
+                    subtitle: subtitle,
                     isPushed: back != nil || (isInAnotherLevel && backAround != nil),
                     isFollowed: isFollowed,
                     isBarLeaving: isBarLeaving,
@@ -811,6 +818,8 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
     var isBarHidden: Bool
     /// The search field in the bar's drawer.
     var search: NavigationSearchField?
+    /// The line under the title.
+    var subtitle: Text?
     /// Whether the level was pushed, itself or the page its stack is in; whether a scroll view moves its bar.
     var isPushed = false
     var isFollowed = false
@@ -888,8 +897,10 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         let isSearchAway = isPushed && isFollowed && !isSearching && !isSearchPulledOut && search?.isPulledOut == true
         // It goes with the first of what is scrolled, before a large title does (flight-log's second screen, the same run),
         // unless it is always shown.
-        let drawerAway = isSearchAway || isSearching || !isFollowed || search?.isPulledOut != true ? 0 : min(max(scrolled, 0), NavigationBar.drawerHeight)
-        let field = isSearchAway || drawerAway >= NavigationBar.drawerHeight ? nil : search
+        let drawerAway = _HeadlessLook.isGlass && search?.isBelow == true && tabBarTop == nil || isSearchAway || isSearching || !isFollowed || search?.isPulledOut != true ? 0 : min(max(scrolled, 0), NavigationBar.drawerHeight)
+        // iOS 26's is at the page's end, but for one asked for in the bar's drawer, and one in a tab.
+        let isSearchBelow = _HeadlessLook.isGlass && search?.isBelow == true && tabBarTop == nil
+        let field = isSearchBelow || isSearchAway || drawerAway >= NavigationBar.drawerHeight ? nil : search
         let window = window ?? _HeadlessWindow(
             size: CGSize(width: frame.maxX, height: frame.maxY + safeArea.bottom),
             safeArea: EdgeInsets(top: frame.minY + safeArea.top, leading: 0, bottom: safeArea.bottom, trailing: 0),
@@ -905,8 +916,8 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
             && mode != .inline && !isSearching
         // The bar begins where the status bar ends (the oracle: at 56.33 in the window, whether the
         // stack fills the screen or begins lower on it), or at the stack's top below it.
-        let barTop = max(0, window.statusBarHeight - frame.minY)
-        let hasBar = !isBarHidden && (titleText != nil || !items.isEmpty || (!isSearchAway && search != nil) || back != nil)
+        let barTop = max(0, _HeadlessLook.pick(window.statusBarHeight, glass: window.safeArea.top) - frame.minY)
+        let hasBar = !isBarHidden && (titleText != nil || !items.isEmpty || (!isSearchAway && !isSearchBelow && search != nil) || back != nil)
         let largeHeight = !isLarge ? 0 : mode == .inlineLarge ? NavigationBar.inlineLargeHeight : NavigationBar.largeTitleHeight
         let itemsHeight = isInPageSheet ? NavigationBar.sheetBarHeight : NavigationBar.barHeight
         let isRowsTitleIn = isLarge && title?.isFromRows == true && !isRowsTitleOut
@@ -915,7 +926,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         let collapse = hasBar && isRowsTitleIn ? largeHeight : taken
         let barHeight = (isSearching ? 0 : itemsHeight) + largeHeight - collapse
             + (field != nil ? NavigationBar.drawerHeight - drawerAway : 0)
-        let hasBottomBar = !items.bottom.isEmpty
+        let hasBottomBar = !items.bottom.isEmpty || isSearchBelow
         // Without a bar of its own, a stack in another's page keeps clear of that one's (Geocache-ios-project's "Sign Up",
         // motu's ios-apps run 52938910073: its middle 18⅔ lower than between the window's safe areas).
         let top = hasBar ? barTop + barHeight : max(0, window.safeArea.top - frame.minY, (spanAround?.lowerBound ?? 0) - frame.minY)
@@ -924,13 +935,13 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
         // (A stack larger than the tabs it is in reaches past their bar: Sismanoglou.)
         let givenBottom = keyboard.height > 0 ? keyboard.containerBottom
             : givenBottom > 0 ? max(givenBottom, tabBarTop.map { frame.maxY - $0 } ?? 0) : givenBottom
-        let bottom = max(safeBottom, givenBottom) + (hasBottomBar ? BottomBar.height : 0)
+        let bottom = max(safeBottom, givenBottom) + (hasBottomBar ? _HeadlessLook.pick(BottomBar.height, glass: GlassBar.bottomRoom) : 0)
         let _: Void = barScroll.titleHeight = hasBar && !isRowsTitleIn ? largeHeight : 0
         NavigationRootLayout(page: pageRoot) { root.modifier(IsInNoStack()) }
             .environment(\.navigationPageRoot, pageRoot)
             .environment(\.navigationBarScroll, hasBar ? barScroll : nil)
             .environment(\.navigationBarCollapse, taken + drawerAway)
-            .environment(\.isUnderLargeTitle, hasBar && (isLarge || isSearching))
+            .environment(\.isUnderLargeTitle, hasBar && (isLarge || isSearching && !isSearchBelow))
             .environment(\.isInNavigationPage, true)
             .environment(\.navigationSpan, frame.minY + top ... max(frame.minY + top, frame.maxY - bottom))
             .environment(\.isSearching, isSearching)
@@ -961,7 +972,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                         let arrival = NavigationBarTransit.arrival(shift: shift, width: frame.width, leaving: isBarLeaving)
                         let isAtEdge = scrolled <= (isRowsTitleIn ? 0 : largeHeight) + drawerAway
                         BarFill(asked: appearance, isCovered: !isAtEdge, look: _HeadlessNavigationBar.look(isAtEdge).background, edge: .bottom)
-                            .frame(height: barTop + barHeight)
+                            .frame(height: barTop + barHeight + _HeadlessLook.pick(0, glass: 12))
                             .opacity(arrival)
                             .modifier(NavigationLevelTranslation(dx: -shift))
                         NavigationBar(
@@ -971,7 +982,7 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                                 get: { isEditingSearch },
                                 set: { if $0 { search(true) } else { isEditingSearch = false } }
                             ), cancel: { search(false) }),
-                            barHeight: isSearching ? 0 : itemsHeight, titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width, collapse: collapse, drawerAway: drawerAway
+                            barHeight: isSearching ? 0 : itemsHeight, titleAway: shift > 0 ? 1 - arrival : 0, width: frame.width, subtitle: subtitle, collapse: collapse, drawerAway: drawerAway
                         )
                         // However wide its items are, the bar is its stack's width, and does not widen the page.
                         .frame(width: frame.width)
@@ -981,7 +992,18 @@ private struct NavigationStackLayout<Root: View>: View, Animatable {
                         .accessibilityElement(children: .contain)
                         .modifier(NavigationLevelTranslation(dx: -shift))
                     }
-                    if hasBottomBar {
+                    if hasBottomBar, _HeadlessLook.isGlass {
+                        let end = max(safeBottom, givenBottom)
+                        GlassBottomBar(items: items.bottom, search: isSearchBelow ? search : nil, searching: !isSearchBelow ? nil : NavigationSearching(isOn: isSearching, isEditing: Binding(
+                            get: { isEditingSearch },
+                            set: { if $0 { search(true) } else { isEditingSearch = false } }
+                        ), cancel: { search(false) }))
+                        // 12 over the keyboard.
+                        .padding(.bottom, keyboard.height > 0 ? keyboard.height - (window.size.height - frame.maxY) + 12 : max(0, end - GlassBar.bottomOverlap))
+                        .background(alignment: .bottom) { GlassEdge(edge: .bottom).frame(height: end + GlassBar.bottomRoom + 16) }
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .accessibilityElement(children: .contain)
+                    } else if hasBottomBar {
                         BottomBar(items: items.bottom, areApart: !items.isBottomGrouped)
                             .padding(.bottom, max(safeBottom, givenBottom))
                             .frame(maxHeight: .infinity, alignment: .bottom)
@@ -1142,6 +1164,8 @@ struct NavigationBar: View {
     /// (NavigationBarTransit); the bar's width.
     var titleAway: CGFloat = 0
     var width: CGFloat = 0
+    /// The line under the title.
+    var subtitle: Text?
     /// How much of the large title's height the scrolled content has taken: all of it, the title is inline.
     var collapse: CGFloat = 0
     /// How much of the search field's band is scrolled away.
@@ -1157,10 +1181,11 @@ struct NavigationBar: View {
     /// 51474481705, whose leading item is as wide as the screen).
     private var isTitleCrowdedOut: Bool { width > 0 && itemsWidth >= width - 2 * Self.margin }
 
-    static let barHeight: CGFloat = 44
+    /// iOS 26's is 54, its glass in the first 44 (motu's TwentySix).
+    static var barHeight: CGFloat { _HeadlessLook.pick(44, glass: 54) }
     /// The same in a page sheet (motu's recordings of Weather and github-contributions, run 51463261083: a bar
     /// at 72, 56 tall, its items and inline title in its middle; 108 with a large title).
-    static let sheetBarHeight: CGFloat = 56
+    static var sheetBarHeight: CGFloat { _HeadlessLook.pick(56, glass: 70) }
     /// What an inline large title adds to the bar's height, and where it is in the bar
     /// (github-contributions: a bar at 56.33, 62 tall, the title's label at 70).
     static let inlineLargeHeight: CGFloat = 18
@@ -1170,7 +1195,7 @@ struct NavigationBar: View {
     static let drawerHeight: CGFloat = 52
     static let largeTitleHeight: CGFloat = 52
     /// The large title's top in its 52 points (the oracle: its label at 3).
-    static let largeTitleTop: CGFloat = 3
+    static var largeTitleTop: CGFloat { _HeadlessLook.pick(3, glass: 3 + 2.0 / 3) }
     /// How far the bar's items are from its edges.
     static let margin: CGFloat = 16
 
@@ -1193,6 +1218,9 @@ struct NavigationBar: View {
                     largeTitle(title)
                         .padding(.top, barHeight + Self.largeTitleTop)
                 }
+            } else if _HeadlessLook.isGlass {
+                // With the items, in the middle of what they leave.
+                EmptyView()
             } else if let title, items.principal.isEmpty, items.titleMenu == nil, !isTitleCrowdedOut {
                 (_HeadlessNavigationBar.look(false).titleColor.map { title.foregroundColor($0) } ?? title)
                     .font(_HeadlessNavigationBar.look(false).titleFont ?? .headline)
@@ -1209,13 +1237,16 @@ struct NavigationBar: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: barHeight)
             }
-            if !items.principal.isEmpty {
+            if _HeadlessLook.isGlass {
+                glassRow(largeHeight: largeHeight)
+            }
+            if !items.principal.isEmpty, !_HeadlessLook.isGlass {
                 row(items.principal, at: nil)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { principalWidth = $0 }
                     .frame(maxWidth: .infinity)
                     .frame(height: barHeight)
             }
-            if !items.leading.isEmpty || !items.trailing.isEmpty || back != nil {
+            if !_HeadlessLook.isGlass, !items.leading.isEmpty || !items.trailing.isEmpty || back != nil {
                 HStack(spacing: 0) {
                     if let back {
                         NavigationBackRoom(margin: Self.margin, taken: items.leading.isEmpty ? 0 : itemsWidth) {
@@ -1253,6 +1284,35 @@ struct NavigationBar: View {
         // from the right is at the left (motu's recording of Portefeuille, run 53080463807, on an English phone). Under no
         // sheet they are the page's (the oracle's right-to-left ToolbarItemPlacement cases).
         .environment(\.layoutDirection, isInPageSheet ? .leftToRight : layoutDirection)
+    }
+
+    /// iOS 26's: the items on their glass, and the title between them.
+    private func glassRow(largeHeight: CGFloat) -> some View {
+        GlassBarLayout {
+            HStack(spacing: GlassBar.spacing) {
+                if let back { GlassBackButton(back: back) }
+                if !items.leading.isEmpty { GlassBarItems(items: items.leading) }
+            }
+            ZStack {
+                if !items.principal.isEmpty {
+                    row(items.principal, at: nil)
+                } else if let title, largeHeight == 0 {
+                    VStack(spacing: 0) {
+                        (_HeadlessNavigationBar.look(false).titleColor.map { title.foregroundColor($0) } ?? title)
+                            .font(_HeadlessNavigationBar.look(false).titleFont ?? (subtitle == nil ? .headline : .subheadline.weight(.semibold)))
+                            .lineLimit(1)
+                            .accessibilityAddTraits(.isHeader)
+                        if let subtitle { subtitle.font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                    .overlay { items.titleMenu?.view.environment(\.titleOfMenu, title) }
+                    .modifier(NavigationInlineTitleArrival(away: titleAway, barWidth: width))
+                }
+            }
+            ZStack { if !items.trailing.isEmpty { GlassBarItems(items: items.trailing) } }
+        }
+        // A sheet's has more room over it.
+        .padding(.top, max(0, barHeight - Self.barHeight))
+        .frame(height: max(0, barHeight), alignment: .top)
     }
 
     private func largeTitle(_ title: Text) -> some View {
@@ -1306,6 +1366,8 @@ enum BarItemPlace: Equatable {
     /// at the large scale, but not a bordered button's (motu's recording of KeyboardActions, ios-apps run 53223790130: two
     /// chevrons 40 wide, from 16 and from 56, and a bordered cross 41⅔ wide).
     case keyboard
+    /// An item on iOS 26's glass, alone on it or with others, in the navigation bar or the bottom toolbar.
+    case glass(isAlone: Bool, isBottom: Bool)
 }
 
 /// The room a bar's button has around its label (motu's recording of its app Bars, run 51826904194), whatever makes
@@ -1335,18 +1397,35 @@ struct NavigationBarButtonRoom: ViewModifier {
             .transformEnvironment(\.imageScale) { if place == .keyboard { $0 = .large } }
             .padding(.leading, room(isIcon, at: .leading))
             .padding(.trailing, room(isIcon, at: .trailing))
-            .padding(.vertical, place == nil || isIcon ? 0 : Self.height)
-            .frame(height: place != nil && isIcon ? NavigationBar.barHeight : nil)
+            .padding(.vertical, place == nil || isIcon || glassHeight != nil ? 0 : Self.height)
+            .frame(height: glassHeight ?? (place != nil && isIcon ? NavigationBar.barHeight : nil))
+            .modifier(GlassItemWidth(least: glassHeight))
             .contentShape(Rectangle())
+    }
+
+    /// An item's height on glass, and the least it is wide.
+    private var glassHeight: CGFloat? {
+        guard case let .glass(_, isBottom)? = place else { return nil }
+        return isBottom ? GlassBar.bottomHeight - 2 * GlassBar.bottomAround : GlassBar.itemHeight
     }
 
     private func room(_ isIcon: Bool, at side: HorizontalEdge) -> CGFloat {
         switch place {
         case nil: 0
+        // (Alone, a symbol's glass is a disc: TwentySix's plus, 36 wide.)
+        case let .glass(isAlone, isBottom): isBottom && isIcon || isAlone && isIcon ? 0 : isAlone ? GlassBar.side : GlassBar.innerSide
         case .edge(side): isIcon ? Self.iconOuterSide : 0
         case .bottom where isIcon: Self.bottomIconSide
         default: isIcon ? Self.iconSide : Self.side
         }
+    }
+}
+
+private struct GlassItemWidth: ViewModifier {
+    var least: CGFloat?
+
+    func body(content: Content) -> some View {
+        if _HeadlessLook.isGlass { content.frame(minWidth: least) } else { content }
     }
 }
 
@@ -1512,6 +1591,8 @@ struct NavigationBarItems {
     struct Item {
         var view: ViewList.View
         var isEmphasized = false
+        /// What iOS 26's toolbars ask: a space instead of a view, or no glass behind it.
+        var options: ToolbarCustomizationOptions = []
     }
 
     var leading: [Item] = []
@@ -1540,24 +1621,26 @@ struct NavigationBarItems {
             default: []
             }
             for item in items where !item.isHidden {
+                // Before iOS 26 there is no glass for a fixed space to part.
+                guard _HeadlessLook.isGlass || !item.options.contains(.isFixedSpace) && !item.options.contains(.isSearchField) else { continue }
                 switch item.placement {
                 case .navigation, .cancellationAction, .navigationBarLeading, ._navigationBarLeading,
                      .defaultNavigationBarLeading, ._implicitNavigation:
-                    leading.append(Item(view: item.view))
+                    leading.append(Item(view: item.view, options: item.options))
                 case .confirmationAction:
-                    trailing.append(Item(view: item.view, isEmphasized: true))
+                    trailing.append(Item(view: item.view, isEmphasized: true, options: item.options))
                 case .primaryAction:
-                    primary.append(Item(view: item.view))
+                    primary.append(Item(view: item.view, options: item.options))
                 case .automatic, .destructiveAction,
                      .navigationBarTrailing, ._navigationBarTrailing:
-                    trailing.append(Item(view: item.view))
+                    trailing.append(Item(view: item.view, options: item.options))
                 case .principal:
-                    principal.append(Item(view: item.view))
+                    principal.append(Item(view: item.view, options: item.options))
                 case .navigationBarTitle:
-                    titleMenu = Item(view: item.view)
+                    titleMenu = Item(view: item.view, options: item.options)
                 case .status, .bottomBar:
                     if case .group = entry.kind { isBottomGrouped = true }
-                    bottom.append(Item(view: item.view))
+                    bottom.append(Item(view: item.view, options: item.options))
                 default:
                     // WIP: among them the secondary actions, in a menu on an iPhone: menus do not open here
                     // (Menu.swift).

@@ -24,6 +24,7 @@ public struct ToolbarDefaultItemKind {
         case sidebarToggle
         case title
         case navigationBackButton
+        case search
     }
 
     var kind: Kind
@@ -36,6 +37,9 @@ public struct ToolbarDefaultItemKind {
     @available(tvOS, unavailable)
     @available(watchOS, unavailable)
     public static let title = Self(kind: .title)
+
+    /// The bar's search field (iOS 26).
+    public static let search = Self(kind: .search)
 
     static let customNavigationBackButton_V1 = Self(kind: .navigationBackButton)
 }
@@ -106,7 +110,7 @@ private struct ToolbarRemovingModifier: PrimitiveViewModifier, UnaryViewModifier
                     storage.requestedRemovedDefaultItems.insert(.sidebarToggle)
                 case .navigationBackButton:
                     storage.requestedRemovedDefaultItems.insert(.navigationBackButton)
-                case .title:
+                case .title, .search:
                     break
                 }
             }

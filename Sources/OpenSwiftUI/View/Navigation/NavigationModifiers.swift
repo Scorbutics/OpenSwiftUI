@@ -164,6 +164,9 @@ public struct SearchFieldPlacement: Sendable {
     /// The search field is placed in the toolbar.
     public static let toolbar = SearchFieldPlacement(role: .toolbar)
 
+    /// The search field is placed in the middle of the toolbar (iOS 26).
+    public static let toolbarPrincipal = SearchFieldPlacement(role: .toolbar)
+
     /// The search field is placed in the sidebar of a navigation view.
     public static let sidebar = SearchFieldPlacement(role: .sidebar)
 
@@ -304,6 +307,14 @@ struct NavigationSearchField: Equatable {
     var isInDrawer: Bool {
         switch placement.role {
         case .automatic, .navigationBarDrawer, .toolbar, .sidebar: true
+        }
+    }
+
+    /// Whether iOS 26 has it at the page's end: it was not asked for in the bar's drawer.
+    var isBelow: Bool {
+        switch placement.role {
+        case .automatic, .toolbar: true
+        case .navigationBarDrawer, .sidebar: false
         }
     }
 

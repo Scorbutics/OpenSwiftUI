@@ -23,6 +23,10 @@ public struct TextEditor: View {
     var edit: ((String) -> Void)?
     /// The text as it is now, whichever this view was made with: the app may change it as it is edited.
     private var bound: Binding<String>
+    /// The text with its attributes, when the app keeps them.
+    private var attributed: AttributedString?
+
+    private var shown: Text { attributed.map { Text($0) } ?? Text(verbatim: text) }
 
     #if !canImport(Darwin)
     @State private var isEditing = false
@@ -48,6 +52,19 @@ public struct TextEditor: View {
         bound = text
     }
 
+    /// Creates an editor of a text with attributes: typed text has those of the characters it is put after.
+    @available(OpenSwiftUI_v7_0, *)
+    public init(text: Binding<AttributedString>, selection: Binding<AttributedTextSelection>? = nil) {
+        let characters = Binding<String>(
+            get: { String(text.wrappedValue.characters) },
+            set: { text.wrappedValue.type($0) }
+        )
+        self.text = characters.wrappedValue
+        attributed = text.wrappedValue
+        edit = { characters.wrappedValue = $0 }
+        bound = characters
+    }
+
     public var body: some View {
         #if canImport(Darwin)
         editor
@@ -61,7 +78,7 @@ public struct TextEditor: View {
         #if canImport(Darwin)
         Text(verbatim: text.isEmpty ? " " : text)
         #else
-        isEditing ? Text(verbatim: text) + Text(verbatim: "|").foregroundStyle(.tint) : Text(verbatim: text.isEmpty ? " " : text)
+        isEditing ? shown + Text(verbatim: "|").foregroundStyle(.tint) : text.isEmpty ? Text(verbatim: " ") : shown
         #endif
     }
 
@@ -153,6 +170,84 @@ private struct EditorHeight: Layout {
     }
 }
 #endif
+
+// MARK: - AttributedTextSelection
+
+extension AttributedString {
+    /// Makes its characters `new`, which differs in one place: what is the same before and after it keeps its attributes.
+    fileprivate mutating func type(_ new: String) {
+        let old = Array(characters), typed = Array(new)
+        let start = zip(old, typed).prefix { $0 == $1 }.count
+        let end = zip(old.dropFirst(start).reversed(), typed.dropFirst(start).reversed()).prefix { $0 == $1 }.count
+        let from = characters.index(startIndex, offsetBy: start), to = characters.index(startIndex, offsetBy: old.count - end)
+        var between = AttributedString(String(typed[start ..< typed.count - end]))
+        if start > 0 { between.mergeAttributes(runs[characters.index(before: from)].attributes) }
+        replaceSubrange(from ..< to, with: between)
+    }
+}
+
+/// A selection in a text with attributes: an insertion point with what is typed there, or ranges.
+@available(OpenSwiftUI_v7_0, *)
+public struct AttributedTextSelection: Equatable, Hashable, Sendable {
+    public enum Indices: Equatable, Sendable {
+        case insertionPoint(AttributedString.Index)
+        case ranges(RangeSet<AttributedString.Index>)
+    }
+
+    private var ranges: [Range<AttributedString.Index>] = []
+    private var typing = AttributeContainer()
+
+    public init() {}
+    public init(range: Range<AttributedString.Index>) { ranges = [range] }
+    public init(ranges: RangeSet<AttributedString.Index>) { self.ranges = Array(ranges.ranges) }
+    public init(insertionPoint: AttributedString.Index, typingAttributes: AttributeContainer? = nil) {
+        ranges = [insertionPoint ..< insertionPoint]
+        typing = typingAttributes ?? AttributeContainer()
+    }
+
+    // (Neither its indices nor its attributes have a hash on Linux.)
+    public func hash(into hasher: inout Hasher) { hasher.combine(ranges.count) }
+
+    public func indices(in text: AttributedString) -> Indices {
+        guard let first = ranges.first else { return .insertionPoint(text.endIndex) }
+        return ranges.count == 1 && first.isEmpty ? .insertionPoint(first.lowerBound) : .ranges(RangeSet(ranges))
+    }
+
+    /// The attributes of what is selected, and of what would be typed.
+    public func typingAttributes(in text: AttributedString) -> AttributeContainer {
+        guard let first = ranges.first else { return text.runs.last?.attributes ?? typing }
+        guard first.isEmpty, typing == AttributeContainer() else { return first.isEmpty ? typing : text[first].runs.first?.attributes ?? typing }
+        return first.lowerBound > text.startIndex ? text.runs[text.characters.index(before: first.lowerBound)].attributes : typing
+    }
+
+    fileprivate mutating func change(_ text: inout AttributedString, _ body: (inout AttributeContainer) -> Void) {
+        if ranges.allSatisfy(\.isEmpty) {
+            typing = typingAttributes(in: text)
+            return body(&typing)
+        }
+        for range in ranges {
+            for run in text[range].runs {
+                var attributes = run.attributes
+                body(&attributes)
+                text[run.range].setAttributes(attributes)
+            }
+        }
+    }
+}
+
+@available(OpenSwiftUI_v7_0, *)
+extension AttributedString {
+    /// Changes the attributes of what is selected, or of what would be typed.
+    public mutating func transformAttributes(in selection: inout AttributedTextSelection, body: (inout AttributeContainer) -> Void) {
+        selection.change(&self, body)
+    }
+
+    /// The selected part of a text.
+    public subscript(selection: AttributedTextSelection) -> AttributedSubstring {
+        guard case let .ranges(ranges) = selection.indices(in: self), let first = ranges.ranges.first else { return self[startIndex ..< startIndex] }
+        return self[first]
+    }
+}
 
 // MARK: - TextSelection
 
